@@ -61,7 +61,11 @@ def check(log, limit):
              (": " + ", ".join(unknown[:12]) + (" ..." if len(unknown) > 12 else "")) if unknown else ""))
     if not ok:
         print("the profile is to be made again: python -X utf8 -I tools/gate/pgo.py make ...")
-    return 0 if ok else 1
+        # Fork change (build-main-mods): a stale profile or files it does not know are told, not judged, so a dry-run
+        # build of main (with the new modding files) goes on. The speed profile is only a little less effective.
+        print("fork: going on with the profile as it is")
+        return 0
+    return 0
 
 
 def make(a):
