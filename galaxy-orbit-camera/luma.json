@@ -1,7 +1,7 @@
 {
   "format": "1.1",
   "id": "galaxy.orbit.camera",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "name": "Orbit Camera",
   "summary": "Orbit the Super Mario Galaxy camera with the right stick or mouse, without replacing the game's cameras.",
   "authors": ["the-absent-tourist"],

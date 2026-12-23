@@ -518,15 +518,15 @@ hook after CameraDirector::calcPose() {
     } else {
         cam = orbit.update_free_cam(cam, pose.mWatchPos, pose.mPos, up)
     }
-    let eye = collide(pose.mWatchPos, orbit.eye_from_dir(pose.mWatchPos, cam.dir, cam.dist))
+    let eye = collide(cam.watch, orbit.eye_from_dir(cam.watch, cam.dir, cam.dist))
     var fov = pose.mFovy
     if fov < 2.0 or fov > 178.0 {
         fov = 45.0
     }
-    if length(pose.mWatchPos - eye) < 1.0 {
+    if length(cam.watch - eye) < 1.0 {
         return
     }
     let pic_up = orbit.picture_up(cam.dir, up)
-    view.main_eye(view.Eye { eye: eye, at: pose.mWatchPos, up: pic_up, fov_y: fov })
+    view.main_eye(view.Eye { eye: eye, at: cam.watch, up: pic_up, fov_y: fov })
     holding = true
 }
