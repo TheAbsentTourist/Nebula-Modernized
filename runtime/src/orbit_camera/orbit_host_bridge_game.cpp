@@ -39,8 +39,6 @@ OrbitHostFrame from_c(const NebulaOrbitHostFrame& frame) noexcept {
     return out;
 }
 
-void set_orbit_host_pointer_sample(float, float) noexcept {}
-
 OrbitGameLook from_c_look(const NebulaOrbitGameLook& look) noexcept {
     OrbitGameLook out{};
     out.on = look.on != 0u;
@@ -50,6 +48,8 @@ OrbitGameLook from_c_look(const NebulaOrbitGameLook& look) noexcept {
 }
 
 }  // namespace
+
+void set_orbit_host_pointer_sample(float, float) noexcept {}
 
 void set_orbit_host_frame(const OrbitHostFrame&) noexcept {}
 
