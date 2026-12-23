@@ -18,6 +18,7 @@
 #include "Game/Util/MtxUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
 #include "Game/System/NebulaAchievements.hpp"
+#include "Game/Player/NebulaModernizedJump.hpp"
 
 namespace {
     f32 cDropFrontSpeed = 2.0f;
@@ -1729,7 +1730,7 @@ void Mario::procHipDrop() {
                 stopEffect("属性尻ドロップ");
 
                 if (checkTrgA()) {
-                    tryJump();
+                    NebulaModernizedJump::tryHipDropRecoveryJump(*this);
                     return;
                 }
             }
