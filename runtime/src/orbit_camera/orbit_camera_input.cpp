@@ -2,6 +2,7 @@
 #include "galaxy/orbit_camera/orbit_camera_input.hpp"
 
 #include "galaxy/native_input.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 namespace galaxy::orbit_camera {
 namespace {
@@ -26,6 +27,9 @@ bool pointerMenuContext(const PointerContextQuery& query) noexcept {
         return true;
     }
     if (orbit_input::pointerMenuMode(query.star_pointer_mode)) {
+        return true;
+    }
+    if (query.star_pointer_mode == orbit_input::kStarPointerModeBlueStarReady) {
         return true;
     }
     return false;
@@ -73,13 +77,19 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
         buttons = withoutButton(buttons, galaxy::input::kButtonB);
     }
     std::uint8_t shake = raw.shake;
+    const bool grab = play.grab || orbit_host_frame().star_pointer_mode == orbit_input::kStarPointerModeBlueStarReady;
     if (play.bits) {
-        buttons = withoutButton(buttons, galaxy::input::kButtonA);
-        buttons |= galaxy::input::kButtonB;
+        if (grab) {
+            buttons |= galaxy::input::kButtonA;
+            buttons = withoutButton(buttons, galaxy::input::kButtonB);
+        } else {
+            buttons = withoutButton(buttons, galaxy::input::kButtonA);
+            buttons |= galaxy::input::kButtonB;
+        }
         shake = 0;
     }
     std::uint8_t pointing = 0;
-    if (play.aiming || play.bits) {
+    if (play.aiming || play.bits || grab) {
         pointing = 1;
     }
     out.buttons = buttons;

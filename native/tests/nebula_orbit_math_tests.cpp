@@ -70,6 +70,10 @@ int main() {
         const Pose mod = poseFromOrbit(watch, v3(0, 0, 1), 400.0f, v3(0, 1, 0));
         const Pose game = poseFromGame(watch, v3(300, 0, 300), v3(0, 1, 0));
         ViewBlend blend = viewBlendBegin(mod);
+        ViewBlendStep first = viewBlendStep(blend, game);
+        expect((first.pose.eye - mod.eye).length() < 0.001f, "view blend frame 0 matches from eye");
+        expect((first.pose.at - mod.at).length() < 0.001f, "view blend frame 0 matches from at");
+        blend = first.blend;
         ViewBlendStep mid = viewBlendStep(blend, game);
         const f32 mid_eye_dist = (mid.pose.eye - game.eye).length();
         const f32 full_eye_dist = (mod.eye - game.eye).length();
@@ -84,6 +88,10 @@ int main() {
         }
         expect(!blend.active, "view blend finishes inactive");
         expect(near(out.eye.x, game.eye.x, 0.5f), "view blend finishes at target eye");
+        expect((out.eye - game.eye).length() < 0.001f, "view blend final eye matches target");
+        expect((out.at - game.at).length() < 0.001f, "view blend final at matches target");
+        expect(dot3(out.up, game.up) > 0.999f, "view blend final up matches target");
+        expect(near(out.fov, game.fov, 0.001f), "view blend final fov matches target");
     }
 
     {
@@ -137,7 +145,7 @@ int main() {
     }
 
     {
-        const Vec3f ray = v3(0, 50, 400);
+        Vec3f ray = v3(0, 50, 400);
         normalize(&ray);
         const f32 clear = 405.0f;
         const f32 head_want = 120.0f;
@@ -164,10 +172,143 @@ int main() {
         const Pose far_dialogue = poseFromGame(watch, v3(200, 80, 300), v3(0, 1, 0));
         ViewBlend blend = viewBlendBegin(mod);
         expect(blend.active, "dialogue far jump starts blend instead of cutting");
-        const ViewBlendStep mid = viewBlendStep(blend, far_dialogue);
+        const ViewBlendStep first = viewBlendStep(blend, far_dialogue);
+        expect((first.pose.eye - mod.eye).length() < 0.001f, "dialogue blend frame 0 stays on displayed eye");
+        const ViewBlendStep mid = viewBlendStep(first.blend, far_dialogue);
         expect((mid.pose.eye - mod.eye).length() > 0.01f, "dialogue blend moves from orbit eye");
         expect((mid.pose.eye - far_dialogue.eye).length() < (mod.eye - far_dialogue.eye).length(),
                "dialogue blend eases toward target");
+    }
+
+    {
+        const Vec3f watch = v3(0, 0, 0);
+        Pose from = poseFromOrbit(watch, v3(0, 0, 1), 400.0f, v3(0, 1, 0));
+        from.fov = 40.0f;
+        Pose to = poseFromGame(watch, v3(0, 0, -400), v3(0, 1, 0));
+        to.fov = 55.0f;
+        ViewBlend blend = viewBlendBegin(from);
+        ViewBlendStep step = viewBlendStep(blend, to);
+        expect((step.pose.eye - from.eye).length() < 0.001f, "large angular blend frame 0 matches from");
+        blend = step.blend;
+        f32 min_radius = 1.0e9f;
+        Pose last = step.pose;
+        for (s32 i = 0; i < kViewBlendTotal + 2; i++) {
+            step = viewBlendStep(blend, to);
+            last = step.pose;
+            blend = step.blend;
+            const f32 radius = (step.pose.eye - step.pose.at).length();
+            if (radius < min_radius) {
+                min_radius = radius;
+            }
+        }
+        expect(min_radius > 300.0f, "large angular blend keeps orbit radius");
+        expect((last.eye - to.eye).length() < 0.001f, "large angular blend ends at target eye");
+        expect(near(last.fov, to.fov, 0.001f), "large angular blend ends at target fov");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 80, 390), v3(0, 1, 0));
+        Vec3f prev_up = cam.pic_up;
+        Vec3f prev_dir = cam.dir;
+        f32 max_up_delta = 0.0f;
+        f32 max_dir_delta = 0.0f;
+        for (s32 i = 0; i <= 24; i++) {
+            const f32 t = static_cast< f32 >(i) / 24.0f;
+            const f32 ang = t * 3.14159265f;
+            Vec3f up = v3(sinf(ang), cosf(ang), 0.0f);
+            normalize(&up);
+            cam = smoothCamUp(cam, up, cam.dir);
+            cam = updateFreeCam(cam, v3(0, 0, 0), eyeFromDir(v3(0, 0, 0), cam.dir, cam.dist), cam.up);
+            const f32 up_delta = (cam.pic_up - prev_up).length();
+            const f32 dir_delta = (cam.dir - prev_dir).length();
+            if (up_delta > max_up_delta) {
+                max_up_delta = up_delta;
+            }
+            if (dir_delta > max_dir_delta) {
+                max_dir_delta = dir_delta;
+            }
+            prev_up = cam.pic_up;
+            prev_dir = cam.dir;
+        }
+        expect(max_up_delta < 0.35f, "curved ridge traversal keeps picture up continuous");
+        expect(max_dir_delta < 0.35f, "curved ridge traversal keeps heading continuous");
+        for (s32 i = 24; i >= 0; i--) {
+            const f32 t = static_cast< f32 >(i) / 24.0f;
+            const f32 ang = t * 3.14159265f;
+            Vec3f up = v3(sinf(ang), cosf(ang), 0.0f);
+            normalize(&up);
+            cam = smoothCamUp(cam, up, cam.dir);
+            cam = updateFreeCam(cam, v3(0, 0, 0), eyeFromDir(v3(0, 0, 0), cam.dir, cam.dist), cam.up);
+            expect((cam.pic_up - prev_up).length() < 0.35f, "ridge reverse keeps picture up continuous");
+            prev_up = cam.pic_up;
+        }
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 40, 400), v3(0, 1, 0));
+        Vec3f prev_up = cam.pic_up;
+        for (s32 i = 0; i < 80; i++) {
+            cam = smoothCamUp(cam, v3(0, -1, 0), cam.dir);
+            cam = updateFreeCam(cam, v3(0, 0, 0), v3(0, -40, 400), cam.up);
+            expect((cam.pic_up - prev_up).length() < 0.25f, "180 gravity inversion stays continuous");
+            prev_up = cam.pic_up;
+        }
+        expect(dot3(cam.up, v3(0, -1, 0)) > 0.9f, "180 gravity inversion reaches inverted up");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 390, 40), v3(0, 1, 0));
+        cam.dir = settleDirPitch(v3(0.05f, 0.99f, 0.05f), cam.up);
+        cam = stabilizeCamBasis(cam);
+        Vec3f prev_up = cam.pic_up;
+        for (s32 i = 0; i < 20; i++) {
+            Vec3f moving_up = v3(0.04f * static_cast< f32 >(i % 3), 1.0f, 0.02f);
+            normalize(&moving_up);
+            cam = smoothCamUp(cam, moving_up, cam.dir);
+            cam.dir = settleDirPitch(cam.dir, cam.up);
+            cam = stabilizeCamBasis(cam);
+            expect(cam.pic_up.length() > 0.99f, "high pitch picture up stays unit");
+            expect((cam.pic_up - prev_up).length() < 0.3f, "high pitch near poles stays continuous");
+            prev_up = cam.pic_up;
+        }
+        const Vec3f pole_up = pictureUpStable(v3(0, 1, 0), v3(0, 1, 0), prev_up, cam.right);
+        expect(pole_up.length() > 0.99f, "look along gravity still yields a picture up");
+        expect((pole_up - prev_up).length() < 0.5f, "look along gravity does not flip to a world axis");
+    }
+
+    {
+        Pull pull = pullStart();
+        pull = pullStep(pull, 400.0f, 400.0f, false);
+        f32 prev = pull.dist;
+        s32 flips = 0;
+        for (s32 i = 0; i < 30; i++) {
+            const bool blocked = (i % 2) == 0;
+            const f32 want = blocked ? 280.0f : 400.0f;
+            pull = pullStep(pull, want, 400.0f, blocked);
+            if ((pull.dist - prev) * (want - prev) < 0.0f && fabsf(pull.dist - prev) > 20.0f) {
+                flips++;
+            }
+            prev = pull.dist;
+        }
+        expect(flips < 4, "wall-grazing pull does not oscillate every frame");
+        expect(pull.dist > 200.0f && pull.dist <= 400.0f, "wall-grazing pull stays in range");
+    }
+
+    {
+        Vec3f watch = v3(0, 0, 0);
+        Vec3f vel{};
+        Vec3f prev = watch;
+        f32 max_step = 0.0f;
+        for (s32 i = 0; i < 40; i++) {
+            const Vec3f raw = v3(static_cast< f32 >(i) * 3.0f, (i % 2) == 0 ? 2.0f : -2.0f, 0.0f);
+            watch = smoothWatchPosDamped(watch, raw, &vel, v3(0, 1, 0));
+            const f32 step = (watch - prev).length();
+            if (step > max_step) {
+                max_step = step;
+            }
+            prev = watch;
+        }
+        expect(max_step < 12.0f, "watch smoothing bounds frame-to-frame position delta");
     }
 
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");

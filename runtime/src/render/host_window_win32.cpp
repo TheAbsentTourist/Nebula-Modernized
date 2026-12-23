@@ -15,6 +15,7 @@
 #include "galaxy/controller_hid.h"
 #include "galaxy/input/mouse_look_hold.h"
 #include "galaxy/input/raw_mouse_win32.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 #include "galaxy/render/display_modes.h"
 #include "galaxy/render/galaxy_select.h"
@@ -777,15 +778,46 @@ static void raw_mouse_detach(HWND hwnd) noexcept {
 // window takes the front, which GetForegroundWindow may not show yet.
 static galaxy::input::MouseLookHold s_mouse_look;
 static ULONGLONG s_mouse_look_checked = 0;  // GetTickCount64 of the last check from WM_INPUT
+static bool s_cannon_confine = false;
+static bool s_raw_mouse_attached = false;
+static void clip_client_rect(HWND hwnd) noexcept {
+    RECT client{};
+    POINT top_left{};
+    POINT bottom_right{};
+    if (!GetClientRect(hwnd, &client)) return;
+    top_left.x = client.left;
+    top_left.y = client.top;
+    bottom_right.x = client.right;
+    bottom_right.y = client.bottom;
+    if (!ClientToScreen(hwnd, &top_left) || !ClientToScreen(hwnd, &bottom_right)) return;
+    const RECT box{top_left.x, top_left.y, bottom_right.x, bottom_right.y};
+    RECT now{};
+    if (!GetClipCursor(&now) || !EqualRect(&now, &box)) (void)ClipCursor(&box);
+}
 static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, bool was_held) noexcept {
     using Act = galaxy::input::MouseLookHold::Act;
     if (act == Act::Release) {
         (void)ClipCursor(nullptr);
-        raw_mouse_detach(hwnd);
+        if (s_raw_mouse_attached) {
+            raw_mouse_detach(hwnd);
+            s_raw_mouse_attached = false;
+        }
+        s_cannon_confine = false;
         return;
     }
     if (act != Act::Hold) return;
-    if (!was_held) raw_mouse_attach(hwnd);
+    if (s_cannon_confine) {
+        if (!s_raw_mouse_attached) {
+            raw_mouse_attach(hwnd);
+            s_raw_mouse_attached = true;
+        }
+        clip_client_rect(hwnd);
+        return;
+    }
+    if (!was_held || !s_raw_mouse_attached) {
+        raw_mouse_attach(hwnd);
+        s_raw_mouse_attached = true;
+    }
     RECT client{};
     POINT centre{};
     if (!GetClientRect(hwnd, &client)) return;
@@ -799,8 +831,13 @@ static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, boo
     if (!GetClipCursor(&now) || !EqualRect(&now, &box)) (void)ClipCursor(&box);
 }
 static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
+    const galaxy::orbit_camera::OrbitGameBridge bridge = galaxy::orbit_camera::orbit_game_bridge();
+    const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+    const bool settings_open = galaxy::render::native_settings_overlay_visible();
+    s_cannon_confine = galaxy::orbit_camera::cannon_cursor_confine(bridge, host) && !settings_open &&
+                       !galaxy::render::home_menu_visible();
     galaxy::input::MouseLookWindow window;
-    window.wanted = galaxy::host::native_mouse_look_wanted();
+    window.wanted = galaxy::host::native_mouse_look_wanted() || s_cannon_confine;
     window.foreground = !front_lost && GetForegroundWindow() == hwnd;
     window.minimized = IsIconic(hwnd) != FALSE;
     window.moving = host_window::move_size_active.load(std::memory_order_acquire) ||

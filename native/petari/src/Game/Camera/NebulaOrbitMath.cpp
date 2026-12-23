@@ -24,20 +24,51 @@ f32 acosOf(f32 x) {
     return Angle::atan2Radian(NebulaSqrt(maxOf(0.0f, 1.0f - c * c)), c);
 }
 
-Vec3f flipAxisNear180(const Vec3f& from_up, const Vec3f& view_dir) {
+Vec3f projectOnPlane(const Vec3f& v, const Vec3f& normal_unit) {
+    return v - normal_unit * v.dot(normal_unit);
+}
+
+Vec3f leastAlignedAxis(const Vec3f& axis_unit) {
+    const f32 ax = fabsf(axis_unit.x);
+    const f32 ay = fabsf(axis_unit.y);
+    const f32 az = fabsf(axis_unit.z);
+    if (ax <= ay && ax <= az) {
+        return Vec3f(1.0f, 0.0f, 0.0f);
+    }
+    if (ay <= az) {
+        return Vec3f(0.0f, 1.0f, 0.0f);
+    }
+    return Vec3f(0.0f, 0.0f, 1.0f);
+}
+
+Vec3f stablePerp(const Vec3f& axis_unit, const Vec3f& preferred) {
+    Vec3f perp = projectOnPlane(preferred, axis_unit);
+    if (perp.squared() < 1.0e-8f) {
+        perp = axis_unit.cross(leastAlignedAxis(axis_unit));
+    }
+    return unitOrDefault(perp, preferred);
+}
+
+Vec3f keepHemisphere(const Vec3f& v, const Vec3f& prev) {
+    if (prev.squared() > 1.0e-8f && v.dot(prev) < 0.0f) {
+        Vec3f flipped = v;
+        flipped.scale(-1.0f);
+        return flipped;
+    }
+    return v;
+}
+
+Vec3f continuousTwistAxis(const Vec3f& from_up, const Vec3f& view_dir, const Vec3f& prev_axis) {
     Vec3f view = unitOrDefault(view_dir, Vec3f(0.0f, 0.0f, 1.0f));
     Vec3f axis = from_up.cross(view);
     if (axis.squared() < 1.0e-8f) {
-        axis = from_up.cross(Vec3f(0.0f, 0.0f, 1.0f));
-        Vec3f axis_n = axis;
-        if (axis.squared() < 1.0e-8f || fabsf(unitOrDefault(axis_n, axis).dot(view)) > 0.98f) {
-            axis = from_up.cross(Vec3f(1.0f, 0.0f, 0.0f));
-        }
+        axis = prev_axis;
     }
     if (axis.squared() < 1.0e-8f) {
-        axis = from_up.cross(Vec3f(0.0f, 0.0f, 1.0f));
+        axis = from_up.cross(leastAlignedAxis(from_up));
     }
-    return unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
+    axis = unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
+    return keepHemisphere(axis, prev_axis);
 }
 
 struct SlerpUpStep {
@@ -46,18 +77,20 @@ struct SlerpUpStep {
     f32 angle = 0.0f;
 };
 
-SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& view_dir) {
+SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& view_dir,
+                        const Vec3f& prev_axis) {
     Vec3f a = unitOrDefault(from_up, Vec3f(0.0f, 1.0f, 0.0f));
     Vec3f b = unitOrDefault(to_up, Vec3f(0.0f, 1.0f, 0.0f));
     const f32 d = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
     Vec3f axis = a.cross(b);
     if (axis.squared() < 1.0e-8f || d < -0.999f) {
-        axis = flipAxisNear180(a, view_dir);
+        axis = continuousTwistAxis(a, view_dir, prev_axis);
     }
     if (axis.squared() < 1.0e-8f) {
         return SlerpUpStep{b, Vec3f(0.0f, 1.0f, 0.0f), 0.0f};
     }
     axis = unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
+    axis = keepHemisphere(axis, prev_axis);
     const f32 total = acosOf(d);
     f32 step = total * FloatUtil::clamp(rate, 0.0f, 1.0f);
     if (max_step > 0.0001f && step > max_step) {
@@ -93,15 +126,12 @@ f32 signedElevation(const Vec3f& offset, const Vec3f& up) {
     return Angle::atan2Radian(s * span, horiz);
 }
 
-Vec3f setElevation(const Vec3f& offset, const Vec3f& up, f32 want) {
+Vec3f setElevation(const Vec3f& offset, const Vec3f& up, f32 want, const Vec3f& prev_flat) {
     const f32 span = offset.length();
     const Vec3f axis_up = unitOrDefault(up, up);
     Vec3f flat = offset - axis_up * offset.dot(axis_up);
     if (flat.squared() < 1.0e-8f) {
-        flat = axis_up.cross(Vec3f(0.0f, 0.0f, 1.0f));
-        if (flat.squared() < 1.0e-8f) {
-            flat = axis_up.cross(Vec3f(1.0f, 0.0f, 0.0f));
-        }
+        flat = prev_flat.squared() > 1.0e-8f ? projectOnPlane(prev_flat, axis_up) : axis_up.cross(leastAlignedAxis(axis_up));
     }
     const Vec3f flat_dir = unitOrDefault(flat, flat);
     return (flat_dir * cosf(want) + axis_up * sinf(want)) * span;
@@ -127,6 +157,47 @@ bool severePull(f32 want, f32 clear) {
     return false;
 }
 
+f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
+    const f32 time = maxOf(0.0001f, smooth_time);
+    const f32 omega = 2.0f / time;
+    const f32 x = omega;
+    const f32 exp = 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
+    const f32 change = current - target;
+    const f32 temp = (*vel + omega * change);
+    *vel = (*vel - omega * temp) * exp;
+    return target + (change + temp) * exp;
+}
+
+Vec3f slerpDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis) {
+    const Vec3f a = unitOrDefault(from, from);
+    const Vec3f b = unitOrDefault(to, to);
+    const f32 d = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
+    if (d > 0.9995f) {
+        return unitOrDefault(lerpVec3(a, b, t), b);
+    }
+    Vec3f axis = a.cross(b);
+    if (axis.squared() < 1.0e-8f) {
+        axis = continuousTwistAxis(a, prev_axis.squared() > 1.0e-8f ? prev_axis : Vec3f(0.0f, 1.0f, 0.0f), prev_axis);
+    }
+    const f32 angle = acosOf(d) * FloatUtil::clamp(t, 0.0f, 1.0f);
+    return unitOrDefault(rotateAround(a, axis, angle), b);
+}
+
+Pose orthonormalPose(const Pose& pose) {
+    Pose out = pose;
+    Vec3f look = pose.at - pose.eye;
+    if (look.squared() < 1.0e-8f) {
+        return out;
+    }
+    look = unitOrDefault(look, look);
+    Vec3f up = projectOnPlane(pose.up, look);
+    if (up.squared() < 1.0e-8f) {
+        up = pose.up;
+    }
+    out.up = unitOrDefault(up, pose.up);
+    return out;
+}
+
 }  // namespace
 
 Pull pullStart() {
@@ -136,6 +207,7 @@ Pull pullStart() {
 ViewBlend viewBlendIdle() {
     ViewBlend blend{};
     blend.from.up.set(0.0f, 1.0f, 0.0f);
+    blend.from.fov = 45.0f;
     return blend;
 }
 
@@ -143,7 +215,10 @@ ViewBlend viewBlendBegin(const Pose& from) {
     ViewBlend blend{};
     blend.active = true;
     blend.frame = 0;
-    blend.from = from;
+    blend.from = orthonormalPose(from);
+    if (blend.from.fov < 2.0f || blend.from.fov > 178.0f) {
+        blend.from.fov = 45.0f;
+    }
     return blend;
 }
 
@@ -152,6 +227,8 @@ OrbitCam camStart() {
     cam.dir.set(0.0f, 0.0f, 1.0f);
     cam.dist = 400.0f;
     cam.up.set(0.0f, 1.0f, 0.0f);
+    cam.pic_up.set(0.0f, 1.0f, 0.0f);
+    cam.right.set(1.0f, 0.0f, 0.0f);
     return cam;
 }
 
@@ -179,7 +256,7 @@ Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle) {
 }
 
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir) {
-    return slerpUpStep(from_up, to_up, rate, max_step, ref_dir).up;
+    return slerpUpStep(from_up, to_up, rate, max_step, ref_dir, Vec3f{}).up;
 }
 
 Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& up) {
@@ -188,6 +265,17 @@ Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& 
     pose.eye = eye;
     pose.at = watch;
     pose.up = pictureUp(dir, up);
+    pose.fov = 45.0f;
+    return pose;
+}
+
+Pose poseFromOrbitCam(const OrbitCam& cam) {
+    OrbitCam stable = stabilizeCamBasis(cam);
+    Pose pose{};
+    pose.eye = eyeFromDir(stable.watch, stable.dir, stable.dist);
+    pose.at = stable.watch;
+    pose.up = stable.pic_up;
+    pose.fov = 45.0f;
     return pose;
 }
 
@@ -196,30 +284,44 @@ Pose poseFromGame(const Vec3f& watch, const Vec3f& eye, const Vec3f& up) {
     Pose pose{};
     pose.eye = eye;
     pose.at = watch;
-    pose.up = pictureUp(pair.dir, up);
+    pose.up = pictureUpStable(pair.dir, up, up, Vec3f{});
+    pose.fov = 45.0f;
     return pose;
 }
 
-ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to) {
+ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
     ViewBlendStep result{};
     result.blend = blend;
+    const Pose to = orthonormalPose(to_in);
     if (!blend.active) {
         result.pose = to;
         return result;
     }
     ViewBlend next = blend;
+    if (blend.frame <= 0) {
+        result.pose = orthonormalPose(blend.from);
+        next.frame = 1;
+        result.blend = next;
+        return result;
+    }
     next.frame = blend.frame + 1;
-    const f32 u = smoothstep01(static_cast< f32 >(next.frame) / static_cast< f32 >(kViewBlendTotal));
-    Vec3f look_vec = to.eye - to.at;
-    const Vec3f look_dir = unitOrDefault(look_vec, Vec3f(0.0f, 0.0f, 1.0f));
-    const Vec3f up = slerpUp(blend.from.up, to.up, u, 0.0f, look_dir);
-    result.pose.eye = lerpVec3(blend.from.eye, to.eye, u);
-    result.pose.at = lerpVec3(blend.from.at, to.at, u);
-    result.pose.up = up;
+    const f32 u = smoothstep01(static_cast< f32 >(blend.frame) / static_cast< f32 >(kViewBlendTotal));
+    const DirAndDist from_pair = dirFromEye(blend.from.at, blend.from.eye);
+    const DirAndDist to_pair = dirFromEye(to.at, to.eye);
+    const Vec3f at = lerpVec3(blend.from.at, to.at, u);
+    const Vec3f dir = slerpDir(from_pair.dir, to_pair.dir, u, blend.from.up);
+    const f32 dist = from_pair.dist + (to_pair.dist - from_pair.dist) * u;
+    result.pose.at = at;
+    result.pose.eye = eyeFromDir(at, dir, dist);
+    result.pose.up = pictureUpStable(dir, slerpUp(blend.from.up, to.up, u, 0.0f, dir), blend.from.up, Vec3f{});
+    const f32 from_fov = blend.from.fov > 1.0f ? blend.from.fov : 45.0f;
+    const f32 to_fov = to.fov > 1.0f ? to.fov : from_fov;
+    result.pose.fov = from_fov + (to_fov - from_fov) * u;
     result.blend = next;
-    if (next.frame >= kViewBlendTotal) {
+    if (next.frame > kViewBlendTotal) {
         result.blend.active = false;
         result.pose = to;
+        result.pose.fov = to_fov;
     }
     return result;
 }
@@ -242,27 +344,54 @@ f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up) {
 }
 
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up) {
+    Vec3f vel{};
+    return smoothWatchPosDamped(smoothed, raw, &vel, up);
+}
+
+Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up) {
     const Vec3f delta = raw - smoothed;
     if (delta.squared() < 1.0e-8f) {
+        if (vel != nullptr) {
+            vel->zero();
+        }
         return smoothed;
     }
     const Vec3f axis_up = unitOrDefault(up, Vec3f(0.0f, 1.0f, 0.0f));
-    const Vec3f vert = axis_up * delta.dot(axis_up);
-    const Vec3f tangent = delta - vert;
-    return smoothed + vert * kWatchVertSmooth + tangent * kWatchTangentSmooth;
+    Vec3f next = smoothed;
+    if (vel == nullptr) {
+        const Vec3f vert = axis_up * delta.dot(axis_up);
+        const Vec3f tangent = delta - vert;
+        return smoothed + vert * kWatchVertSmooth + tangent * kWatchTangentSmooth;
+    }
+    f32 vx = vel->x;
+    f32 vy = vel->y;
+    f32 vz = vel->z;
+    next.x = smoothDamp(smoothed.x, raw.x, &vx, kWatchSmoothTime);
+    next.y = smoothDamp(smoothed.y, raw.y, &vy, kWatchSmoothTime);
+    next.z = smoothDamp(smoothed.z, raw.z, &vz, kWatchSmoothTime);
+    vel->set(vx, vy, vz);
+    const Vec3f moved = next - smoothed;
+    const Vec3f vert = axis_up * moved.dot(axis_up);
+    const Vec3f tangent = moved - vert;
+    return smoothed + vert * 0.85f + tangent;
 }
 
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir) {
     const Vec3f old_up = cam.up;
     const f32 max_step = adaptiveUpMaxStep(cam.up, target_up);
-    const SlerpUpStep stepped = slerpUpStep(cam.up, target_up, kUpSmoothRate, max_step, ref_dir);
+    const SlerpUpStep stepped = slerpUpStep(cam.up, target_up, kUpSmoothRate, max_step, ref_dir, cam.twist_axis);
     OrbitCam next = cam;
     next.up = stepped.up;
-    next.dir = parallelTransportDir(cam.dir, old_up, next.up);
-    return next;
+    next.twist_axis = stepped.axis;
+    next.dir = parallelTransportDir(cam.dir, old_up, next.up, cam.twist_axis);
+    return stabilizeCamBasis(next);
 }
 
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up) {
+    return parallelTransportDir(dir, from_up, to_up, Vec3f{});
+}
+
+Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up, const Vec3f& prev_axis) {
     Vec3f a = unitOrDefault(from_up, Vec3f(0.0f, 1.0f, 0.0f));
     Vec3f b = unitOrDefault(to_up, Vec3f(0.0f, 1.0f, 0.0f));
     const f32 d = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
@@ -272,15 +401,18 @@ Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& 
         if (d > 0.0f) {
             return dir;
         }
-        axis = flipAxisNear180(a, dir);
+        axis = continuousTwistAxis(a, dir, prev_axis);
         if (axis.squared() < 1.0e-12f) {
             return dir;
         }
     } else if (d < -0.999f) {
-        axis = flipAxisNear180(a, dir);
+        axis = continuousTwistAxis(a, dir, prev_axis);
+    } else {
+        axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
     }
-    const f32 angle = Angle::atan2Radian(s, d);
-    return unitOrDefault(rotateAround(dir, axis, angle), dir);
+    const f32 angle = Angle::atan2Radian(s < 0.000001f ? 0.0f : s, d);
+    const f32 turn = (s < 0.000001f && d < 0.0f) ? kPi : angle;
+    return unitOrDefault(rotateAround(dir, axis, turn), dir);
 }
 
 DirAndDist dirFromEye(const Vec3f& watch, const Vec3f& eye) {
@@ -311,6 +443,11 @@ OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up) {
     cam.dist = pair.dist;
     cam.up = up;
     cam.watch = watch;
+    cam.pic_up = pictureUp(clamped, up);
+    Vec3f look = clamped;
+    look.scale(-1.0f);
+    cam.right = unitOrDefault(look.cross(cam.pic_up), Vec3f(1.0f, 0.0f, 0.0f));
+    cam.basis_ready = true;
     return cam;
 }
 
@@ -324,10 +461,7 @@ Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch) {
     off = rotateAround(off, axis, yaw);
     Vec3f right = unitOrDefault(off, off).cross(axis);
     if (right.squared() < 1.0e-8f) {
-        right = axis.cross(Vec3f(0.0f, 0.0f, 1.0f));
-        if (right.squared() < 1.0e-8f) {
-            right.set(1.0f, 0.0f, 0.0f);
-        }
+        right = stablePerp(axis, off);
     }
     off = rotateAround(off, unitOrDefault(right, right), pitch);
     return clampDirPitch(off, axis);
@@ -343,26 +477,81 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
     if (fabsf(want - elev) < 0.00001f) {
         return unitOrDefault(offset, offset);
     }
-    return unitOrDefault(setElevation(offset, up, want), offset);
+    return unitOrDefault(setElevation(offset, up, want, offset), offset);
+}
+
+Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up) {
+    const Vec3f offset = unitOrDefault(dir, dir) * 400.0f;
+    const f32 elev = signedElevation(offset, up);
+    const f32 want = FloatUtil::clamp(elev, -kPitchLimit, kPitchLimit);
+    if (fabsf(want - elev) < 0.00001f) {
+        return unitOrDefault(dir, dir);
+    }
+    f32 next = elev;
+    if (elev > kPitchLimit) {
+        next = elev - kPitchSettleStep;
+        if (next < kPitchLimit) {
+            next = kPitchLimit;
+        }
+    } else if (elev < -kPitchLimit) {
+        next = elev + kPitchSettleStep;
+        if (next > -kPitchLimit) {
+            next = -kPitchLimit;
+        }
+    }
+    return unitOrDefault(setElevation(offset, up, next, offset), dir);
 }
 
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up) {
-    Vec3f gravity_up = up;
-    if (gravity_up.squared() < 1.0e-8f) {
-        gravity_up.set(0.0f, 1.0f, 0.0f);
+    return pictureUpStable(dir, up, up, Vec3f{});
+}
+
+Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& prev_up, const Vec3f& prev_right) {
+    Vec3f g_up = gravity_up;
+    if (g_up.squared() < 1.0e-8f) {
+        g_up = prev_up.squared() > 1.0e-8f ? prev_up : Vec3f(0.0f, 1.0f, 0.0f);
     }
-    gravity_up = unitOrDefault(gravity_up, gravity_up);
+    g_up = unitOrDefault(g_up, g_up);
     Vec3f look = unitOrDefault(dir, dir);
     look.scale(-1.0f);
-    Vec3f right = look.cross(gravity_up);
-    if (right.squared() < 1.0e-8f) {
-        right = gravity_up.cross(Vec3f(0.0f, 0.0f, 1.0f));
-        if (right.squared() < 1.0e-8f) {
-            right = gravity_up.cross(Vec3f(1.0f, 0.0f, 0.0f));
-        }
+    Vec3f projected = projectOnPlane(g_up, look);
+    if (projected.squared() < 1.0e-8f) {
+        projected = projectOnPlane(prev_up, look);
     }
-    right = unitOrDefault(right, right);
-    return unitOrDefault(right.cross(look), gravity_up);
+    if (projected.squared() < 1.0e-8f && prev_right.squared() > 1.0e-8f) {
+        projected = prev_right.cross(look);
+    }
+    if (projected.squared() < 1.0e-8f) {
+        projected = stablePerp(look, prev_up.squared() > 1.0e-8f ? prev_up : g_up);
+    }
+    Vec3f up = unitOrDefault(projected, g_up);
+    up = keepHemisphere(up, prev_up);
+    if (prev_up.squared() > 1.0e-8f) {
+        const Vec3f from = unitOrDefault(projectOnPlane(prev_up, look), up);
+        up = slerpUp(from, up, kBasisTwistRate, kBasisTwistMaxStep, dir);
+        up = unitOrDefault(projectOnPlane(up, look), up);
+        up = keepHemisphere(up, prev_up);
+    }
+    return up;
+}
+
+OrbitCam stabilizeCamBasis(const OrbitCam& cam) {
+    OrbitCam next = cam;
+    const Vec3f prev_up = cam.basis_ready ? cam.pic_up : cam.up;
+    const Vec3f prev_right = cam.basis_ready ? cam.right : Vec3f{};
+    next.pic_up = pictureUpStable(cam.dir, cam.up, prev_up, prev_right);
+    Vec3f look = unitOrDefault(cam.dir, cam.dir);
+    look.scale(-1.0f);
+    Vec3f right = look.cross(next.pic_up);
+    if (right.squared() < 1.0e-8f) {
+        right = prev_right.squared() > 1.0e-8f ? prev_right : stablePerp(look, next.pic_up);
+    }
+    next.right = unitOrDefault(right, prev_right.squared() > 1.0e-8f ? prev_right : Vec3f(1.0f, 0.0f, 0.0f));
+    next.right = keepHemisphere(next.right, prev_right);
+    next.pic_up = unitOrDefault(next.right.cross(look), next.pic_up);
+    next.pic_up = keepHemisphere(next.pic_up, prev_up);
+    next.basis_ready = true;
+    return next;
 }
 
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t) {
@@ -375,7 +564,8 @@ Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t) {
     const f32 rate = FloatUtil::clamp(t, 0.0f, 1.0f);
     Vec3f axis = a.cross(b);
     if (axis.squared() < 1.0e-8f) {
-        return b;
+        axis = continuousTwistAxis(a, from, Vec3f{});
+        return unitOrDefault(rotateAround(a, axis, kPi * rate), b);
     }
     const f32 angle = acosOf(dot_ab) * rate;
     return unitOrDefault(rotateAround(a, axis, angle), b);
@@ -395,20 +585,22 @@ OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& gam
     if (watchTeleported(cam.watch, watch)) {
         return snapCamToPose(watch, game_eye, up);
     }
-    next.watch = smoothWatchPos(cam.watch, watch, up);
-    next.dir = clampDirPitch(cam.dir * cam.dist, up);
+    Vec3f vel = cam.watch_vel;
+    next.watch = smoothWatchPosDamped(cam.watch, watch, &vel, up);
+    next.watch_vel = vel;
+    next.dir = settleDirPitch(cam.dir, up);
     next.up = up;
     next.dist = stepDist(cam.dist, target_dist, kDistSmooth);
     next.ready = true;
-    return next;
+    return stabilizeCamBasis(next);
 }
 
 OrbitCam updateLockedCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up) {
     OrbitCam next = updateFreeCam(cam, watch, game_eye, up);
     const Vec3f target = dirFromEye(watch, game_eye).dir;
     next.dir = blendDir(next.dir, target, kLockBlendRate);
-    next.dir = clampDirPitch(next.dir * next.dist, up);
-    return next;
+    next.dir = settleDirPitch(next.dir, up);
+    return stabilizeCamBasis(next);
 }
 
 OrbitCam cameraChange(const OrbitCam& cam, const Vec3f& watch, const Vec3f& up) {
@@ -419,14 +611,17 @@ OrbitCam cameraChange(const OrbitCam& cam, const Vec3f& watch, const Vec3f& up) 
         return cam;
     }
     OrbitCam next = cam;
-    next.watch = smoothWatchPos(cam.watch, watch, cam.up);
+    Vec3f vel = cam.watch_vel;
+    next.watch = smoothWatchPosDamped(cam.watch, watch, &vel, cam.up);
+    next.watch_vel = vel;
+    (void)up;
     return next;
 }
 
 OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step) {
     OrbitCam next = cam;
     next.dir = blendDir(cam.dir, target_dir, step);
-    return next;
+    return stabilizeCamBasis(next);
 }
 
 bool resetDoneDir(const OrbitCam& cam, const Vec3f& target_dir) {
@@ -448,7 +643,7 @@ OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bo
     OrbitCam next = cam;
     next.dir = turnDir(cam.dir, up, yaw, dy);
     next.up = up;
-    return next;
+    return stabilizeCamBasis(next);
 }
 
 OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate) {
@@ -457,7 +652,7 @@ OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked,
     }
     OrbitCam next = cam;
     next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f));
-    return next;
+    return stabilizeCamBasis(next);
 }
 
 f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin) {
@@ -504,31 +699,56 @@ Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
     if (blocked) {
         next.hit_frames = now.hit_frames + 1;
         const bool already = now.ready && now.dist + 8.0f < clear;
-        if (severePull(want, clear) || next.hit_frames >= kPullGrace || already) {
+        const bool held = now.last_blocked && fabsf(want - now.last_want) < 12.0f;
+        if (severePull(want, clear) || next.hit_frames >= kPullGrace || already || held) {
             target = want;
         }
     } else {
         next.hit_frames = 0;
+        if (now.last_blocked && now.ready && now.dist + 4.0f < clear) {
+            target = now.dist;
+            if (now.hit_frames == 0 && !blocked) {
+                target = clear;
+            }
+        }
     }
+    next.last_want = want;
+    next.last_blocked = blocked;
     if (!now.ready) {
         next.ready = true;
         next.dist = target;
+        next.vel = 0.0f;
         return next;
     }
-    if (target < now.dist) {
-        next.dist = now.dist + (target - now.dist) * kPullInRate;
-    } else {
+    f32 vel = now.vel;
+    f32 dist = smoothDamp(now.dist, target, &vel, blocked ? kPullSmoothTime * 0.55f : kPullSmoothTime);
+    if (!blocked && dist < now.dist) {
+        dist = now.dist;
+        vel = 0.0f;
+    }
+    if (blocked && dist > now.dist && target < now.dist) {
+        dist = now.dist + (target - now.dist) * kPullInRate;
+        vel = dist - now.dist;
+    }
+    if (!blocked) {
         f32 step = (target - now.dist) * kPullOutRate;
         if (step > kPullOutStep) {
             step = kPullOutStep;
         }
-        next.dist = now.dist + step;
+        const f32 eased = now.dist + step;
+        if (eased < dist) {
+            dist = eased;
+        }
     }
+    next.vel = vel;
+    next.dist = dist;
     if (next.dist > clear) {
         next.dist = clear;
+        next.vel = 0.0f;
     }
     if (next.dist < 40.0f) {
         next.dist = 40.0f;
+        next.vel = 0.0f;
     }
     return next;
 }
@@ -561,6 +781,7 @@ Pose applyOrbit(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 yaw, f32
     pose.eye = eyeFromDir(at, turned, pair.dist);
     pose.at = at;
     pose.up = pictureUp(turned, up);
+    pose.fov = 45.0f;
     return pose;
 }
 

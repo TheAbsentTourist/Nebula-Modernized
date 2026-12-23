@@ -63,4 +63,11 @@ struct OrbitGameLook {
 void publish_orbit_game_look(const OrbitGameLook& look) noexcept;
 [[nodiscard]] OrbitGameLook orbit_game_look() noexcept;
 
+// Cannon / launcher aiming yields look_on. ABI 183 has no extra flag, so the game encodes confine as
+// game_view && play_aiming && !look_on while the window is focused and no host menu is open.
+[[nodiscard]] inline bool cannon_cursor_confine(const OrbitGameBridge& bridge, const OrbitHostFrame& host) noexcept {
+    return bridge.enabled && bridge.game_view && bridge.play_aiming && !bridge.look_on && host.window_focused &&
+           !host.host_menu_open;
+}
+
 }  // namespace galaxy::orbit_camera

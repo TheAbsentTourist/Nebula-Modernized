@@ -38,4 +38,11 @@ inline bool angleLocked(const char* kind, bool round_left, bool round_right) {
     return false;
 }
 
+inline bool pointerSelectCamera(const char* kind) {
+    if (kind == nullptr || kind[0] == '\0') {
+        return false;
+    }
+    return std::strcmp(kind, "CAM_TYPE_DPD") == 0 || std::strcmp(kind, "CAM_TYPE_TALK") == 0;
+}
+
 }  // namespace NebulaOrbit
