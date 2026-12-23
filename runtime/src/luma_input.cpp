@@ -16,6 +16,7 @@
 #include "galaxy/pointer_control.h"
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
+#include "galaxy/render_api.h"
 
 #include <luma_input.h>
 #include <nebula_game_api.h>
@@ -1897,7 +1898,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
     bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
         rest(*sample);  // the keyboard is the player's: the game holds still
-    } else if (injection.mod != nullptr) {
+    } else if (injection.mod != nullptr && !(galaxy::render::native_settings_overlay_visible() ||
+                                           galaxy::render::home_menu_visible())) {
         rest(*sample);
         injected_pointer = injection.set;
         if (injection.set) {

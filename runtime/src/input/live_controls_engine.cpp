@@ -368,6 +368,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                     snapshot.buttons.z = snapshot.buttons.z || mouse(GameInput::Z);
                     logic.pressed |= mouse_targets;
                 }
+                if (frame.host_menu && host_pointer.left_button) {
+                    // Nebula settings and the HOME menu decide with A at the pointer; left click must work even when
+                    // MouseLeft is not bound to A in the player's keyboard scheme.
+                    snapshot.buttons.a = true;
+                    logic.pressed |= galaxy::input::game_input_bit(GameInput::A);
+                }
             }
             const bool host_pointer_inside_client =
                 pointer_availability.acquired_inside_available &&
