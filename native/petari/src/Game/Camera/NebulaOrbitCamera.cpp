@@ -99,7 +99,10 @@ bool sLastGameViewTargetValid = false;
 OrbitCam sSavedPlayCam = camStart();
 bool sSavedPlayCamValid = false;
 Vec3f sGravityUp = Vec3f(0.0f, 1.0f, 0.0f);
+Vec3f sGravityTwist{};
 bool sGravityUpValid = false;
+u32 sCamTick = 0;
+u32 sGravityTick = 0xffffffffu;
 
 Vec3f gravityUp() {
     Vec3f raw{0.0f, 1.0f, 0.0f};
@@ -110,16 +113,28 @@ Vec3f gravityUp() {
             raw = localUp(pull);
         }
     }
+    if (sGravityUpValid && sGravityTick == sCamTick) {
+        return sGravityUp;
+    }
     if (!sGravityUpValid) {
         sGravityUp = raw;
+        sGravityTwist = Vec3f{};
         sGravityUpValid = true;
+        sGravityTick = sCamTick;
         return sGravityUp;
     }
     if (!sCam.ready) {
         sGravityUp = raw;
+        sGravityTwist = Vec3f{};
+        sGravityTick = sCamTick;
         return sGravityUp;
     }
-    sGravityUp = smoothGravityUp(sGravityUp, raw, sCam.dir);
+    // Raw scene gravity can snap across triangle edges; keep a continuous twist
+    // axis so a 180° inversion does not pick a new rotation plane each tick.
+    // Camera-kind changes and game-view exits also ask for gravity in the same
+    // tick as afterCalcPose; advancing twice doubled the inversion rate.
+    sGravityUp = smoothGravityUp(sGravityUp, raw, sCam.dir, &sGravityTwist);
+    sGravityTick = sCamTick;
     return sGravityUp;
 }
 
@@ -383,6 +398,8 @@ void releaseCamera() {
     sBlend = viewBlendIdle();
     sLastDisplayedValid = false;
     sGravityUpValid = false;
+    sGravityTwist = Vec3f{};
+    sGravityTick = 0xffffffffu;
     sSavedPlayCamValid = false;
 }
 
@@ -442,10 +459,6 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
 
 void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGameLook& look,
                   const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
-    if (!look.on) {
-        releaseView();
-        return;
-    }
     const bool mouse_right = (host.mouse_buttons & 2u) != 0u;
     const bool mouse_left = (host.mouse_buttons & 1u) != 0u;
     const bool mouse_middle = (host.mouse_buttons & 4u) != 0u;
@@ -454,11 +467,15 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const bool middle_pressed = mouse_middle && !sMouseMiddleWas;
     sMouseMiddleWas = mouse_middle;
 
-    sMode = modeStep(sMode, mouse_right, look.yaw, look.pitch, settings.pointer_gain);
+    // look.on is "look is holding", not "orbit view should show". Dropping the
+    // native eye here camera-cuts interpolation and resets wall pull.
+    const f32 look_yaw = look.on ? look.yaw : 0.0f;
+    const f32 look_pitch = look.on ? look.pitch : 0.0f;
+    sMode = modeStep(sMode, mouse_right, look_yaw, look_pitch, settings.pointer_gain);
     if (middle_pressed) {
         sResetting = true;
     }
-    const LookDelta turned = orbitLook(sMode, look.yaw, look.pitch);
+    const LookDelta turned = orbitLook(sMode, look_yaw, look_pitch);
     const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
     if (!idle) {
         sIdleFrames = 0;
@@ -520,15 +537,14 @@ void update(CameraDirector* director) {
         sMenuClick = menuClickStart();
         sMenuLeftWas = false;
         if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
-            const Vec3f up = gravityUp();
             const Pose from = displayedOr(gameViewPose(pose));
             const bool same_area =
                 sSavedPlayCamValid && !watchTeleported(sSavedPlayCam.watch, pose->mWatchPos);
             if (same_area) {
                 sCam = sSavedPlayCam;
-                sCam = smoothCamUp(sCam, up, sCam.dir);
                 sCam.ready = true;
             } else {
+                const Vec3f up = gravityUp();
                 const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
                 sCam.dir = pair.dir;
                 sCam.dist = pair.dist;
@@ -578,6 +594,7 @@ void afterCalcPose(CameraDirector* director) {
     if (director == nullptr) {
         return;
     }
+    sCamTick++;
     update(director);
 
     const Settings settings = loadSettings();

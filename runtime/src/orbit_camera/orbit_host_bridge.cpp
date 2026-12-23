@@ -28,10 +28,12 @@ std::atomic<bool> g_game_play_bits{false};
 std::atomic<bool> g_game_menu_click_blocked{false};
 std::atomic<bool> g_game_menu_active{false};
 std::atomic<bool> g_game_holds_player{false};
+std::atomic<std::uint32_t> g_game_bridge_seq{0u};
 
 std::atomic<bool> g_game_frame_look_on{false};
 std::atomic<std::uint32_t> g_game_frame_look_yaw_bits{0u};
 std::atomic<std::uint32_t> g_game_frame_look_pitch_bits{0u};
+std::atomic<std::uint32_t> g_game_look_seq{0u};
 
 std::uint32_t pack_host_flags(bool focused, bool menu_open) noexcept {
     std::uint32_t v = 0u;
@@ -63,36 +65,49 @@ float bits_float(std::uint32_t v) noexcept {
 
 OrbitGameBridge load_game_bridge() noexcept {
     OrbitGameBridge out{};
-    out.enabled = g_game_enabled.load(std::memory_order_acquire);
-    out.input_active = g_game_input_active.load(std::memory_order_acquire);
-    out.look_on = g_game_look_on.load(std::memory_order_acquire);
-    out.look_scale = bits_float(g_game_look_scale_bits.load(std::memory_order_acquire));
-    out.game_view = g_game_game_view.load(std::memory_order_acquire);
-    out.menu_inject = g_game_menu_inject.load(std::memory_order_acquire);
-    out.pointer_x = bits_float(g_game_pointer_x_bits.load(std::memory_order_acquire));
-    out.pointer_y = bits_float(g_game_pointer_y_bits.load(std::memory_order_acquire));
-    out.play_aiming = g_game_play_aiming.load(std::memory_order_acquire);
-    out.play_bits = g_game_play_bits.load(std::memory_order_acquire);
-    out.menu_click_blocked = g_game_menu_click_blocked.load(std::memory_order_acquire);
-    out.game_menu_active = g_game_menu_active.load(std::memory_order_acquire);
-    out.holds_player = g_game_holds_player.load(std::memory_order_acquire);
-    return out;
+    for (;;) {
+        const std::uint32_t seq1 = g_game_bridge_seq.load(std::memory_order_acquire);
+        if ((seq1 & 1u) != 0u) {
+            continue;
+        }
+        out.enabled = g_game_enabled.load(std::memory_order_relaxed);
+        out.input_active = g_game_input_active.load(std::memory_order_relaxed);
+        out.look_on = g_game_look_on.load(std::memory_order_relaxed);
+        out.look_scale = bits_float(g_game_look_scale_bits.load(std::memory_order_relaxed));
+        out.game_view = g_game_game_view.load(std::memory_order_relaxed);
+        out.menu_inject = g_game_menu_inject.load(std::memory_order_relaxed);
+        out.pointer_x = bits_float(g_game_pointer_x_bits.load(std::memory_order_relaxed));
+        out.pointer_y = bits_float(g_game_pointer_y_bits.load(std::memory_order_relaxed));
+        out.play_aiming = g_game_play_aiming.load(std::memory_order_relaxed);
+        out.play_bits = g_game_play_bits.load(std::memory_order_relaxed);
+        out.menu_click_blocked = g_game_menu_click_blocked.load(std::memory_order_relaxed);
+        out.game_menu_active = g_game_menu_active.load(std::memory_order_relaxed);
+        out.holds_player = g_game_holds_player.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = g_game_bridge_seq.load(std::memory_order_relaxed);
+        if (seq1 == seq2) {
+            return out;
+        }
+    }
 }
 
 void store_game_bridge(const OrbitGameBridge& bridge) noexcept {
-    g_game_enabled.store(bridge.enabled, std::memory_order_release);
-    g_game_input_active.store(bridge.input_active, std::memory_order_release);
-    g_game_look_on.store(bridge.look_on, std::memory_order_release);
-    g_game_look_scale_bits.store(float_bits(bridge.look_scale), std::memory_order_release);
-    g_game_game_view.store(bridge.game_view, std::memory_order_release);
-    g_game_menu_inject.store(bridge.menu_inject, std::memory_order_release);
-    g_game_pointer_x_bits.store(float_bits(bridge.pointer_x), std::memory_order_release);
-    g_game_pointer_y_bits.store(float_bits(bridge.pointer_y), std::memory_order_release);
-    g_game_play_aiming.store(bridge.play_aiming, std::memory_order_release);
-    g_game_play_bits.store(bridge.play_bits, std::memory_order_release);
-    g_game_menu_click_blocked.store(bridge.menu_click_blocked, std::memory_order_release);
-    g_game_menu_active.store(bridge.game_menu_active, std::memory_order_release);
-    g_game_holds_player.store(bridge.holds_player, std::memory_order_release);
+    g_game_bridge_seq.fetch_add(1u, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    g_game_enabled.store(bridge.enabled, std::memory_order_relaxed);
+    g_game_input_active.store(bridge.input_active, std::memory_order_relaxed);
+    g_game_look_on.store(bridge.look_on, std::memory_order_relaxed);
+    g_game_look_scale_bits.store(float_bits(bridge.look_scale), std::memory_order_relaxed);
+    g_game_game_view.store(bridge.game_view, std::memory_order_relaxed);
+    g_game_menu_inject.store(bridge.menu_inject, std::memory_order_relaxed);
+    g_game_pointer_x_bits.store(float_bits(bridge.pointer_x), std::memory_order_relaxed);
+    g_game_pointer_y_bits.store(float_bits(bridge.pointer_y), std::memory_order_relaxed);
+    g_game_play_aiming.store(bridge.play_aiming, std::memory_order_relaxed);
+    g_game_play_bits.store(bridge.play_bits, std::memory_order_relaxed);
+    g_game_menu_click_blocked.store(bridge.menu_click_blocked, std::memory_order_relaxed);
+    g_game_menu_active.store(bridge.game_menu_active, std::memory_order_relaxed);
+    g_game_holds_player.store(bridge.holds_player, std::memory_order_relaxed);
+    g_game_bridge_seq.fetch_add(1u, std::memory_order_release);
 }
 
 }  // namespace
@@ -128,17 +143,30 @@ OrbitGameBridge orbit_game_bridge() noexcept {
 }
 
 void publish_orbit_game_look(const OrbitGameLook& look) noexcept {
-    g_game_frame_look_on.store(look.on, std::memory_order_release);
-    g_game_frame_look_yaw_bits.store(float_bits(look.yaw), std::memory_order_release);
-    g_game_frame_look_pitch_bits.store(float_bits(look.pitch), std::memory_order_release);
+    g_game_look_seq.fetch_add(1u, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    g_game_frame_look_on.store(look.on, std::memory_order_relaxed);
+    g_game_frame_look_yaw_bits.store(float_bits(look.yaw), std::memory_order_relaxed);
+    g_game_frame_look_pitch_bits.store(float_bits(look.pitch), std::memory_order_relaxed);
+    g_game_look_seq.fetch_add(1u, std::memory_order_release);
 }
 
 OrbitGameLook orbit_game_look() noexcept {
     OrbitGameLook out{};
-    out.on = g_game_frame_look_on.load(std::memory_order_acquire);
-    out.yaw = bits_float(g_game_frame_look_yaw_bits.load(std::memory_order_acquire));
-    out.pitch = bits_float(g_game_frame_look_pitch_bits.load(std::memory_order_acquire));
-    return out;
+    for (;;) {
+        const std::uint32_t seq1 = g_game_look_seq.load(std::memory_order_acquire);
+        if ((seq1 & 1u) != 0u) {
+            continue;
+        }
+        out.on = g_game_frame_look_on.load(std::memory_order_relaxed);
+        out.yaw = bits_float(g_game_frame_look_yaw_bits.load(std::memory_order_relaxed));
+        out.pitch = bits_float(g_game_frame_look_pitch_bits.load(std::memory_order_relaxed));
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = g_game_look_seq.load(std::memory_order_relaxed);
+        if (seq1 == seq2) {
+            return out;
+        }
+    }
 }
 
 extern "C" void nebula_orbit_publish_game_bridge(void* user, const NebulaOrbitGameBridge* bridge) {

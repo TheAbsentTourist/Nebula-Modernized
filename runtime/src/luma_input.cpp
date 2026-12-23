@@ -1882,7 +1882,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         return;  // no mod: nothing asks
     }
     if (player == 0u &&
-        (g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire))) {
+        (g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire) ||
+         native_orbit)) {
         // The look this read carries: what the live controls gathered since the last, added to the frame's (M-060: a
         // world rate above real time reads once a world step). Each mod's scale is applied when it reads (look).
         const std::lock_guard<std::mutex> lock(g_look_mutex);
@@ -1891,12 +1892,17 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         if (g_script_look != 0u) {
             g_look_frame.script(g_script_look - 1u, g_script_yaw, g_script_pitch, LUMA_INPUT_DEVICE_PAD);
         }
-        if (native_orbit && g_native_orbit_look_on.load(std::memory_order_acquire)) {
-            const float scale = g_native_orbit_look_scale.load(std::memory_order_relaxed);
+        if (native_orbit) {
+            // Publish every native-orbit read, including zeros while look is off.
+            // Leaving the previous yaw in the bridge replayed a stale delta on re-entry,
+            // and skipping the read let mouse motion pile up into one snap.
             galaxy::orbit_camera::OrbitGameLook look{};
-            look.on = g_look_frame.on;
-            look.yaw = g_look_frame.yaw * scale;
-            look.pitch = g_look_frame.pitch * scale;
+            if (g_native_orbit_look_on.load(std::memory_order_acquire)) {
+                const float scale = g_native_orbit_look_scale.load(std::memory_order_relaxed);
+                look.on = g_look_frame.on;
+                look.yaw = g_look_frame.yaw * scale;
+                look.pitch = g_look_frame.pitch * scale;
+            }
             galaxy::orbit_camera::publish_orbit_game_look(look);
         }
     }

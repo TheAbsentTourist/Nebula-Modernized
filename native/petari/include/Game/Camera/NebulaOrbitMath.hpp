@@ -73,6 +73,9 @@ struct ViewBlend {
     bool active = false;
     s32 frame = 0;
     Pose from{};
+    Vec3f up{};
+    Vec3f right{};
+    Vec3f twist_axis{};
 };
 
 struct DirAndDist {
@@ -88,6 +91,7 @@ OrbitCam camStart();
 Vec3f localUp(const Vec3f& gravity);
 Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle);
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir);
+Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir, const Vec3f& prev_axis);
 
 Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& up);
 Pose poseFromOrbitCam(const OrbitCam& cam);
@@ -118,6 +122,7 @@ Vec3f pictureUp(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& prev_up, const Vec3f& prev_right);
 OrbitCam stabilizeCamBasis(const OrbitCam& cam);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t);
+Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis);
 f32 stepDist(f32 now, f32 target, f32 rate);
 
 OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up);
@@ -134,6 +139,7 @@ f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 
 Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked);
 Vec3f pullIn(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);
 Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir);
+Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir, Vec3f* twist_axis);
 
 Pose applyOrbit(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 yaw, f32 pitch);
 Offset addLook(const Offset& offset, f32 yaw, f32 pitch, bool invert_y);

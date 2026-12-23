@@ -346,6 +346,264 @@ int main() {
         expect(pull.dist < 160.0f, "pull converges toward the blocked distance");
     }
 
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 80, 390), v3(0, 1, 0));
+        const Pose once = poseFromOrbitCam(cam);
+        Pose again = once;
+        for (s32 i = 0; i < 8; i++) {
+            again = poseFromOrbitCam(cam);
+            expect((again.up - once.up).length() < 1.0e-5f, "poseFromOrbitCam query does not walk picture up");
+            expect((again.eye - once.eye).length() < 1.0e-5f, "poseFromOrbitCam query does not move the eye");
+        }
+        OrbitCam twisted = stabilizeCamBasis(cam);
+        OrbitCam twice = stabilizeCamBasis(twisted);
+        expect((twice.pic_up - twisted.pic_up).length() < 1.0e-5f, "stabilizeCamBasis is idempotent");
+        expect((twice.right - twisted.right).length() < 1.0e-5f, "stabilizeCamBasis right is idempotent");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 40, 400), v3(0, 1, 0));
+        Vec3f prev_up = cam.pic_up;
+        Vec3f prev_dir = cam.dir;
+        Vec3f gravity = v3(0, 1, 0);
+        Vec3f twist{};
+        f32 max_up = 0.0f;
+        f32 max_dir = 0.0f;
+        s32 flips = 0;
+        for (s32 i = 0; i < 720; i++) {
+            const f32 ang = (static_cast< f32 >(i) / 360.0f) * 2.0f * kPi;
+            Vec3f raw = v3(sinf(ang), cosf(ang), 0.18f * sinf(ang * 2.0f));
+            normalize(&raw);
+            gravity = smoothGravityUp(gravity, raw, cam.dir, &twist);
+            cam = smoothCamUp(cam, gravity, cam.dir);
+            cam = updateFreeCam(cam, v3(0, 0, 0), eyeFromDir(v3(0, 0, 0), cam.dir, cam.dist), cam.up);
+            const Pose pose = poseFromOrbitCam(cam);
+            expect(pose.up.length() > 0.99f && pose.up.length() < 1.01f, "bean ridge picture up stays unit");
+            expect(pose.up.x == pose.up.x && pose.up.y == pose.up.y && pose.up.z == pose.up.z, "bean ridge picture up is finite");
+            const f32 up_step = (cam.pic_up - prev_up).length();
+            const f32 dir_step = (cam.dir - prev_dir).length();
+            if (up_step > max_up) {
+                max_up = up_step;
+            }
+            if (dir_step > max_dir) {
+                max_dir = dir_step;
+            }
+            if (dot3(cam.pic_up, prev_up) < 0.0f) {
+                flips++;
+            }
+            prev_up = cam.pic_up;
+            prev_dir = cam.dir;
+        }
+        expect(max_up < 0.28f, "360 bean ridge keeps picture up continuous");
+        expect(max_dir < 0.28f, "360 bean ridge keeps heading continuous");
+        expect(flips == 0, "360 bean ridge does not flip picture up");
+        for (s32 i = 0; i < 80; i++) {
+            const f32 ang = ((i % 2) == 0 ? 0.08f : -0.08f) + kPi;
+            Vec3f raw = v3(sinf(ang), cosf(ang), 0.0f);
+            normalize(&raw);
+            gravity = smoothGravityUp(gravity, raw, cam.dir, &twist);
+            cam = smoothCamUp(cam, gravity, cam.dir);
+            cam = updateFreeCam(cam, v3(0, 0, 0), eyeFromDir(v3(0, 0, 0), cam.dir, cam.dist), cam.up);
+            expect((cam.pic_up - prev_up).length() < 0.28f, "ridge edge oscillation stays continuous");
+            expect(dot3(cam.pic_up, prev_up) > 0.0f, "ridge edge oscillation does not flip");
+            prev_up = cam.pic_up;
+        }
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0));
+        cam = cameraChange(cam, v3(12, 0, 0), v3(0, 1, 0));
+        Vec3f vel = cam.watch_vel;
+        const Vec3f once = smoothWatchPosDamped(cam.watch, v3(12, 0, 0), &vel, cam.up);
+        cam = updateFreeCam(cam, v3(12, 0, 0), v3(12, 0, 400), cam.up);
+        expect((cam.watch - once).length() < 1.0e-4f, "camera change damps watch once per tick");
+    }
+
+    {
+        Pull pull = pullStart();
+        pull = pullStep(pull, 400.0f, 400.0f, false);
+        f32 prev = pull.dist;
+        f32 max_step = 0.0f;
+        for (s32 i = 0; i < 60; i++) {
+            const bool blocked = (i % 2) == 0;
+            const f32 want = blocked ? 250.0f : 400.0f;
+            pull = pullStep(pull, want, 400.0f, blocked);
+            const f32 step = fabsf(pull.dist - prev);
+            if (step > max_step) {
+                max_step = step;
+            }
+            prev = pull.dist;
+            expect(pull.dist == pull.dist, "wall graze pull stays finite");
+        }
+        expect(max_step < 40.0f, "rapid wall-graze toggling bounds pull step");
+    }
+
+    {
+        Pose from = poseFromOrbit(v3(0, 0, 0), v3(0, 0, 1), 400.0f, v3(0, 1, 0));
+        from.fov = 38.0f;
+        Pose to = poseFromGame(v3(0, 0, 0), v3(0, 0, -400), v3(0, -1, 0));
+        to.fov = 62.0f;
+        ViewBlend blend = viewBlendBegin(from);
+        ViewBlendStep step = viewBlendStep(blend, to);
+        expect((step.pose.eye - from.eye).length() < 0.001f, "inverted fov blend frame 0 matches from eye");
+        expect(near(step.pose.fov, from.fov, 0.001f), "inverted fov blend frame 0 matches from fov");
+        blend = step.blend;
+        Vec3f prev_up = step.pose.up;
+        f32 prev_fov = step.pose.fov;
+        Pose last = step.pose;
+        for (s32 i = 0; i < kViewBlendTotal + 2; i++) {
+            step = viewBlendStep(blend, to);
+            last = step.pose;
+            blend = step.blend;
+            expect((step.pose.up - prev_up).length() < 0.45f, "inverted blend picture up stays continuous");
+            expect(fabsf(step.pose.fov - prev_fov) < 4.0f, "blend fov stays continuous");
+            prev_up = step.pose.up;
+            prev_fov = step.pose.fov;
+        }
+        expect(!blend.active, "inverted fov blend finishes");
+        expect((last.eye - to.eye).length() < 0.001f, "inverted fov blend ends at target eye");
+        expect(dot3(last.up, to.up) > 0.99f, "inverted fov blend ends at target up");
+        expect(near(last.fov, to.fov, 0.001f), "inverted fov blend ends at target fov");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0));
+        cam = updateFreeCam(cam, v3(8, 0, 0), v3(8, 0, 400), cam.up);
+        const Vec3f before = cam.watch;
+        cam = updateFreeCam(cam, v3(4000, 0, 0), v3(4000, 0, 400), v3(0, 1, 0));
+        expect((cam.watch - v3(4000, 0, 0)).length() < 0.001f, "teleport snaps watch");
+        expect(cam.watch_vel.length() < 1.0e-5f, "teleport clears watch velocity");
+        expect((cam.watch - before).length() > 1000.0f, "teleport moved the watch");
+        const Pose a = poseFromOrbitCam(cam);
+        const Pose b = poseFromOrbitCam(cam);
+        expect((a.up - b.up).length() < 1.0e-5f, "post-teleport query stays aligned");
+    }
+
+    {
+        auto angle_to = [](Vec3f a, Vec3f b) {
+            normalize(&a);
+            normalize(&b);
+            f32 d = a.dot(b);
+            if (d > 1.0f) {
+                d = 1.0f;
+            }
+            if (d < -1.0f) {
+                d = -1.0f;
+            }
+            return acosf(d);
+        };
+
+        Vec3f up = v3(0, 1, 0);
+        Vec3f tilted = v3(0.35f, 0.94f, 0.0f);
+        normalize(&tilted);
+        const Vec3f view = v3(0, 0, 1);
+        Vec3f prev_axis = up.cross(tilted);
+        normalize(&prev_axis);
+        for (s32 i = 0; i < 8; i++) {
+            const f32 before = angle_to(up, tilted);
+            up = slerpUp(up, tilted, 0.35f, 0.2f, view, prev_axis);
+            expect(angle_to(up, tilted) < before - 1.0e-5f, "forward tilt slerpUp decreases angle to target");
+            prev_axis = up.cross(tilted);
+            if (prev_axis.squared() > 1.0e-8f) {
+                normalize(&prev_axis);
+            }
+        }
+        const Vec3f reverse = v3(0, 1, 0);
+        Vec3f reverse_axis = up.cross(reverse);
+        expect(reverse_axis.dot(prev_axis) < 0.0f, "reverse tilt cross opposes previous axis");
+        for (s32 i = 0; i < 12; i++) {
+            const f32 before = angle_to(up, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            up = slerpUp(up, reverse, 0.35f, 0.2f, view, prev_axis);
+            expect(angle_to(up, reverse) < before - 1.0e-5f, "reverse tilt slerpUp decreases angle to target");
+            prev_axis = up.cross(reverse);
+            if (prev_axis.squared() > 1.0e-8f) {
+                normalize(&prev_axis);
+            }
+        }
+
+        Vec3f grav = v3(0, 1, 0);
+        Vec3f twist{};
+        for (s32 i = 0; i < 8; i++) {
+            const f32 before = angle_to(grav, tilted);
+            grav = smoothGravityUp(grav, tilted, view, &twist);
+            expect(angle_to(grav, tilted) < before - 1.0e-6f, "forward tilt smoothGravityUp decreases angle to target");
+        }
+        expect(grav.cross(reverse).dot(twist) < 0.0f || twist.squared() < 1.0e-8f,
+               "reverse gravity cross can oppose stored twist");
+        for (s32 i = 0; i < 16; i++) {
+            const f32 before = angle_to(grav, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            grav = smoothGravityUp(grav, reverse, view, &twist);
+            expect(angle_to(grav, reverse) < before - 1.0e-6f, "reverse tilt smoothGravityUp decreases angle to target");
+        }
+
+        Vec3f dir = v3(0, 0, 1);
+        Vec3f from_up = tilted;
+        const Vec3f oppose = reverse.cross(tilted);
+        const Vec3f transported = parallelTransportDir(dir, from_up, reverse, oppose);
+        const Vec3f shortest = parallelTransportDir(dir, from_up, reverse, Vec3f{});
+        expect((transported - shortest).length() < 1.0e-5f, "parallelTransportDir ignores opposing prev axis on a clear cross");
+        Vec3f step_up = from_up;
+        Vec3f step_dir = dir;
+        Vec3f step_axis = oppose;
+        for (s32 i = 0; i < 10; i++) {
+            const f32 before = angle_to(step_up, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            const Vec3f next_up = slerpUp(step_up, reverse, 0.4f, 0.25f, step_dir, step_axis);
+            step_dir = parallelTransportDir(step_dir, step_up, next_up, step_axis);
+            expect(angle_to(next_up, reverse) < before - 1.0e-5f, "reverse tilt parallelTransportDir keeps up moving to target");
+            step_axis = step_up.cross(next_up);
+            step_up = next_up;
+        }
+
+        Vec3f heading = v3(0, 0, 1);
+        Vec3f heading_target = v3(0.4f, 0.0f, 0.9f);
+        normalize(&heading_target);
+        Vec3f heading_axis = heading.cross(heading_target);
+        normalize(&heading_axis);
+        heading = blendDir(heading, heading_target, 0.5f, heading_axis);
+        const Vec3f heading_back = v3(0, 0, 1);
+        expect(heading.cross(heading_back).dot(heading_axis) < 0.0f, "reverse heading cross opposes previous axis");
+        f32 prev_heading_angle = angle_to(heading, heading_back);
+        for (s32 i = 0; i < 8; i++) {
+            if (prev_heading_angle < 1.0e-4f) {
+                break;
+            }
+            heading = blendDir(heading, heading_back, 0.35f, heading_axis);
+            const f32 now = angle_to(heading, heading_back);
+            expect(now < prev_heading_angle - 1.0e-5f, "reverse tilt blendDir decreases angle to target");
+            prev_heading_angle = now;
+            heading_axis = heading.cross(heading_back);
+            if (heading_axis.squared() > 1.0e-8f) {
+                normalize(&heading_axis);
+            }
+        }
+        const Vec3f blend_oppose = blendDir(heading_target, heading_back, 0.4f, heading_target.cross(v3(0.2f, 0, 1)));
+        const Vec3f blend_short = blendDir(heading_target, heading_back, 0.4f, Vec3f{});
+        expect((blend_oppose - blend_short).length() < 1.0e-5f, "blendDir ignores opposing prev axis on a clear cross");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0));
+        for (s32 i = 0; i <= 72; i++) {
+            cam.dir = turnDir(cam.dir, cam.up, kPi / 36.0f, 0.0f);
+            cam = stabilizeCamBasis(cam);
+            Vec3f look = cam.dir;
+            look.scale(-1.0f);
+            normalize(&look);
+            Vec3f handed = cam.right.cross(look);
+            expect(handed.dot(cam.pic_up) > 0.99f, "360 yaw stabilizeCamBasis stays right-handed");
+            expect(cam.pic_up.y > 0.0f, "360 yaw stabilizeCamBasis does not invert picture up");
+        }
+    }
+
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
     expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
     expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");
