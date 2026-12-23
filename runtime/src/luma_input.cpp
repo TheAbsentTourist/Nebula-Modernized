@@ -1993,7 +1993,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         raw.pointer_y = static_cast< float >(sample->pointer[1]) / 32767.0f;
         raw.pointer_on = sample->pointer_on;
         raw.shake = sample->spin_presses;
-        raw.device = device;
+        raw.device = static_cast<std::uint8_t>(device);
 
         galaxy::orbit_camera::GameControls out = raw;
         if (game.game_view || game.menu_inject) {
