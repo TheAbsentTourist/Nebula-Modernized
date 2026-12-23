@@ -32,11 +32,6 @@ let view_blend_total: int = 27
 let idle_grace_frames: int = 240
 let idle_ramp_frames: int = 165
 let idle_drift_cap: f32 = 0.016
-let flat_up_in_rate: f32 = 0.04
-let flat_up_out_rate: f32 = 0.03
-let flat_steady_dot: f32 = 0.996
-let flat_steady_need: int = 7
-let flat_gravity_min_dot: f32 = 0.50
 
 pub struct Pull {
     ready: bool
@@ -58,12 +53,6 @@ pub struct ViewBlend {
     from: Pose
 }
 
-pub struct FlatUpState {
-    weight: f32
-    steady_frames: int
-    steady_norm: vec3
-}
-
 pub fn pull_start() -> Pull {
     return Pull { ready: false, dist: 0.0, hit_frames: 0 }
 }
@@ -78,10 +67,6 @@ pub fn view_blend_idle() -> ViewBlend {
 
 pub fn view_blend_begin(from: Pose) -> ViewBlend {
     return ViewBlend { active: true, frame: 0, from: from }
-}
-
-pub fn flat_up_start() -> FlatUpState {
-    return FlatUpState { weight: 0.0, steady_frames: 0, steady_norm: vec3(0.0, 1.0, 0.0) }
 }
 
 pub fn cam_start() -> OrbitCam {
@@ -195,7 +180,9 @@ pub fn view_blend_step(blend: ViewBlend, to: Pose) -> (Pose, ViewBlend) {
     next.frame = blend.frame + 1
     let u = smoothstep01(next.frame as f32 / view_blend_total as f32)
     let look_dir = normal(to.eye - to.at)
-    let up = slerp_up(blend.from.up, to.up, u, 1.0, look_dir)
+    // max_step 0: no per-step cap, so the up reaches the target by the end of the blend (a 1 rad cap
+    // left big up differences short and snapped on the last frame).
+    let up = slerp_up(blend.from.up, to.up, u, 0.0, look_dir)
     let out = Pose {
         eye: lerp_vec3(blend.from.eye, to.eye, u),
         at: lerp_vec3(blend.from.at, to.at, u),
@@ -214,51 +201,6 @@ pub fn idle_drift_rate(idle_frames: int) -> f32 {
     }
     let t = (idle_frames - idle_grace_frames) as f32 / idle_ramp_frames as f32
     return idle_drift_cap * smoothstep01(t)
-}
-
-pub fn flat_up_step(state: FlatUpState, grounded: bool, sample: vec3?, gravity_up: vec3) -> (FlatUpState, f32) {
-    var next = state
-    if not grounded {
-        next.steady_frames = 0
-        next.weight = max(0.0, state.weight - flat_up_out_rate)
-        return (next, next.weight)
-    }
-    guard let ground = sample else {
-        next.steady_frames = 0
-        next.weight = max(0.0, state.weight - flat_up_out_rate)
-        return (next, next.weight)
-    }
-    let g = normal(gravity_up)
-    let gn = normal(ground)
-    if dot(gn, g) < flat_gravity_min_dot {
-        next.steady_frames = 0
-        next.weight = max(0.0, state.weight - flat_up_out_rate)
-        return (next, next.weight)
-    }
-    if state.steady_frames > 0 and dot(gn, state.steady_norm) < flat_steady_dot {
-        next.steady_frames = 1
-        next.steady_norm = gn
-    } else if state.steady_frames == 0 {
-        next.steady_frames = 1
-        next.steady_norm = gn
-    } else {
-        next.steady_frames = state.steady_frames + 1
-        next.steady_norm = gn
-    }
-    if next.steady_frames >= flat_steady_need {
-        next.weight = min(1.0, state.weight + flat_up_in_rate)
-    } else {
-        next.weight = max(0.0, state.weight - flat_up_out_rate)
-    }
-    return (next, next.weight)
-}
-
-pub fn blend_flat_up(gravity_up: vec3, steady_norm: vec3, weight: f32) -> vec3 {
-    if weight < 0.0001 {
-        return gravity_up
-    }
-    let w = clamp(weight, 0.0, 1.0)
-    return normal(slerp_up(gravity_up, steady_norm, w, 1.0, gravity_up))
 }
 
 pub fn adaptive_up_max_step(from_up: vec3, to_up: vec3) -> f32 {
@@ -520,7 +462,7 @@ pub fn add_look_dir(cam: OrbitCam, up: vec3, yaw: f32, pitch: f32, invert_y: boo
 }
 
 pub fn idle_drift_dir(cam: OrbitCam, target_dir: vec3, locked: bool, idle: bool, rate: f32) -> OrbitCam {
-    if not locked or not idle {
+    if not locked or not idle or rate < 0.000001 {
         return cam
     }
     var next = cam

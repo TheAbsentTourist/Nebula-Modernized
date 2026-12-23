@@ -35,7 +35,6 @@ var diag_pose_frame: int = 0
 var idle_frames: int = 0
 var was_game_view: bool = false
 var blend = orbit.view_blend_idle()
-var flat_up = orbit.flat_up_start()
 
 let look_idle: f32 = 0.0008
 
@@ -147,7 +146,13 @@ fn mod_view_pose() -> orbit.Pose? {
     if not cam.ready {
         return none
     }
-    return orbit.pose_from_orbit(cam.watch, cam.dir, cam.dist, cam.up)
+    // As actually shown: the orbit eye pulled in by wall collision (pull.dist), so a blend starts
+    // exactly where the picture is instead of jumping to the uncollided eye.
+    var pose = orbit.pose_from_orbit(cam.watch, cam.dir, cam.dist, cam.up)
+    if pull.ready and pull.dist > 1.0 and pull.dist + 0.5 < cam.dist {
+        pose.eye = cam.watch + normal(cam.dir) * pull.dist
+    }
+    return pose
 }
 
 fn game_view_pose() -> orbit.Pose? {
@@ -159,12 +164,14 @@ fn game_view_pose() -> orbit.Pose? {
 fn on_event(e: events.Event) {
     match e {
         events.Event.CameraChange(data) => {
-            blend = orbit.view_blend_idle()
+            // Tunnels, warps, star chips and 1-ups switch the game camera; keep a running view blend
+            // unless the watch point teleported (then the view is meant to cut).
             if holds("player") {
                 let up = gravity_up()
                 guard let pose = current_pose() else { return }
                 if orbit.watch_teleported(cam.watch, pose.mWatchPos) {
                     cam.ready = false
+                    blend = orbit.view_blend_idle()
                 }
                 cam = orbit.camera_change(cam, pose.mWatchPos, up)
             }
@@ -538,34 +545,8 @@ fn gravity_up() -> vec3 {
     return vec3(0.0, 1.0, 0.0)
 }
 
-fn sample_ground_normal(gravity_up: vec3) -> vec3? {
-    if not holds("player") or not can(MarioAccess::isOnGround) {
-        return none
-    }
-    if MarioAccess::isOnGround(0) == 0 {
-        return none
-    }
-    guard let mario = MarioAccess::getPlayerActor() else { return none }
-    if can(MR::getFirstPolyNormalOnLineToMap) {
-        let down = normal(gravity_up) * -200.0
-        var n = vec3(0.0, 0.0, 0.0)
-        var hit = vec3(0.0, 0.0, 0.0)
-        if MR::getFirstPolyNormalOnLineToMap(var n, mario.mPosition, mario.mPosition + down, var hit, none) {
-            if length(n) > 0.0001 {
-                return normal(n)
-            }
-        }
-    }
-    return none
-}
-
 fn player_up() -> vec3 {
-    let grav = gravity_up()
-    let grounded = can(MarioAccess::isOnGround) and MarioAccess::isOnGround(0) != 0
-    let sample = sample_ground_normal(grav)
-    let stepped = orbit.flat_up_step(flat_up, grounded, sample, grav)
-    flat_up = stepped.0
-    return orbit.blend_flat_up(grav, flat_up.steady_norm, stepped.1)
+    return gravity_up()
 }
 
 fn camera_hit(at: vec3, delta: vec3) -> vec3? {
@@ -672,8 +653,13 @@ hook after CameraDirector::calcPose() {
     cam = orbit.update_free_cam(cam, pose.mWatchPos, pose.mPos, up)
     let orbit_pose = orbit.pose_from_orbit(cam.watch, cam.dir, cam.dist, cam.up)
     if blend.active {
-        if let target = mod_view_pose() {
-            let stepped = orbit.view_blend_step(blend, target)
+        // Blend toward the collided eye, keeping pull updated, so the frame after the blend ends
+        // shows the same eye.
+        let shown_eye = collide(cam.watch, orbit_pose.eye)
+        var shown = orbit_pose
+        shown.eye = shown_eye
+        if let _target = mod_view_pose() {
+            let stepped = orbit.view_blend_step(blend, shown)
             blend = stepped.1
             apply_blended_view(stepped.0, fov)
             return

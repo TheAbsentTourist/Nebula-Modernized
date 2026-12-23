@@ -1,4 +1,4 @@
-// galaxy.orbit.camera 0.7.1: what it gives other mods. Declarations only;
+// galaxy.orbit.camera 0.7.4: what it gives other mods. Declarations only;
 // written by LumaLink's build of galaxy.orbit.camera. A mod reads it through `use galaxy.orbit.camera.<module>` with galaxy.orbit.camera in its needs.
 // runtime layout 4
 
@@ -59,11 +59,24 @@ pub struct OrbitCam {
     up: vec3
     watch: vec3
 }
+pub struct ViewBlend {
+    active: bool
+    frame: int
+    from: Pose
+}
 pub fn pull_start() -> Pull  // lumi1:2b4c881860c94693
+pub fn view_blend_idle() -> ViewBlend  // lumi1:219e3b0431d6d83f
+pub fn view_blend_begin(from: Pose) -> ViewBlend  // lumi1:40fcab8137673359
 pub fn cam_start() -> OrbitCam  // lumi1:fc000ea5d837071e
 pub fn local_up(gravity: vec3) -> vec3  // lumi1:53323d98fb949795
 pub fn rotate_around(v: vec3, axis: vec3, angle: f32) -> vec3  // lumi1:3a7f15da181f700d
 pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3  // lumi1:b629bce479ef4098
+pub fn pose_from_orbit(watch: vec3, dir: vec3, dist: f32, up: vec3) -> Pose  // lumi1:be0dfa0be7a02f70
+pub fn pose_from_game(watch: vec3, eye: vec3, up: vec3) -> Pose  // lumi1:6cd92a16ee9a3539
+pub fn view_blend_step(blend: ViewBlend, to: Pose) -> (Pose, ViewBlend)  // lumi1:bd3986894d4c5232
+pub fn idle_drift_rate(idle_frames: int) -> f32  // lumi1:9f238d2c6721f1b4
+pub fn adaptive_up_max_step(from_up: vec3, to_up: vec3) -> f32  // lumi1:d7c263c0fa264a6a
+pub fn smooth_watch_pos(smoothed: vec3, raw: vec3, up: vec3) -> vec3  // lumi1:62437288139b6311
 pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam  // lumi1:c696f7394c46eb76
 pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3  // lumi1:8ae048c8826744d7
 pub fn dir_from_eye(watch: vec3, eye: vec3) -> (vec3, f32)  // lumi1:9a54355dc503fd48
