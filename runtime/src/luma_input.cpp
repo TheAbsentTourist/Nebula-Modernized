@@ -2005,7 +2005,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             galaxy::orbit_camera::OrbitPlayInject play{};
             play.aiming = game.play_aiming;
             play.bits = game.play_bits;
-            play.use_host_pointer = game.play_aiming;
+            play.use_host_pointer = false;
             play.pointer_x = game.pointer_x;
             play.pointer_y = game.pointer_y;
             out = galaxy::orbit_camera::injectGame(raw, play);
@@ -2028,7 +2028,9 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             const std::lock_guard<std::mutex> lock(g_look_mutex);
             look_holding = g_look_holding;
         }
-        if (injected_pointer && look_holding) {
+        const bool orbit_present_pointer =
+            native_orbit && look_holding && sample->pointer_on != 0u && injection.mod == nullptr;
+        if ((injected_pointer || orbit_present_pointer) && look_holding) {
             publish_injected_present_pointer(sample->pointer[0], sample->pointer[1], sample->pointer_on != 0u);
         } else {
             clear_injected_present_pointer();

@@ -287,6 +287,31 @@ def player_up(gravity_pull):
     return local_up(gravity_pull)
 
 
+def smooth_gravity_up(smoothed, raw, ref_dir):
+    a = normal(smoothed)
+    b = normal(raw)
+    rate = UP_SMOOTH_RATE
+    align = dot(a, b)
+    if align > 0.985:
+        rate *= 0.22
+    elif align > 0.94:
+        rate *= 0.5
+    return slerp_up(a, b, rate, adaptive_up_max_step(a, b), ref_dir)
+
+
+def soften_wall_pull(ray_dir, hit_normal, want, clear_span):
+    if clear_span < 1.0 or want + 1.0 >= clear_span:
+        return want
+    ray = normal(ray_dir)
+    surface = normal(hit_normal)
+    facing = abs(dot(surface, ray))
+    if facing < 0.55 and (clear_span - want) > clear_span * 0.22:
+        floor = clear_span * 0.74
+        if want < floor:
+            return floor
+    return want
+
+
 def idle_drift_dir(cam, target_dir, locked, idle, rate):
     if not locked or not idle or rate < 1e-6:
         return cam
@@ -696,6 +721,30 @@ class OrbitTests(unittest.TestCase):
         self.assertTrue(pointer_play_context(False, True, False, False))
         self.assertTrue(pointer_play_context(False, False, True, False))
         self.assertTrue(pointer_play_context(False, False, False, True))
+
+    def test_dialogue_far_pose_starts_blend_not_cut(self):
+        watch = v3(0, 0, 0)
+        mod = pose_from_orbit(watch, (0, 0, 1), 120.0, v3(0, 1, 0))
+        far_dialogue = pose_from_game(watch, v3(200, 80, 300), v3(0, 1, 0))
+        blend = {"active": True, "frame": 0, "from": mod}
+        mid, blend = view_blend_step(blend, far_dialogue)
+        self.assertTrue(blend["active"])
+        self.assertGreater(length((mid["eye"][0] - mod["eye"][0], mid["eye"][1] - mod["eye"][1], mid["eye"][2] - mod["eye"][2])), 0.01)
+
+    def test_gravity_micro_tilt_damped_on_flat(self):
+        up = smooth_gravity_up((0, 1, 0), normal((0.08, 0.996, 0.02)), (0, 0, 1))
+        self.assertGreater(dot(up, (0, 1, 0)), 0.998)
+
+    def test_side_wall_pull_softened(self):
+        at = v3(0, 0, 0)
+        eye = v3(0, 50, 400)
+        ray = normal((eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]))
+        clear_span = length((eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]))
+        raw_want = 120.0
+        self.assertAlmostEqual(soften_wall_pull(ray, (0, 0, -1), raw_want, clear_span), raw_want)
+        softened = soften_wall_pull(ray, (1, 0, 0), raw_want, clear_span)
+        self.assertGreater(softened, raw_want)
+        self.assertGreater(softened, clear_span * 0.7)
 
 
 if __name__ == "__main__":

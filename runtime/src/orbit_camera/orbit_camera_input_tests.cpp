@@ -131,18 +131,32 @@ void pause_menu_pointer_on_without_raw_on() {
     check(out.pointer_on == 1, "pause menu forces pointer on");
 }
 
-void aim_uses_host_pointer_sample() {
+void aim_uses_integrated_pointer_not_host_pin() {
     GameControls raw{};
-    raw.pointer_x = 0.55f;
-    raw.pointer_y = -0.33f;
+    raw.pointer_x = 0.0f;
+    raw.pointer_y = 0.0f;
     OrbitPlayInject play{};
     play.aiming = true;
-    play.use_host_pointer = true;
-    play.pointer_x = 0.0f;
-    play.pointer_y = 0.0f;
+    play.use_host_pointer = false;
+    play.pointer_x = 0.55f;
+    play.pointer_y = -0.33f;
     GameControls out = injectGame(raw, play);
-    check(std::fabs(out.pointer_x - 0.55f) < 1e-5f, "aim inject uses host pointer x");
-    check(std::fabs(out.pointer_y + 0.33f) < 1e-5f, "aim inject uses host pointer y");
+    check(std::fabs(out.pointer_x - 0.55f) < 1e-5f, "aim inject uses integrated pointer x");
+    check(std::fabs(out.pointer_y + 0.33f) < 1e-5f, "aim inject uses integrated pointer y");
+    check(std::fabs(out.pointer_x) > 1e-3f, "aim pointer is not locked to host center");
+}
+
+void pause_menu_forces_pointer_with_menu_active() {
+    PointerContextQuery query{};
+    query.holds_player = true;
+    query.menu_active = true;
+    query.star_pointer_mode = 25;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    check(pointerMenuContext(query), "pause menu_active is menu pointer context");
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "pause menu forces pointer on without gameplay star mode");
 }
 
 void after_dialogue_play_pointer_off() {
@@ -162,7 +176,8 @@ int main() {
         inject_menu_pointer_on();
         file_select_no_player_pointer_on();
         pause_menu_pointer_on_without_raw_on();
-        aim_uses_host_pointer_sample();
+        aim_uses_integrated_pointer_not_host_pin();
+        pause_menu_forces_pointer_with_menu_active();
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";

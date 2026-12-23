@@ -265,9 +265,14 @@ void maybe_hide_os_cursor() {
     const bool focused =
         s_pointer_focused.load(std::memory_order_relaxed) ||
         (hwnd != nullptr && GetForegroundWindow() == hwnd);
-    if (focused) {
-        SetCursor(nullptr);
+    if (!focused) {
+        return;
     }
+    if (galaxy::render::native_settings_overlay_visible()) {
+        SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+        return;
+    }
+    SetCursor(nullptr);
 }
 
 galaxy::host::HostPointerCoordinates cached_pointer_coordinates(
@@ -1102,7 +1107,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             s_pointer_focused.load(std::memory_order_relaxed) ||
             GetForegroundWindow() == hwnd;
         if (focused) {
-            SetCursor(nullptr);
+            if (galaxy::render::native_settings_overlay_visible()) {
+                SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+            } else {
+                SetCursor(nullptr);
+            }
             return TRUE;
         }
     }

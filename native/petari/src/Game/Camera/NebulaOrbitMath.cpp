@@ -465,6 +465,39 @@ f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin
     return (pulled - at).length();
 }
 
+f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 clear) {
+    if (clear < 1.0f || want + 1.0f >= clear) {
+        return want;
+    }
+    const Vec3f ray = unitOrDefault(ray_dir, ray_dir);
+    Vec3f normal = hit_normal;
+    if (normal.squared() < 1.0e-8f) {
+        return want;
+    }
+    normal = unitOrDefault(normal, normal);
+    const f32 facing = fabsf(normal.dot(ray));
+    if (facing < 0.55f && (clear - want) > clear * 0.22f) {
+        const f32 floor = clear * 0.74f;
+        if (want < floor) {
+            return floor;
+        }
+    }
+    return want;
+}
+
+Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir) {
+    const Vec3f from = unitOrDefault(smoothed, raw);
+    const Vec3f to = unitOrDefault(raw, from);
+    f32 rate = kUpSmoothRate;
+    const f32 align = FloatUtil::clamp(from.dot(to), -1.0f, 1.0f);
+    if (align > 0.985f) {
+        rate *= 0.22f;
+    } else if (align > 0.94f) {
+        rate *= 0.5f;
+    }
+    return slerpUp(from, to, rate, adaptiveUpMaxStep(from, to), ref_dir);
+}
+
 Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
     Pull next = now;
     f32 target = clear;

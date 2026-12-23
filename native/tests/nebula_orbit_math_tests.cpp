@@ -136,6 +136,40 @@ int main() {
         expect(near(eye.z, 170.0f, 0.05f), "pull in stops short of wall");
     }
 
+    {
+        const Vec3f ray = v3(0, 50, 400);
+        normalize(&ray);
+        const f32 clear = 405.0f;
+        const f32 head_want = 120.0f;
+        const Vec3f head_normal = v3(0, 0, -1);
+        expect(near(softenWallPull(ray, head_normal, head_want, clear), head_want, 0.05f),
+               "head-on strike keeps pull distance");
+        const Vec3f grazing_normal = v3(1, 0, 0);
+        const f32 soft = softenWallPull(ray, grazing_normal, head_want, clear);
+        expect(soft > head_want, "grazing side normal softens pull");
+        expect(soft > clear * 0.7f, "grazing pull keeps clearance");
+    }
+
+    {
+        Vec3f up = v3(0, 1, 0);
+        Vec3f noisy = v3(0.08f, 0.996f, 0.02f);
+        normalize(&noisy);
+        up = smoothGravityUp(up, noisy, v3(0, 0, 1));
+        expect(fabsf(dot3(up, v3(0, 1, 0))) > 0.998f, "gravity micro tilt on flat damped toward world up");
+    }
+
+    {
+        const Vec3f watch = v3(0, 0, 0);
+        const Pose mod = poseFromOrbit(watch, v3(0, 0, 1), 120.0f, v3(0, 1, 0));
+        const Pose far_dialogue = poseFromGame(watch, v3(200, 80, 300), v3(0, 1, 0));
+        ViewBlend blend = viewBlendBegin(mod);
+        expect(blend.active, "dialogue far jump starts blend instead of cutting");
+        const ViewBlendStep mid = viewBlendStep(blend, far_dialogue);
+        expect((mid.pose.eye - mod.eye).length() > 0.01f, "dialogue blend moves from orbit eye");
+        expect((mid.pose.eye - far_dialogue.eye).length() < (mod.eye - far_dialogue.eye).length(),
+               "dialogue blend eases toward target");
+    }
+
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
     expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
     expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");
