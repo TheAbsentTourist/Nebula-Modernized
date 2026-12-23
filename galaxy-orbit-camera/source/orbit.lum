@@ -24,6 +24,10 @@ let lock_blend_rate: f32 = 0.12
 let reset_dir_step: f32 = 0.35
 let up_smooth_rate: f32 = 0.22
 let up_smooth_max_step: f32 = 0.14
+let up_flip_gentle_step: f32 = 0.048
+let up_flip_ramp_angle: f32 = 0.698132  // ~40 degrees
+let watch_vert_smooth: f32 = 0.20
+let watch_tangent_smooth: f32 = 0.47
 
 pub struct Pull {
     ready: bool
@@ -126,9 +130,39 @@ pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: v
     return stepped.0
 }
 
+fn smoothstep01(t: f32) -> f32 {
+    let x = clamp(t, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+}
+
+pub fn adaptive_up_max_step(from_up: vec3, to_up: vec3) -> f32 {
+    let total = acos_of(clamp(dot(normal(from_up), normal(to_up)), -1.0, 1.0))
+    if total <= up_flip_ramp_angle {
+        return up_smooth_max_step
+    }
+    let t = (total - up_flip_ramp_angle) / (pi - up_flip_ramp_angle)
+    return up_smooth_max_step + (up_flip_gentle_step - up_smooth_max_step) * smoothstep01(t)
+}
+
+pub fn smooth_watch_pos(smoothed: vec3, raw: vec3, up: vec3) -> vec3 {
+    let delta = raw - smoothed
+    if length(delta) < 0.0001 {
+        return smoothed
+    }
+    var axis_up = up
+    if length(axis_up) < 0.0001 {
+        axis_up = vec3(0.0, 1.0, 0.0)
+    }
+    axis_up = normal(axis_up)
+    let vert = axis_up * dot(delta, axis_up)
+    let tangent = delta - vert
+    return smoothed + vert * watch_vert_smooth + tangent * watch_tangent_smooth
+}
+
 pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam {
     let old_up = cam.up
-    let stepped = slerp_up_step(cam.up, target_up, up_smooth_rate, up_smooth_max_step, ref_dir)
+    let max_step = adaptive_up_max_step(cam.up, target_up)
+    let stepped = slerp_up_step(cam.up, target_up, up_smooth_rate, max_step, ref_dir)
     var next = cam
     next.up = stepped.0
     // Carry dir by the rotation up actually made this frame, however small: slow walks tilt up by tiny
@@ -290,7 +324,6 @@ pub fn step_dist(now: f32, target: f32, rate: f32) -> f32 {
 
 pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam {
     var next = cam
-    next.watch = watch
     let pair = dir_from_eye(watch, game_eye)
     let target_dist = pair.1
     if not cam.ready {
@@ -300,6 +333,7 @@ pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> 
     if watch_teleported(cam.watch, watch) {
         return snap_cam_to_pose(watch, game_eye, up)
     }
+    next.watch = smooth_watch_pos(cam.watch, watch, up)
     next.dir = clamp_dir_pitch(cam.dir * next.dist, up)
     next.up = up
     next.dist = step_dist(cam.dist, target_dist, dist_smooth)
@@ -559,16 +593,17 @@ test "a brief thin hit waits, and a close hit does not" {
 test "gravity up smooths a 180 flip over many frames" {
     let from = vec3(0.0, 1.0, 0.0)
     let to = vec3(0.0, -1.0, 0.0)
-  var up = from
+    var up = from
     var frames = 0
-    while dot(up, to) < 0.995 and frames < 80 {
-        up = slerp_up(up, to, up_smooth_rate, up_smooth_max_step, vec3(0.0, 0.0, 1.0))
+    while dot(up, to) < 0.995 and frames < 120 {
+        let max_step = adaptive_up_max_step(up, to)
+        up = slerp_up(up, to, up_smooth_rate, max_step, vec3(0.0, 0.0, 1.0))
         frames = frames + 1
         expect length(up) > 0.99
         expect length(up) < 1.01
     }
-    expect frames > 10
-    expect frames < 50
+    expect frames > 38
+    expect frames < 72
 }
 
 test "small gravity tilts track quickly" {

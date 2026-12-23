@@ -7,6 +7,7 @@
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/MarioSkate.hpp"
 #include "Game/Player/MarioState.hpp"
+#include "Game/System/LumaDrawView.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
 #include <nebula_math.h>
@@ -442,6 +443,12 @@ void Mario::mainMove() {
             }
         } while (false);
 
+        if (luma::draw::view::mainWatchPos() != nullptr && !MR::isNearZero(mStickPos.z)) {
+            if (mActor->getCameraTurn() > 0.001f) {
+                mMovementStates.turning = true;
+            }
+        }
+
         mPrevStickDir = stick;
 
         if (mMovementStates.turning) {
@@ -472,9 +479,19 @@ void Mario::mainMove() {
             }
 
             if (mWeakTurnTimer == 0) {
-                turnAngleSpeed *= 0.01f;
-                mPrevTurnCross.zero();
-                NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
+                bool weakThrottle = true;
+                if (luma::draw::view::mainWatchPos() != nullptr) {
+                    if (mActor->getCameraTurn() > 0.001f
+                        || MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow) > 0.001f) {
+                        weakThrottle = false;
+                        mWeakTurnTimer = 1;
+                    }
+                }
+                if (weakThrottle) {
+                    turnAngleSpeed *= 0.01f;
+                    mPrevTurnCross.zero();
+                    NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
+                }
             }
 
             mPrevMoveDirOnShadow = mMoveDirOnShadow;

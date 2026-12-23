@@ -1,6 +1,7 @@
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
+#include <nebula_module.h>
 
 void MarioActor::resetPadSwing() {
     mSubSpinTrigger = false;
@@ -294,6 +295,17 @@ void MarioActor::updateControllerSwing() {
 
     if (isMainSpin && mSpinIntervalTimer > 10 && mMainSpinBlock < 8) {
         mMainSpinBlock = 8;
+    }
+
+    if (mMainSpinTrigger) {
+        nebula_log(
+            "orbit spin_gate perm=%u block=%u trig=%u interval=%u inhibit=%u rush_btn=%u spin_btn=%u input_off=%u "
+            "main_spin=%u\n",
+            static_cast< unsigned >(mSwingPermission), static_cast< unsigned >(mMainSpinBlock),
+            static_cast< unsigned >(mMainSpinTrigger), static_cast< unsigned >(mSpinIntervalTimer),
+            static_cast< unsigned >(mSwingInhibitTimer), static_cast< unsigned >(mRushButton),
+            static_cast< unsigned >(mSpinButton), static_cast< unsigned >(mMario->isInputDisable()),
+            static_cast< unsigned >(isMainSpin));
     }
 }
 

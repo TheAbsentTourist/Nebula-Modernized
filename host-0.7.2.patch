@@ -1,0 +1,393 @@
+diff --git a/native/host/host_main.cpp b/native/host/host_main.cpp
+index 13c18fe48..a27221322 100644
+--- a/native/host/host_main.cpp
++++ b/native/host/host_main.cpp
+@@ -3769,6 +3769,7 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
+         mouse.present = window::mod_mouse_seen.load(std::memory_order_relaxed);
+         mouse.wheel = static_cast<float>(window::mod_wheel.exchange(0, std::memory_order_relaxed)) / 120.0f;
+         mouse.menu_open = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
++        mouse.star_pointer_mode = gStarPointerMode.load(std::memory_order_relaxed);
+         galaxy::luma_input::mouse_frame(mouse);
+     }
+ #endif
+diff --git a/native/petari/src/Game/Player/MarioActorPad.cpp b/native/petari/src/Game/Player/MarioActorPad.cpp
+index d657b642e..b7ad77d7f 100644
+--- a/native/petari/src/Game/Player/MarioActorPad.cpp
++++ b/native/petari/src/Game/Player/MarioActorPad.cpp
+@@ -1,6 +1,7 @@
+ #include "Game/Player/MarioActor.hpp"
+ #include "Game/Util/PlayerInputUtil.hpp"
+ #include "Game/Util/StarPointerUtil.hpp"
++#include <nebula_module.h>
+ 
+ void MarioActor::resetPadSwing() {
+     mSubSpinTrigger = false;
+@@ -295,6 +296,17 @@ void MarioActor::updateControllerSwing() {
+     if (isMainSpin && mSpinIntervalTimer > 10 && mMainSpinBlock < 8) {
+         mMainSpinBlock = 8;
+     }
++
++    if (mMainSpinTrigger) {
++        nebula_log(
++            "orbit spin_gate perm=%u block=%u trig=%u interval=%u inhibit=%u rush_btn=%u spin_btn=%u input_off=%u "
++            "main_spin=%u\n",
++            static_cast< unsigned >(mSwingPermission), static_cast< unsigned >(mMainSpinBlock),
++            static_cast< unsigned >(mMainSpinTrigger), static_cast< unsigned >(mSpinIntervalTimer),
++            static_cast< unsigned >(mSwingInhibitTimer), static_cast< unsigned >(mRushButton),
++            static_cast< unsigned >(mSpinButton), static_cast< unsigned >(mMario->isInputDisable()),
++            static_cast< unsigned >(isMainSpin));
++    }
+ }
+ 
+ void MarioActor::updateControllerSwingLeft() {
+diff --git a/native/petari/src/Game/Player/MarioMove.cpp b/native/petari/src/Game/Player/MarioMove.cpp
+index f136941a3..cfa736812 100644
+--- a/native/petari/src/Game/Player/MarioMove.cpp
++++ b/native/petari/src/Game/Player/MarioMove.cpp
+@@ -7,6 +7,7 @@
+ #include "Game/Player/MarioConst.hpp"
+ #include "Game/Player/MarioSkate.hpp"
+ #include "Game/Player/MarioState.hpp"
++#include "Game/System/LumaDrawView.hpp"
+ #include "Game/Util/MathUtil.hpp"
+ #include "Game/Util/MtxUtil.hpp"
+ #include <nebula_math.h>
+@@ -442,6 +443,12 @@ void Mario::mainMove() {
+             }
+         } while (false);
+ 
++        if (luma::draw::view::mainWatchPos() != nullptr && !MR::isNearZero(mStickPos.z)) {
++            if (mActor->getCameraTurn() > 0.001f) {
++                mMovementStates.turning = true;
++            }
++        }
++
+         mPrevStickDir = stick;
+ 
+         if (mMovementStates.turning) {
+@@ -472,9 +479,19 @@ void Mario::mainMove() {
+             }
+ 
+             if (mWeakTurnTimer == 0) {
+-                turnAngleSpeed *= 0.01f;
+-                mPrevTurnCross.zero();
+-                NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
++                bool weakThrottle = true;
++                if (luma::draw::view::mainWatchPos() != nullptr) {
++                    if (mActor->getCameraTurn() > 0.001f
++                        || MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow) > 0.001f) {
++                        weakThrottle = false;
++                        mWeakTurnTimer = 1;
++                    }
++                }
++                if (weakThrottle) {
++                    turnAngleSpeed *= 0.01f;
++                    mPrevTurnCross.zero();
++                    NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
++                }
+             }
+ 
+             mPrevMoveDirOnShadow = mMoveDirOnShadow;
+diff --git a/runtime/include/galaxy/input/mod_actions.h b/runtime/include/galaxy/input/mod_actions.h
+index 128c57feb..3292f9420 100644
+--- a/runtime/include/galaxy/input/mod_actions.h
++++ b/runtime/include/galaxy/input/mod_actions.h
+@@ -101,8 +101,14 @@ inline constexpr std::uint8_t kTapSamples = 2u;
+ }
+ // `host_menu`: a menu of the host is open, and every action reads up (its presses wait for the menu to close); the
+ // game gets its controls as they are. Returns what the game gets of them (GameGate).
++// pad_game_held: the game controls (GameInput bits) the pads alone made this sample (their bindings and pad
++// motion). An unbound chord default of an action whose keyboard default is a mouse button is a pad default: it is read
++// from, and hidden from the game by, these bits only, so keyboard Z (crouch) and Q/E (spin) stay the game's while a
++// gamepad's Z/LT still drives and is hidden by the pointer action. Auto reads the keyboard and pads together, so the
++// keyboard flag alone cannot tell them apart.
+ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
+-                std::span<const PadLevels> pads, std::uint32_t game_held);
++                std::span<const PadLevels> pads, std::uint32_t game_held,
++                std::uint32_t pad_game_held = 0xFFFFFFFFu);
+ 
+ // The game thread's view. `index` is the action's place in the declared list (luma_input.cpp's handle).
+ struct State {
+diff --git a/runtime/include/galaxy/luma_input_service.h b/runtime/include/galaxy/luma_input_service.h
+index 0af21d88b..dd02619ec 100644
+--- a/runtime/include/galaxy/luma_input_service.h
++++ b/runtime/include/galaxy/luma_input_service.h
+@@ -43,6 +43,9 @@ struct MouseFrame {
+     float wheel = 0.0f;
+     bool present = false;
+     bool menu_open = false;
++    // The game's star pointer mode the controls follow (-1 none): the game's menus (title, file select, pause, ...)
++    // take a left click as A even when a mod's injection replaced the sample.
++    std::int32_t star_pointer_mode = -1;
+ };
+ void mouse_frame(const MouseFrame& frame) noexcept;
+ 
+diff --git a/runtime/src/input/live_controls_engine.cpp b/runtime/src/input/live_controls_engine.cpp
+index 644342c7b..4a5a394c8 100644
+--- a/runtime/src/input/live_controls_engine.cpp
++++ b/runtime/src/input/live_controls_engine.cpp
+@@ -368,6 +368,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
+                     snapshot.buttons.z = snapshot.buttons.z || mouse(GameInput::Z);
+                     logic.pressed |= mouse_targets;
+                 }
++                if (frame.host_menu && host_pointer.left_button) {
++                    // Nebula settings and the HOME menu decide with A at the pointer; left click must work even when
++                    // MouseLeft is not bound to A in the player's keyboard scheme.
++                    snapshot.buttons.a = true;
++                    logic.pressed |= galaxy::input::game_input_bit(GameInput::A);
++                }
+             }
+             const bool host_pointer_inside_client =
+                 pointer_availability.acquired_inside_available &&
+@@ -699,6 +705,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
+     // none.
+     if (galaxy::input::mod_actions::any()) {
+         std::uint32_t game_held = logic.pressed;
++        // What the pads alone made: pad bindings, and pad/remote motion shakes.
++        std::uint32_t pad_game_held = pad_logic_all.pressed;
++        if (motion_shake_remote || device_shake) pad_game_held |= galaxy::input::game_input_bit(GameInput::Shake);
++        if (motion_shake_nunchuk) pad_game_held |= galaxy::input::game_input_bit(GameInput::NunchukShake);
+         const auto also = [&game_held](bool on, GameInput target) {
+             if (on) game_held |= galaxy::input::game_input_bit(target);
+         };
+@@ -727,7 +737,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
+         }
+         const galaxy::input::mod_actions::GameGate gate = galaxy::input::mod_actions::sample(
+             frame.host_menu || galaxy::luma_input::text_open(), use_keyboard, keyboard_levels,
+-            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held);
++            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held,
++            pad_game_held);
+         // A chord's buttons as the game gets them (GameGate, MODQA-053): a mod's Minus+Left no longer pauses the game.
+         if ((gate.hide | gate.tap) != 0u) {
+             const auto gated = [&gate](bool& button, GameInput target) {
+diff --git a/runtime/src/input/mod_actions.cpp b/runtime/src/input/mod_actions.cpp
+index bcf602a79..11ba12e09 100644
+--- a/runtime/src/input/mod_actions.cpp
++++ b/runtime/src/input/mod_actions.cpp
+@@ -276,10 +276,11 @@ std::string format_settings() {
+ }
+ 
+ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
+-                std::span<const PadLevels> pads, std::uint32_t game_held) {
++                std::span<const PadLevels> pads, std::uint32_t game_held, std::uint32_t pad_game_held) {
+     const std::lock_guard<std::mutex> lock(g_lock);
+     std::uint32_t members = 0u;
+     std::array<std::uint32_t, kMost> chords{};
++    std::array<std::uint32_t, kMost> chord_source{};  // the controls each chord is read from
+     std::size_t chord_count = 0;
+     for (Action& action : g_actions) {
+         float value = 0.0f;
+@@ -301,11 +302,19 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
+             }
+         }
+         // With no binding of the player's the action has its game-control default too (every scheme reaches the game's
+-        // controls): down while every control of its chord is held.
++        // controls): down while every control of its chord is held. A mouse-button keyboard default (e.g. pointer:
++        // mouse:right, pad z) leaves the keyboard's game keys to the game: its chord default is then the pad's, read
++        // from the pads' controls only, so keyboard Z (crouch) neither triggers it nor is hidden by it, while a
++        // gamepad's Z/LT still does both. A key default keeps the chord on every scheme (Minus + Plus held anywhere).
+         if (!any_bound && action.declared.chord != 0u) {
+-            if ((game_held & action.declared.chord) == action.declared.chord) value = 1.0f;
++            const bool pad_default = action.declared.key.kind == SourceKind::Mouse;
++            const std::uint32_t chord_held = pad_default ? (game_held & pad_game_held) : game_held;
++            if ((chord_held & action.declared.chord) == action.declared.chord) value = 1.0f;
+             members |= action.declared.chord;
+-            if (chord_count < chords.size()) chords[chord_count++] = action.declared.chord;
++            if (chord_count < chords.size()) {
++                chord_source[chord_count] = chord_held;
++                chords[chord_count++] = action.declared.chord;
++            }
+         }
+         if (host_menu) value = 0.0f;
+         const bool down = value >= 0.5f;
+@@ -327,7 +336,7 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
+     const std::uint32_t modifiers = members & modifier_controls();
+     g.pending |= game_held & ~g.before & modifiers;
+     for (std::size_t i = 0; i < chord_count; ++i) {
+-        if ((game_held & chords[i]) != chords[i]) continue;
++        if ((chord_source[i] & chords[i]) != chords[i]) continue;
+         g.made |= chords[i] & modifiers;
+         g.latched |= chords[i] & ~modifiers;
+     }
+diff --git a/runtime/src/input/mod_actions_tests.cpp b/runtime/src/input/mod_actions_tests.cpp
+index bf1dbb7f8..0771ab8a4 100644
+--- a/runtime/src/input/mod_actions_tests.cpp
++++ b/runtime/src/input/mod_actions_tests.cpp
+@@ -28,13 +28,13 @@ bool is(std::optional<InputSource> got, SourceKind kind, int code) {
+ 
+ // One controls sample with the keyboard read and no pad; the state of action `index` after it.
+ actions::State step(std::int32_t index, const KeyboardMouseLevels& levels, std::uint32_t game_held) {
+-    (void)actions::sample(false, true, levels, std::span<const actions::PadLevels>(), game_held);
++    (void)actions::sample(false, true, levels, std::span<const actions::PadLevels>(), game_held, 0u);  // keyboard only: no pad controls
+     return actions::read(index);
+ }
+ 
+ // One sample: the game controls the game gets of `held` (GameGate).
+ std::uint32_t game_gets(std::uint32_t held) {
+-    const actions::GameGate gate = actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held);
++    const actions::GameGate gate = actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held, 0u);  // keyboard only: no pad controls
+     return (held & ~gate.hide) | gate.tap;
+ }
+ 
+@@ -70,10 +70,38 @@ void modifier_chords() {
+     expect(game_gets(minus) == minus && game_gets(0u) == 0u, "with the action bound, Minus is the game's as it is pressed");
+     expect(actions::bind(ControlScheme::Keyboard, "lumakit.dev", "warper", TargetBindings{}), "unbound");
+ }
++
++// Keyboard Z is crouch, not the orbit mod's pad pointer chord (mouse:right is the keyboard default).
++void keyboard_pad_chord_split() {
++    actions::declare({}, nullptr);
++    actions::Declared pointer{"galaxy.orbit.camera", "pointer", "Pointer"};
++    pointer.key = *actions::parse_key_default("mouse:right");
++    pointer.chord = actions::parse_chord("z", &pointer.follows, &pointer.chord_order);
++    actions::declare({pointer}, nullptr);
++    const std::uint32_t z = game_input_bit(GameInput::Z);
++    expect((game_gets(z) & z) == z, "keyboard Z passes through when pointer declares pad z and mouse:right default");
++    const std::int32_t index = actions::find("galaxy.orbit.camera", "pointer");
++    KeyboardMouseLevels right;
++    right.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
++    expect(step(index, right, 0u).down, "mouse right still triggers pointer on keyboard");
++    // Auto reads the keyboard and pads together (keyboard = true): a pad's Z is still the pointer, and hidden.
++    const auto pad_gets = [&](std::uint32_t held, std::uint32_t pad_held) {
++        const actions::GameGate gate =
++            actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held, pad_held);
++        return (held & ~gate.hide) | gate.tap;
++    };
++    expect((pad_gets(z, 0u) & z) == z, "in Auto, keyboard Z (no pad Z) passes through as crouch");
++    expect(!actions::read(index).down, "in Auto, keyboard Z does not trigger the pointer action");
++    expect((pad_gets(z, z) & z) == 0u, "in Auto, a gamepad's Z is hidden from the game while it is the pointer");
++    expect(actions::read(index).down, "in Auto, a gamepad's Z triggers the pointer action");
++    expect((pad_gets(z, z) & z) == 0u, "held pad Z stays hidden");
++    expect((pad_gets(0u, 0u) & z) == 0u && (pad_gets(z, 0u) & z) == z, "after the pad lets go, keyboard Z is the game's");
++}
+ }  // namespace
+ 
+ int main() {
+     modifier_chords();
++    keyboard_pad_chord_split();
+     // The keyboard's names in luma.json, as the validator takes them.
+     expect(is(actions::parse_key_default("key:f5"), SourceKind::Key, VK_F5), "key:f5 is F5");
+     expect(is(actions::parse_key_default("key:f12"), SourceKind::Key, VK_F1 + 11), "key:f12 is F12");
+diff --git a/runtime/src/luma_input.cpp b/runtime/src/luma_input.cpp
+index a54944194..ace3de0ac 100644
+--- a/runtime/src/luma_input.cpp
++++ b/runtime/src/luma_input.cpp
+@@ -241,7 +241,12 @@ struct Injection {
+     const LumaMod* mod = nullptr;  // null: none
+     LumaHandle handle = 0;
+     bool set = false;              // set since the last read
++    bool hold = false;             // re-apply state each game read until the next inject.set (shake: once)
+     LumaInputGame state{};
++    // Host spin edges (Q/E, pad shake) seen on the game's reads since the mod last called inject.set. The game can read
++    // more than once a frame, and only the first read carries the edge, so game_raw keeps showing it to the mod until
++    // the mod's next set. The mod decides whether it becomes a spin (it drops it while firing Star Bits).
++    bool spin_latch = false;
+ };
+ Injection g_injections[LUMA_INPUT_PLAYERS];  // game thread
+ 
+@@ -1315,6 +1320,7 @@ std::int32_t input_look(const LumaMod* mod, LumaInputPad pad, LumaInputLook* out
+ struct MouseNow {
+     bool present = false;    // the device has a mouse (one has been used this session)
+     bool menu_open = false;  // Settings or the HOME menu is open
++    std::int32_t star_pointer_mode = -1;  // the game's star pointer mode the controls follow
+     bool seen = false;       // a position was given before (dx, dy are from it)
+     float px = 0.0f;         // the cursor in the picture's pixels
+     float py = 0.0f;
+@@ -1436,6 +1442,7 @@ std::int32_t inject_begin(const LumaMod* mod, std::uint32_t player, LumaHandle*
+     injection.mod = mod;
+     injection.handle = new_handle();
+     injection.set = false;
++    injection.hold = false;
+     injection.state = LumaInputGame{};
+     (void)luma_value_out(mod_kernel(), mod, out, injection.handle);
+     g_active.store(true, std::memory_order_release);
+@@ -1485,6 +1492,8 @@ std::int32_t inject_set(const LumaMod* mod, LumaHandle handle, const LumaInputGa
+     }
+     injection->state = taken;
+     injection->set = true;
++    injection->spin_latch = false;  // the mod read game_raw before this set
++    injection->hold = true;
+     return LUMA_OK;
+ }
+ 
+@@ -1840,6 +1849,7 @@ void frame_begun() noexcept {
+ void mouse_frame(const MouseFrame& frame) noexcept {
+     g_mouse.present = g_mouse.present || frame.present;
+     g_mouse.menu_open = frame.menu_open;
++    g_mouse.star_pointer_mode = frame.star_pointer_mode;
+     g_mouse.wheel = frame.wheel;
+     g_mouse.buttons = frame.buttons & 0x1Fu;
+     g_mouse.over = frame.over;
+@@ -1893,14 +1903,23 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
+         return;
+     }
+     read.raw = game_of(*sample, device, false);
++    const std::uint32_t host_spin_presses = sample->spin_presses;
++    const std::uint32_t host_sub_spin_presses = sample->sub_spin_presses;
+     Injection& injection = g_injections[player];
++    if (injection.mod != nullptr && host_spin_presses != 0u) {
++        injection.spin_latch = true;
++    }
++    if (injection.spin_latch) {
++        read.raw.shake = 1u;  // game_raw: the mod sees an edge that an earlier read of this frame carried
++    }
+     bool injected_pointer = false;  // player 1's pointer is the injection's this read
+     if (g_text_is_open.load(std::memory_order_acquire)) {
+         rest(*sample);  // the keyboard is the player's: the game holds still
+-    } else if (injection.mod != nullptr) {
++    } else if (injection.mod != nullptr && !g_mouse.menu_open) {
++        // g_mouse.menu_open: Settings or the HOME menu is open (from mouse_frame). Not the render functions:
++        // runtime test programs link galaxy_native_host without the renderer.
+         rest(*sample);
+-        injected_pointer = injection.set;
+-        if (injection.set) {
++        if (injection.hold) {
+             const LumaInputGame& state = injection.state;
+             sample->buttons = state.buttons;
+             sample->stick[0] = state.stick_x;
+@@ -1908,12 +1927,43 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
+             sample->pointer_on = state.pointer_on;
+             sample->pointer[0] = state.pointer_x;
+             sample->pointer[1] = state.pointer_y;
+-            sample->spin_presses = state.shake;
++            // The game reads input before the mod's on frame runs, so the mod's shake is its answer to the edges it
++            // saw through game_raw (spin_latch), Star Bits suppression included. Passing host_spin_presses here as well
++            // would spin once now and again when the mod's echo arrives, and would undo the Star Bits suppression.
++            const std::uint32_t inj_shake = state.shake;
++            sample->spin_presses = static_cast<std::uint8_t>(inj_shake);
++            sample->sub_spin_presses = static_cast<std::uint8_t>(host_sub_spin_presses);  // rest() cleared it; the mod never sets the sub spin
++            // shake is a spin press count, not a held button: the game adds every read's spin_presses
++            // (PlayerInputReader::read). Deliver it once, on the first read after the mod set it; later reads in the
++            // same frame (or before the mod's next set) keep the held buttons and stick but no spin.
++            injection.state.shake = 0u;
++            injected_pointer = true;
++            if ((host_spin_presses != 0u || inj_shake != 0u) && g_log != nullptr) {
++                char line[160];
++                std::snprintf(line, sizeof(line),
++                              "orbit game_read host_spin=%u inj_shake=%u out_spin=%u latch=%u",
++                              host_spin_presses, inj_shake, sample->spin_presses, injection.spin_latch ? 1u : 0u);
++                g_log(line);
++            }
++        }
++        if (injection.set) {
++            injection.set = false;
+         }
+-        injection.set = false;  // the next read is at rest unless the mod sets it again
+     } else if (captured) {
+         rest(*sample);
+     }
++    if (player == 0u && injection.mod != nullptr && !g_text_is_open.load(std::memory_order_acquire) &&
++        (g_mouse.buttons & 1u) != 0u) {
++        // A left click is A on the game's menu screens (the title's "press any button", file select, pause, ...).
++        // A mod's injection replaces the whole sample, so add A after it: the click works even when the mod did not
++        // pass it on. Settings and the HOME menu read the host's own sample, which already gets A from the controls.
++        const std::int32_t mode = g_mouse.star_pointer_mode;
++        if (mode >= 0 &&
++            galaxy::input::play_context_from_star_pointer_mode(static_cast<std::uint32_t>(mode)) ==
++                galaxy::input::PlayContext::Menu) {
++            sample->buttons |= NEBULA_BUTTON_A;
++        }
++    }
+     read.game = game_of(*sample, device, injection.mod != nullptr);
+     if (player == 0u) {
+         // While a look holds the controls the present pointer is pinned to the middle (live_controls_engine): the star

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.1)."""
+"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.2)."""
 import math
 import unittest
 
@@ -11,6 +11,10 @@ PULL_IN = 0.62
 PULL_OUT = 0.08
 UP_SMOOTH_RATE = 0.22
 UP_SMOOTH_MAX = 0.14
+UP_FLIP_GENTLE = 0.048
+UP_FLIP_RAMP = 0.698132
+WATCH_VERT_SMOOTH = 0.20
+WATCH_TANGENT_SMOOTH = 0.47
 
 
 def v3(x, y, z):
@@ -63,6 +67,19 @@ def flip_axis_near_180(from_up, view_dir):
     return normal(axis)
 
 
+def smoothstep01(t):
+    x = max(0.0, min(1.0, t))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def adaptive_up_max_step(from_up, to_up):
+    total = math.acos(max(-1.0, min(1.0, dot(normal(from_up), normal(to_up)))))
+    if total <= UP_FLIP_RAMP:
+        return UP_SMOOTH_MAX
+    t = (total - UP_FLIP_RAMP) / (PI - UP_FLIP_RAMP)
+    return UP_SMOOTH_MAX + (UP_FLIP_GENTLE - UP_SMOOTH_MAX) * smoothstep01(t)
+
+
 def slerp_up_step(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, view_dir=(0.0, 0.0, 1.0)):
     a, b = normal(from_up), normal(to_up)
     d = max(-1.0, min(1.0, dot(a, b)))
@@ -84,9 +101,24 @@ def slerp_up(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, ref_di
     return slerp_up_step(from_up, to_up, rate, max_step, ref_dir)[0]
 
 
+def smooth_watch_pos(smoothed, raw, up):
+    delta = (raw[0] - smoothed[0], raw[1] - smoothed[1], raw[2] - smoothed[2])
+    if length(delta) < 1e-6:
+        return smoothed
+    axis_up = normal(up)
+    vert = (axis_up[0] * dot(delta, axis_up), axis_up[1] * dot(delta, axis_up), axis_up[2] * dot(delta, axis_up))
+    tangent = (delta[0] - vert[0], delta[1] - vert[1], delta[2] - vert[2])
+    return (
+        smoothed[0] + vert[0] * WATCH_VERT_SMOOTH + tangent[0] * WATCH_TANGENT_SMOOTH,
+        smoothed[1] + vert[1] * WATCH_VERT_SMOOTH + tangent[1] * WATCH_TANGENT_SMOOTH,
+        smoothed[2] + vert[2] * WATCH_VERT_SMOOTH + tangent[2] * WATCH_TANGENT_SMOOTH,
+    )
+
+
 def smooth_cam_up(cam, target_up, ref_dir):
     old_up = cam["up"]
-    stepped = slerp_up_step(cam["up"], target_up, UP_SMOOTH_RATE, UP_SMOOTH_MAX, ref_dir)
+    max_step = adaptive_up_max_step(cam["up"], target_up)
+    stepped = slerp_up_step(cam["up"], target_up, UP_SMOOTH_RATE, max_step, ref_dir)
     nxt = dict(cam)
     nxt["up"] = stepped[0]
     nxt["dir"] = parallel_transport_dir(cam["dir"], old_up, nxt["up"])
@@ -186,9 +218,10 @@ def update_free(cam, watch, game_eye, up):
         return snap(watch, game_eye, up)
     if watch_teleported(cam["watch"], watch):
         return snap(watch, game_eye, up)
+    smoothed_watch = smooth_watch_pos(cam["watch"], watch, up)
     d = clamp_dir_pitch((cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"]), up)
     dist = step_dist(cam["dist"], target_dist)
-    return {"ready": True, "dir": d, "dist": dist, "up": up, "watch": watch}
+    return {"ready": True, "dir": d, "dist": dist, "up": up, "watch": smoothed_watch}
 
 
 def camera_change(cam, watch, up):
@@ -198,7 +231,7 @@ def camera_change(cam, watch, up):
 
 
 def calc_pose_frame(cam, watch, game_eye, gravity_up):
-    """One calcPose frame: smooth up+dir once, then update_free_cam (0.7.0 main.lum sequence)."""
+    """One calcPose frame: smooth up+dir once, then update_free_cam (main.lum sequence)."""
     cam = smooth_cam_up(cam, gravity_up, cam["dir"])
     up = cam["up"]
     return update_free(cam, watch, game_eye, up)
@@ -294,8 +327,8 @@ class OrbitTests(unittest.TestCase):
         cam = camera_change(cam, watch, up)
         cam = calc_pose_frame(cam, watch, v3(10, 40, 398), up)
         before = normal((eye[0] - watch[0], eye[1] - watch[1], eye[2] - watch[2]))
-        rendered = eye_from_dir(watch, cam["dir"], cam["dist"])
-        after = normal((rendered[0] - watch[0], rendered[1] - watch[1], rendered[2] - watch[2]))
+        rendered = eye_from_dir(cam["watch"], cam["dir"], cam["dist"])
+        after = normal((rendered[0] - cam["watch"][0], rendered[1] - cam["watch"][1], rendered[2] - cam["watch"][2]))
         self.assertGreater(dot(before, after), 0.99)
 
     def test_free_heading_stable_under_spin(self):
@@ -331,14 +364,12 @@ class OrbitTests(unittest.TestCase):
                 self._walk_sphere_elevation(rate, 180.0)
 
     def test_slow_walk_dir_follows_up(self):
-        # 0.01 deg/frame: each up step is far below the old deadzones; dir must still turn with up.
         watch, eye, up0 = v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0)
         cam = snap(watch, eye, up0)
         d0 = cam["dir"]
         az = 0.0
         while az < 30.0 - 1e-9:
             az += 0.01
-            # Tilt up toward the camera (forward/back walk), so dir has to pitch along with it.
             cam = calc_pose_frame(cam, watch, eye, sphere_up_at(90.0 - az, 90.0))
         turned = math.degrees(math.acos(max(-1.0, min(1.0, dot(d0, cam["dir"])))))
         up_turned = math.degrees(math.acos(max(-1.0, min(1.0, dot(up0, cam["up"])))))
@@ -394,22 +425,22 @@ class OrbitTests(unittest.TestCase):
             pic = picture_up(cam["dir"], cam["up"])
             self.assertLess(abs(dot(normal((-cam["dir"][0], -cam["dir"][1], -cam["dir"][2])), pic)), 0.98)
             frames += 1
-        self.assertGreater(frames, 8)
-        self.assertLess(frames, 45)
+        self.assertGreater(frames, 38)
+        self.assertLess(frames, 72)
         self.assertLess(max_dir_up, 0.92)
 
     def test_gravity_flip_179_similar(self):
         watch = v3(0, 0, 0)
         eye = v3(0, 0, 400)
         cam = snap(watch, eye, v3(0, 1, 0))
-        target = normal((0.0, -1.0, 0.017))  # ~179°
+        target = normal((0.0, -1.0, 0.017))
         frames = 0
         while dot(cam["up"], target) < 0.99 and frames < 120:
             cam = calc_pose_frame(cam, watch, eye, target)
             self.assertLess(abs(dot(cam["dir"], cam["up"])), 0.95)
             frames += 1
-        self.assertGreater(frames, 5)
-        self.assertLess(frames, 50)
+        self.assertGreater(frames, 30)
+        self.assertLess(frames, 80)
 
     def test_teleport_snaps(self):
         cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
@@ -417,6 +448,31 @@ class OrbitTests(unittest.TestCase):
         eye = v3(2000, 100, 350)
         cam = update_free(cam, far, eye, v3(0, 1, 0))
         self.assertAlmostEqual(cam["dist"], length((eye[0] - far[0], eye[1] - far[1], eye[2] - far[2])), delta=1.0)
+
+    def test_watch_bump_damp_vertical(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        up = v3(0, 1, 0)
+        cam = snap(watch, eye, up)
+        bumped = v3(30, 40, 0)
+        frame1 = update_free(cam, bumped, bumped + (0, 0, 400), up)
+        self.assertLess(frame1["watch"][1], 12.0)
+        self.assertLess(frame1["watch"][0], 20.0)
+        self.assertGreater(frame1["watch"][0], 10.0)
+        settled = frame1
+        for _ in range(40):
+            settled = update_free(settled, bumped, bumped + (0, 0, 400), up)
+        self.assertAlmostEqual(settled["watch"][1], bumped[1], delta=1.5)
+        self.assertAlmostEqual(settled["watch"][0], bumped[0], delta=1.5)
+
+    def test_watch_smoothing_no_false_teleport(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        cam = snap(watch, eye, v3(0, 1, 0))
+        for _ in range(40):
+            raw = v3(50.0, 0.0, 0.0)
+            cam = update_free(cam, raw, raw + (0, 0, 400), v3(0, 1, 0))
+            self.assertFalse(watch_teleported((0, 0, 0), cam["watch"]))
 
     def test_menu_modes(self):
         self.assertTrue(pointer_menu_mode(4))
@@ -442,14 +498,15 @@ class OrbitTests(unittest.TestCase):
         up = v3(0, 1, 0)
         target = v3(0, -1, 0)
         frames = 0
-        while dot(up, target) < 0.995 and frames < 80:
-            up = slerp_up(up, target)
+        while dot(up, target) < 0.995 and frames < 120:
+            max_step = adaptive_up_max_step(up, target)
+            up = slerp_up(up, target, max_step=max_step)
             frames += 1
             self.assertGreater(length(up), 0.99)
             self.assertLess(length(up), 1.01)
             self.assertFalse(any(math.isnan(c) for c in up))
-        self.assertGreater(frames, 10)
-        self.assertLess(frames, 50)
+        self.assertGreater(frames, 38)
+        self.assertLess(frames, 72)
 
     def test_small_tilt_tracks_fast(self):
         to = normal((0.02, 1.0, 0.0))
@@ -472,6 +529,18 @@ class OrbitTests(unittest.TestCase):
         self.assertAlmostEqual(before_elev, after_elev, delta=0.05)
         stale = parallel_transport_dir(cam["dir"], tilt, tilt)
         self.assertGreater(dot(cam["dir"], stale), 0.99)
+
+    def test_flip_duration_about_one_second(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        cam = snap(watch, eye, v3(0, 1, 0))
+        target = v3(0, -1, 0)
+        frames = 0
+        while dot(cam["up"], target) < 0.995 and frames < 120:
+            cam = calc_pose_frame(cam, watch, eye, target)
+            frames += 1
+        self.assertGreater(frames, 38)
+        self.assertLess(frames, 65)
 
 
 if __name__ == "__main__":
