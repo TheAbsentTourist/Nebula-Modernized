@@ -3773,7 +3773,7 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
         mouse.star_pointer_mode = gStarPointerMode.load(std::memory_order_relaxed);
         galaxy::luma_input::mouse_frame(mouse);
         galaxy::orbit_camera::OrbitHostFrame orbit_host{};
-        orbit_host.window_focused = mouse.over || mouse.present;
+        orbit_host.window_focused = window::game_client_input_focused() || mouse.over || mouse.present;
         orbit_host.host_menu_open = mouse.menu_open;
         orbit_host.star_pointer_mode = mouse.star_pointer_mode;
         orbit_host.mouse_buttons = mouse.buttons;

@@ -1748,6 +1748,12 @@ bool window_modal_active() noexcept {
     return s_system_menu_active.load(std::memory_order_acquire) || move_size_active.load(std::memory_order_acquire);
 }
 
+bool game_client_input_focused() noexcept {
+    const HWND hwnd = reinterpret_cast<HWND>(pointer_hwnd.load(std::memory_order_acquire));
+    return s_pointer_focused.load(std::memory_order_relaxed) ||
+           (hwnd != nullptr && GetForegroundWindow() == hwnd);
+}
+
 void resize_window_client(unsigned width, unsigned height) noexcept {
     const HWND window = reinterpret_cast<HWND>(pointer_hwnd.load(std::memory_order_acquire));
     if (window != nullptr) {

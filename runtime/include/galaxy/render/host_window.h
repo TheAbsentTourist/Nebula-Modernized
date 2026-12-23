@@ -55,6 +55,9 @@ extern std::atomic<std::int32_t> mod_wheel;
 void mod_mouse_button(unsigned bit, bool down) noexcept;
 // The cursor at (x, y) in the client's pixels, over the client or not.
 void mod_mouse_at(float x, float y, bool over) noexcept;
+// The game client's HWND (Win32) is in front or otherwise accepting pointer input; elsewhere, the mod mouse has been
+// seen over the client.
+[[nodiscard]] bool game_client_input_focused() noexcept;
 extern std::atomic<bool> borderless_active;
 // The last internal resolution refused for the video-memory budget (0: none).
 // The window is being moved or sized.
