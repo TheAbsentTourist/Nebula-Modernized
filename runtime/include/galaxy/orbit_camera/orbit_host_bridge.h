@@ -27,6 +27,8 @@ struct OrbitHostFrame {
     bool host_menu_open = false;
     std::int32_t star_pointer_mode = 25;
     std::uint32_t mouse_buttons = 0u;
+    float pointer_x = 0.0f;
+    float pointer_y = 0.0f;
 };
 
 struct OrbitGameBridge {
@@ -46,6 +48,7 @@ struct OrbitGameBridge {
 };
 
 void set_orbit_host_frame(const OrbitHostFrame& frame) noexcept;
+void set_orbit_host_pointer_sample(float x, float y) noexcept;
 [[nodiscard]] OrbitHostFrame orbit_host_frame() noexcept;
 
 void publish_orbit_game_bridge(const OrbitGameBridge& bridge) noexcept;

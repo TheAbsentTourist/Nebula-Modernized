@@ -34,8 +34,12 @@ OrbitHostFrame from_c(const NebulaOrbitHostFrame& frame) noexcept {
     out.host_menu_open = frame.host_menu_open != 0u;
     out.star_pointer_mode = frame.star_pointer_mode;
     out.mouse_buttons = frame.mouse_buttons;
+    out.pointer_x = frame.pointer_x;
+    out.pointer_y = frame.pointer_y;
     return out;
 }
+
+void set_orbit_host_pointer_sample(float, float) noexcept {}
 
 OrbitGameLook from_c_look(const NebulaOrbitGameLook& look) noexcept {
     OrbitGameLook out{};

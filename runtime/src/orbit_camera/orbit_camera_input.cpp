@@ -19,9 +19,6 @@ bool pointerMenuContext(const PointerContextQuery& query) noexcept {
     if (!query.window_focused) {
         return false;
     }
-    if (query.menu_inject) {
-        return true;
-    }
     if (!query.holds_player) {
         return true;
     }
@@ -61,7 +58,7 @@ GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& 
 
     std::uint8_t pointing = 0;
     if (pointerPlayContext(query, pointer_held)) {
-        pointing = raw.pointer_on;
+        pointing = raw.pointer_on != 0u ? raw.pointer_on : 1u;
     }
     out.pointer_on = pointing;
     return out;
@@ -87,8 +84,13 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
     }
     out.buttons = buttons;
     out.shake = shake;
-    out.pointer_x = play.pointer_x;
-    out.pointer_y = play.pointer_y;
+    if (play.aiming && play.use_host_pointer) {
+        out.pointer_x = raw.pointer_x;
+        out.pointer_y = raw.pointer_y;
+    } else {
+        out.pointer_x = play.pointer_x;
+        out.pointer_y = play.pointer_y;
+    }
     out.pointer_on = pointing;
     return out;
 }
