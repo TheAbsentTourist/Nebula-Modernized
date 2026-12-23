@@ -15,7 +15,7 @@ namespace {
 
     bool featureEnabled(u32 what) { return optionOn(what); }
 
-    void loadCircleSpinState(const Mario& mario, CircleSpinAccumulatorState& state) {
+    void loadCircleSpinState(const Mario& mario, NebulaModernizedMovement::CircleSpinAccumulatorState& state) {
         state.accumulatedRadians = mario.mModernizedCircleSpinAccum;
         state.prevSampleAngle = mario.mModernizedCircleSpinPrevSampleAngle;
         state.windowFrames = mario.mModernizedCircleSpinWindowFrames;
@@ -24,7 +24,7 @@ namespace {
         state.hasPrevAngle = mario.mModernizedCircleSpinHasPrevAngle;
     }
 
-    void storeCircleSpinState(Mario& mario, const CircleSpinAccumulatorState& state) {
+    void storeCircleSpinState(Mario& mario, const NebulaModernizedMovement::CircleSpinAccumulatorState& state) {
         mario.mModernizedCircleSpinAccum = state.accumulatedRadians;
         mario.mModernizedCircleSpinPrevSampleAngle = state.prevSampleAngle;
         mario.mModernizedCircleSpinWindowFrames = state.windowFrames;
