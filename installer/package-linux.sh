@@ -124,21 +124,13 @@ fi
 printf '%s\n' "$version" > "$support/VERSION"
 # The processor family the programs are built for: install.sh refuses a computer of another.
 printf '%s\n' "$arch" > "$support/ARCH"
-# The icon: the largest picture in installer/assets/nebula.ico (each is a PNG or a BMP; the PNG is taken).
-python3 - "$repo/installer/assets/nebula.ico" "$support/dev.nebula.galaxy.png" <<'EOF'
-import struct, sys
-data = open(sys.argv[1], "rb").read()
-count = struct.unpack_from("<H", data, 4)[0]
-best = None
-for i in range(count):
-    w, h, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
-    png = data[offset:offset + size]
-    if png[:8] == b"\x89PNG\r\n\x1a\n" and (best is None or (w or 256) > best[0]):
-        best = (w or 256, png)
-if best is None:
-    sys.exit("nebula.ico has no PNG picture")
-open(sys.argv[2], "wb").write(best[1])
-EOF
+# Menu / AppImage icon: unbranded placeholder (not upstream Nebula art).
+icon_src="$repo/installer/assets/app-placeholder.png"
+if [ ! -f "$icon_src" ]; then
+    echo "package-linux.sh: missing icon placeholder: installer/assets/app-placeholder.png" >&2
+    exit 1
+fi
+cp "$icon_src" "$support/dev.nebula.galaxy.png"
 cat > "$pkg/README.txt" <<EOF
 START HERE: open a terminal in this folder and run   ./install.sh
 

@@ -175,7 +175,7 @@ python3 -I "$root/tools/package_notices.py" "$app/Contents/Resources"
 iconset="$work/Nebula.iconset"
 rm -rf "$iconset"
 mkdir -p "$iconset"
-icon="$root/installer/assets/nebula-1024.png"
+icon="$root/installer/assets/app-placeholder.png"
 if [ -f "$icon" ]; then
     for size in 16 32 128 256 512; do
         sips -z $size $size "$icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
@@ -184,7 +184,7 @@ if [ -f "$icon" ]; then
     done
     iconutil -c icns "$iconset" -o "$app/Contents/Resources/Nebula.icns" || echo "no icon: iconutil could not write it" >&2
 else
-    echo "no icon: installer/assets/nebula-1024.png is missing" >&2
+    echo "no icon: installer/assets/app-placeholder.png is missing" >&2
 fi
 
 # Signed for this machine (an ad-hoc signature, which Apple silicon requires of every program it runs). An app given

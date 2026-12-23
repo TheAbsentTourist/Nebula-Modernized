@@ -167,14 +167,14 @@ python3 -I "$root/tools/package_notices.py" "$app"
 # The icon: the asset catalog (platform/ios/Assets.xcassets, one 1024 px opaque picture, every size made from it)
 # compiled by actool into Assets.car and the iPhone and iPad sizes, its Info.plist keys (CFBundleIcons,
 # CFBundleIconName) merged into the app's.
-icon="$root/installer/assets/nebula-ios-1024.png"
+icon="$root/installer/assets/app-placeholder.png"
 if [ ! -f "$icon" ]; then
-    echo "build_ios.sh: no icon: installer/assets/nebula-ios-1024.png is missing" >&2
+    echo "build_ios.sh: no icon: installer/assets/app-placeholder.png is missing" >&2
     exit 1
 fi
 rm -rf "$work/Assets.xcassets"
 cp -R "$here/Assets.xcassets" "$work/Assets.xcassets"
-cp "$icon" "$work/Assets.xcassets/AppIcon.appiconset/nebula-ios-1024.png"
+cp "$icon" "$work/Assets.xcassets/AppIcon.appiconset/app-icon-1024.png"
 xcrun actool "$work/Assets.xcassets" --compile "$app" --platform "$sdk_name" --minimum-deployment-target 16.0 \
     --target-device iphone --target-device ipad --app-icon AppIcon \
     --output-partial-info-plist "$work/assets-info.plist" --output-format human-readable-text --errors --warnings

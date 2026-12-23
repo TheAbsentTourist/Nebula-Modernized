@@ -3,7 +3,6 @@ package dev.nebula.galaxy.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,14 +71,15 @@ fun GlassCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingVal
     }
 }
 
-/** Nebula's mark with its glow. */
+/** Simple unbranded mark (no upstream Nebula artwork). */
 @Composable
 fun Mark(size: Dp) {
     Box(contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
-            drawCircle(Brush.radialGradient(listOf(Color(0x66B9A4FF), Color(0x00000000))), radius = this.size.minDimension / 2f)
+            val r = this.size.minDimension / 2f
+            drawCircle(Brush.radialGradient(listOf(Color(0x66B9A4FF), Color(0x00000000))), radius = r)
+            drawCircle(Color(0xFF6B5B7A), radius = r * 0.35f)
         }
-        Image(painterResource(R.drawable.nebula_mark), contentDescription = null, modifier = Modifier.size(size))
     }
 }
 
