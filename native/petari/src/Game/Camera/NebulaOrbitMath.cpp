@@ -184,6 +184,25 @@ Vec3f slerpDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis
     return unitOrDefault(rotateAround(a, axis, angle), b);
 }
 
+// Rotate `v` by the same swing that takes from_dir to to_dir, holding a 180° axis.
+Vec3f transportWithDir(const Vec3f& v, const Vec3f& from_dir, const Vec3f& to_dir, const Vec3f& prev_axis) {
+    const Vec3f a = unitOrDefault(from_dir, from_dir);
+    const Vec3f b = unitOrDefault(to_dir, to_dir);
+    const f32 d = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
+    if (d > 0.9995f) {
+        return v;
+    }
+    Vec3f axis = a.cross(b);
+    if (axis.squared() < 1.0e-8f) {
+        if (d > 0.0f) {
+            return v;
+        }
+        axis = continuousTwistAxis(a, prev_axis.squared() > 1.0e-8f ? prev_axis : Vec3f(0.0f, 1.0f, 0.0f), prev_axis);
+    }
+    axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
+    return unitOrDefault(rotateAround(v, axis, acosOf(d)), v);
+}
+
 Pose orthonormalPose(const Pose& pose) {
     Pose out = pose;
     Vec3f look = pose.at - pose.eye;
@@ -209,6 +228,8 @@ ViewBlend viewBlendIdle() {
     ViewBlend blend{};
     blend.from.up.set(0.0f, 1.0f, 0.0f);
     blend.from.fov = 45.0f;
+    blend.up = blend.from.up;
+    blend.right.set(1.0f, 0.0f, 0.0f);
     return blend;
 }
 
@@ -219,6 +240,15 @@ ViewBlend viewBlendBegin(const Pose& from) {
     blend.from = orthonormalPose(from);
     if (blend.from.fov < 2.0f || blend.from.fov > 178.0f) {
         blend.from.fov = 45.0f;
+    }
+    blend.up = blend.from.up;
+    Vec3f look = blend.from.at - blend.from.eye;
+    if (look.squared() > 1.0e-8f) {
+        look = unitOrDefault(look, look);
+        blend.right = unitOrDefault(look.cross(blend.up), Vec3f(1.0f, 0.0f, 0.0f));
+        blend.twist_axis = blend.right;
+    } else {
+        blend.right.set(1.0f, 0.0f, 0.0f);
     }
     return blend;
 }
@@ -257,7 +287,11 @@ Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle) {
 }
 
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir) {
-    return slerpUpStep(from_up, to_up, rate, max_step, ref_dir, Vec3f{}).up;
+    return slerpUp(from_up, to_up, rate, max_step, ref_dir, Vec3f{});
+}
+
+Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir, const Vec3f& prev_axis) {
+    return slerpUpStep(from_up, to_up, rate, max_step, ref_dir, prev_axis).up;
 }
 
 Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& up) {
@@ -271,6 +305,8 @@ Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& 
 }
 
 Pose poseFromOrbitCam(const OrbitCam& cam) {
+    // Query only: align the stored basis to the current look. No twist step, so
+    // repeated calls in one tick cannot walk pic_up away from cam.pic_up.
     OrbitCam stable = stabilizeCamBasis(cam);
     Pose pose{};
     pose.eye = eyeFromDir(stable.watch, stable.dir, stable.dist);
@@ -302,6 +338,12 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
     if (blend.frame <= 0) {
         result.pose = orthonormalPose(blend.from);
         next.frame = 1;
+        next.up = result.pose.up;
+        Vec3f look = result.pose.at - result.pose.eye;
+        if (look.squared() > 1.0e-8f) {
+            look = unitOrDefault(look, look);
+            next.right = unitOrDefault(look.cross(next.up), blend.right);
+        }
         result.blend = next;
         return result;
     }
@@ -310,11 +352,33 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
     const DirAndDist from_pair = dirFromEye(blend.from.at, blend.from.eye);
     const DirAndDist to_pair = dirFromEye(to.at, to.eye);
     const Vec3f at = lerpVec3(blend.from.at, to.at, u);
-    const Vec3f dir = slerpDir(from_pair.dir, to_pair.dir, u, blend.from.up);
+    const Vec3f prev_up = blend.up.squared() > 1.0e-8f ? blend.up : blend.from.up;
+    const Vec3f prev_right = blend.right;
+    const Vec3f dir = slerpDir(from_pair.dir, to_pair.dir, u, blend.twist_axis.squared() > 1.0e-8f ? blend.twist_axis : prev_up);
     const f32 dist = from_pair.dist + (to_pair.dist - from_pair.dist) * u;
     result.pose.at = at;
     result.pose.eye = eyeFromDir(at, dir, dist);
-    result.pose.up = pictureUpStable(dir, slerpUp(blend.from.up, to.up, u, 0.0f, dir), blend.from.up, Vec3f{});
+    // Roll the start picture up toward the target in the current look plane.
+    // Gravity-projecting a 180° up slerp lets up run parallel to look and snaps.
+    Vec3f look = dir;
+    look.scale(-1.0f);
+    Vec3f carried_up = projectOnPlane(transportWithDir(blend.from.up, from_pair.dir, dir, blend.twist_axis), look);
+    if (carried_up.squared() < 1.0e-8f) {
+        carried_up = projectOnPlane(prev_up, look);
+    }
+    carried_up = unitOrDefault(carried_up, prev_up.squared() > 1.0e-8f ? prev_up : blend.from.up);
+    Vec3f target_up = projectOnPlane(to.up, look);
+    if (target_up.squared() < 1.0e-8f) {
+        target_up = carried_up;
+    }
+    target_up = unitOrDefault(target_up, carried_up);
+    const f32 roll_cos = FloatUtil::clamp(carried_up.dot(target_up), -1.0f, 1.0f);
+    const f32 roll_sin = look.dot(carried_up.cross(target_up));
+    const f32 roll = Angle::atan2Radian(roll_sin, roll_cos) * u;
+    result.pose.up = unitOrDefault(rotateAround(carried_up, look, roll), target_up);
+    next.up = result.pose.up;
+    next.right = unitOrDefault(look.cross(next.up), prev_right.squared() > 1.0e-8f ? prev_right : Vec3f(1.0f, 0.0f, 0.0f));
+    next.twist_axis = unitOrDefault(blend.from.up.cross(to.up), blend.twist_axis);
     const f32 from_fov = blend.from.fov > 1.0f ? blend.from.fov : 45.0f;
     const f32 to_fov = to.fov > 1.0f ? to.fov : from_fov;
     result.pose.fov = from_fov + (to_fov - from_fov) * u;
@@ -323,6 +387,7 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
         result.blend.active = false;
         result.pose = to;
         result.pose.fov = to_fov;
+        result.blend.up = to.up;
     }
     return result;
 }
@@ -382,7 +447,8 @@ OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& r
     OrbitCam next = cam;
     next.up = stepped.up;
     next.twist_axis = stepped.axis;
-    next.dir = parallelTransportDir(cam.dir, old_up, next.up, cam.twist_axis);
+    // Transport on the same axis the up slerp just used, including a held 180° plane.
+    next.dir = parallelTransportDir(cam.dir, old_up, next.up, stepped.axis);
     return stabilizeCamBasis(next);
 }
 
@@ -446,6 +512,7 @@ OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up) {
     Vec3f look = clamped;
     look.scale(-1.0f);
     cam.right = unitOrDefault(look.cross(cam.pic_up), Vec3f(1.0f, 0.0f, 0.0f));
+    cam.twist_axis = cam.right;
     cam.basis_ready = true;
     return cam;
 }
@@ -524,11 +591,19 @@ Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& pr
         projected = stablePerp(look, prev_up.squared() > 1.0e-8f ? prev_up : g_up);
     }
     Vec3f up = unitOrDefault(projected, g_up);
-    up = keepHemisphere(up, prev_up);
+    // Align to the previous picture, do not twist-smooth here. Twist belongs to
+    // the once-per-tick camera state; applying kBasisTwistRate in this query
+    // made every stabilizeCamBasis call walk the horizon again.
     if (prev_up.squared() > 1.0e-8f) {
-        const Vec3f from = unitOrDefault(projectOnPlane(prev_up, look), up);
-        up = slerpUp(from, up, kBasisTwistRate, kBasisTwistMaxStep, dir);
-        up = unitOrDefault(projectOnPlane(up, look), up);
+        const Vec3f carried = projectOnPlane(prev_up, look);
+        if (carried.squared() > 1.0e-8f && projected.squared() < 1.0e-6f) {
+            up = unitOrDefault(carried, up);
+        }
+    }
+    // Keep the previous picture only while the reference up is still on that
+    // side. A 180° gravity or blend inversion must be allowed to cross; locking
+    // the hemisphere held +Y until the last blend frame and then snapped.
+    if (prev_up.squared() > 1.0e-8f && g_up.dot(prev_up) >= 0.0f) {
         up = keepHemisphere(up, prev_up);
     }
     return up;
@@ -538,6 +613,8 @@ OrbitCam stabilizeCamBasis(const OrbitCam& cam) {
     OrbitCam next = cam;
     const Vec3f prev_up = cam.basis_ready ? cam.pic_up : cam.up;
     const Vec3f prev_right = cam.basis_ready ? cam.right : Vec3f{};
+    // Idempotent orthonormal alignment. Safe to call from queries and from
+    // several state updates in the same tick.
     next.pic_up = pictureUpStable(cam.dir, cam.up, prev_up, prev_right);
     Vec3f look = unitOrDefault(cam.dir, cam.dir);
     look.scale(-1.0f);
@@ -548,12 +625,18 @@ OrbitCam stabilizeCamBasis(const OrbitCam& cam) {
     next.right = unitOrDefault(right, prev_right.squared() > 1.0e-8f ? prev_right : Vec3f(1.0f, 0.0f, 0.0f));
     next.right = keepHemisphere(next.right, prev_right);
     next.pic_up = unitOrDefault(next.right.cross(look), next.pic_up);
-    next.pic_up = keepHemisphere(next.pic_up, prev_up);
+    if (prev_up.squared() > 1.0e-8f && cam.up.dot(prev_up) >= 0.0f) {
+        next.pic_up = keepHemisphere(next.pic_up, prev_up);
+    }
     next.basis_ready = true;
     return next;
 }
 
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t) {
+    return blendDir(from, to, t, Vec3f{});
+}
+
+Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis) {
     const Vec3f a = unitOrDefault(from, from);
     const Vec3f b = unitOrDefault(to, to);
     const f32 dot_ab = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
@@ -563,9 +646,10 @@ Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t) {
     const f32 rate = FloatUtil::clamp(t, 0.0f, 1.0f);
     Vec3f axis = a.cross(b);
     if (axis.squared() < 1.0e-8f) {
-        axis = continuousTwistAxis(a, from, Vec3f{});
+        axis = continuousTwistAxis(a, from, prev_axis);
         return unitOrDefault(rotateAround(a, axis, kPi * rate), b);
     }
+    axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
     const f32 angle = acosOf(dot_ab) * rate;
     return unitOrDefault(rotateAround(a, axis, angle), b);
 }
@@ -597,29 +681,22 @@ OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& gam
 OrbitCam updateLockedCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up) {
     OrbitCam next = updateFreeCam(cam, watch, game_eye, up);
     const Vec3f target = dirFromEye(watch, game_eye).dir;
-    next.dir = blendDir(next.dir, target, kLockBlendRate);
+    next.dir = blendDir(next.dir, target, kLockBlendRate, cam.twist_axis);
     next.dir = settleDirPitch(next.dir, up);
     return stabilizeCamBasis(next);
 }
 
 OrbitCam cameraChange(const OrbitCam& cam, const Vec3f& watch, const Vec3f& up) {
-    if (!cam.ready) {
-        return cam;
-    }
-    if (watchTeleported(cam.watch, watch)) {
-        return cam;
-    }
-    OrbitCam next = cam;
-    Vec3f vel = cam.watch_vel;
-    next.watch = smoothWatchPosDamped(cam.watch, watch, &vel, cam.up);
-    next.watch_vel = vel;
+    // Watch damping runs once in updateFreeCam later this tick. Smoothing here
+    // as well applied SmoothDamp twice on camera-kind changes and hitched.
+    (void)watch;
     (void)up;
-    return next;
+    return cam;
 }
 
 OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step) {
     OrbitCam next = cam;
-    next.dir = blendDir(cam.dir, target_dir, step);
+    next.dir = blendDir(cam.dir, target_dir, step, cam.twist_axis);
     return stabilizeCamBasis(next);
 }
 
@@ -650,7 +727,7 @@ OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked,
         return cam;
     }
     OrbitCam next = cam;
-    next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f));
+    next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f), cam.twist_axis);
     return stabilizeCamBasis(next);
 }
 
@@ -680,6 +757,10 @@ f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 
 }
 
 Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir) {
+    return smoothGravityUp(smoothed, raw, ref_dir, nullptr);
+}
+
+Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir, Vec3f* twist_axis) {
     const Vec3f from = unitOrDefault(smoothed, raw);
     const Vec3f to = unitOrDefault(raw, from);
     f32 rate = kUpSmoothRate;
@@ -689,7 +770,12 @@ Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_
     } else if (align > 0.94f) {
         rate *= 0.5f;
     }
-    return slerpUp(from, to, rate, adaptiveUpMaxStep(from, to), ref_dir);
+    const Vec3f prev_axis = twist_axis != nullptr ? *twist_axis : Vec3f{};
+    const SlerpUpStep stepped = slerpUpStep(from, to, rate, adaptiveUpMaxStep(from, to), ref_dir, prev_axis);
+    if (twist_axis != nullptr) {
+        *twist_axis = stepped.axis;
+    }
+    return stepped.up;
 }
 
 Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
