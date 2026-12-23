@@ -98,6 +98,17 @@ int main() {
     }
 
     {
+        const Vec3f watch = v3(0, 0, 0);
+        const Vec3f grav_up = v3(0, 1, 0);
+        const Pose level = poseFromOrbit(watch, v3(0.42f, 0.15f, 0.89f), 500.0f, grav_up);
+        const Vec3f world_up = v3(0, 1, 0);
+        expect(fabsf(dot3(level.up, world_up)) > 0.98f, "flat gravity keeps horizon level");
+        Vec3f look = v3(0.42f, 0.15f, 0.89f);
+        normalize(&look);
+        expect(fabsf(dot3(level.up, look)) < 0.08f, "picture up stays perpendicular to view");
+    }
+
+    {
         Vec3f up = v3(0, 1, 0);
         const Vec3f target = v3(0, -1, 0);
         s32 frames = 0;

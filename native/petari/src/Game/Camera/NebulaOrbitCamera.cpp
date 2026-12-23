@@ -93,6 +93,10 @@ bool sLastDisplayedValid = false;
 char sLastCameraKind[48] = "";
 bool sPlayAiming = false;
 bool sPlayBits = false;
+Pose sLastGameViewTarget{};
+bool sLastGameViewTargetValid = false;
+
+constexpr f32 kGameViewPoseCut = 80.0f;
 
 Vec3f gravityUp() {
     if (hasPlayer()) {
@@ -144,6 +148,9 @@ bool yielding() {
         return true;
     }
     if (MR::isPlayerInRush()) {
+        return true;
+    }
+    if (MR::isActiveLauncherCamera() || MR::isActiveLauncherFlightCamera()) {
         return true;
     }
     return false;
@@ -210,7 +217,30 @@ Pose gameViewPose(CameraPoseParam* pose) {
     if (pose == nullptr) {
         return Pose{};
     }
-    return poseFromGame(pose->mWatchPos, pose->mPos, pose->mUpVec);
+    return poseFromGame(pose->mWatchPos, pose->mPos, gravityUp());
+}
+
+Pose modViewPose() {
+    if (!sCam.ready) {
+        return Pose{};
+    }
+    Pose pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
+    if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
+        const f32 len = sCam.dir.length();
+        if (len > 1.0e-6f) {
+            pose.eye = sCam.watch + sCam.dir * (sPull.dist / len);
+        }
+    }
+    return pose;
+}
+
+void beginGameViewBlend() {
+    const Pose shown = modViewPose();
+    if ((shown.at - shown.eye).length() >= 1.0f) {
+        sBlend = viewBlendBegin(shown);
+    } else if (sLastDisplayedValid) {
+        sBlend = viewBlendBegin(sLastDisplayed);
+    }
 }
 
 Vec3f cameraHit(const Vec3f& at, const Vec3f& delta) {
@@ -339,8 +369,13 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const bool mouse_right = (host.mouse_buttons & 2u) != 0u;
     const bool mouse_left = (host.mouse_buttons & 1u) != 0u;
     const bool mouse_middle = (host.mouse_buttons & 4u) != 0u;
+    const bool was_aiming = sPlayAiming;
     sPlayAiming = mouse_right;
     sPlayBits = mouse_left;
+    if (mouse_right != was_aiming) {
+        sMode.pointer_x = host.pointer_x;
+        sMode.pointer_y = host.pointer_y;
+    }
     const bool middle_pressed = mouse_middle && !sMouseMiddleWas;
     sMouseMiddleWas = mouse_middle;
 
@@ -394,9 +429,7 @@ void update(CameraDirector* director) {
             sMenuWas = true;
         }
         if (!sWasGameView) {
-            if (sLastDisplayedValid) {
-                sBlend = viewBlendBegin(sLastDisplayed);
-            }
+            beginGameViewBlend();
         }
         sWasGameView = true;
         publishBridge(settings, host, true, false);
@@ -410,14 +443,13 @@ void update(CameraDirector* director) {
         if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
             const Vec3f up = gravityUp();
             sCam = smoothCamUp(sCam, up, sCam.dir);
-            if (!sCam.ready) {
-                const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
-                sCam.dir = pair.dir;
-                sCam.dist = pair.dist;
-                sCam.up = up;
-                sCam.watch = pose->mWatchPos;
-            }
-            const Pose from = sLastDisplayedValid ? sLastDisplayed : gameViewPose(pose);
+            const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
+            sCam.dir = pair.dir;
+            sCam.dist = pair.dist;
+            sCam.up = up;
+            sCam.watch = pose->mWatchPos;
+            sCam.ready = true;
+            const Pose from = gameViewPose(pose);
             sBlend = viewBlendBegin(from);
         }
         sWasGameView = false;
@@ -480,10 +512,23 @@ void afterCalcPose(CameraDirector* director) {
     const bool game_view = gameViewActive(host);
 
     if (game_view) {
-        if (const Pose target = gameViewPose(pose); sBlend.active && sLastDisplayedValid) {
+        const Pose target = gameViewPose(pose);
+        const f32 target_jump =
+            sLastGameViewTargetValid ? (target.eye - sLastGameViewTarget.eye).length() : 0.0f;
+        if (target_jump > kGameViewPoseCut && sLastDisplayedValid) {
+            beginGameViewBlend();
+        }
+        sLastGameViewTarget = target;
+        sLastGameViewTargetValid = true;
+
+        if (sBlend.active) {
             const ViewBlendStep stepped = viewBlendStep(sBlend, target);
             sBlend = stepped.blend;
             applyBlendedView(stepped.pose, fov);
+            return;
+        }
+        if (sLastDisplayedValid) {
+            applyBlendedView(sLastDisplayed, fov);
             return;
         }
         if (sHolding) {
@@ -491,6 +536,7 @@ void afterCalcPose(CameraDirector* director) {
         }
         return;
     }
+    sLastGameViewTargetValid = false;
 
     const Vec3f gravity_target = gravityUp();
     if (!sCam.ready) {
@@ -509,12 +555,10 @@ void afterCalcPose(CameraDirector* director) {
         const Vec3f shown_eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
         Pose shown = orbit_pose;
         shown.eye = shown_eye;
-        if (sLastDisplayedValid) {
-            const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
-            sBlend = stepped.blend;
-            applyBlendedView(stepped.pose, fov);
-            return;
-        }
+        const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
+        sBlend = stepped.blend;
+        applyBlendedView(stepped.pose, fov);
+        return;
     }
 
     const Vec3f eye = collide(sCam.watch, orbit_pose.eye, settings.collision);

@@ -102,9 +102,8 @@ void unfocused_not_menu() {
     check(!pointerMenuContext(query), "unfocused window is not menu pointer context");
 }
 
-void file_select_menu_inject_pointer_on() {
+void file_select_no_player_pointer_on() {
     PointerContextQuery query{};
-    query.menu_inject = true;
     query.holds_player = false;
     query.star_pointer_mode = -1;
     MenuInjectState state{};
@@ -113,9 +112,37 @@ void file_select_menu_inject_pointer_on() {
     raw.pointer_x = 0.42f;
     raw.pointer_y = -0.18f;
     GameControls out = injectMenuOrRaw(state, query, false, false, raw);
-    check(out.pointer_on == 1, "menu_inject keeps pointer_on when star mode is unset");
-    check(std::fabs(out.pointer_x - 0.42f) < 1e-5f, "menu_inject keeps pointer x");
-    check(std::fabs(out.pointer_y + 0.18f) < 1e-5f, "menu_inject keeps pointer y");
+    check(out.pointer_on == 1, "no player keeps pointer_on when star mode is unset");
+    check(std::fabs(out.pointer_x - 0.42f) < 1e-5f, "no player keeps pointer x");
+    check(std::fabs(out.pointer_y + 0.18f) < 1e-5f, "no player keeps pointer y");
+}
+
+void pause_menu_pointer_on_without_raw_on() {
+    PointerContextQuery query{};
+    query.holds_player = true;
+    query.menu_active = true;
+    query.star_pointer_mode = 2;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    raw.pointer_x = 0.3f;
+    raw.pointer_y = -0.2f;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "pause menu forces pointer on");
+}
+
+void aim_uses_host_pointer_sample() {
+    GameControls raw{};
+    raw.pointer_x = 0.55f;
+    raw.pointer_y = -0.33f;
+    OrbitPlayInject play{};
+    play.aiming = true;
+    play.use_host_pointer = true;
+    play.pointer_x = 0.0f;
+    play.pointer_y = 0.0f;
+    GameControls out = injectGame(raw, play);
+    check(std::fabs(out.pointer_x - 0.55f) < 1e-5f, "aim inject uses host pointer x");
+    check(std::fabs(out.pointer_y + 0.33f) < 1e-5f, "aim inject uses host pointer y");
 }
 
 void after_dialogue_play_pointer_off() {
@@ -133,7 +160,9 @@ int main() {
         pointer_play_context_warp();
         inject_star_bits_and_aim();
         inject_menu_pointer_on();
-        file_select_menu_inject_pointer_on();
+        file_select_no_player_pointer_on();
+        pause_menu_pointer_on_without_raw_on();
+        aim_uses_host_pointer_sample();
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";

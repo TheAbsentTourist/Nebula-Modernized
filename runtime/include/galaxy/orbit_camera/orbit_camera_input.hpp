@@ -46,6 +46,7 @@ GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& 
 struct OrbitPlayInject {
     bool aiming = false;
     bool bits = false;
+    bool use_host_pointer = false;
     float pointer_x = 0.0f;
     float pointer_y = 0.0f;
 };

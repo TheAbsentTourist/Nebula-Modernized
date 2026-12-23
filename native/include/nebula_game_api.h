@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 180u
+#define NEBULA_GAME_API_VERSION 181u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -973,6 +973,8 @@ typedef struct NebulaOrbitHostFrame {
     uint8_t host_menu_open;
     int32_t star_pointer_mode;
     uint32_t mouse_buttons;
+    float pointer_x;
+    float pointer_y;
 } NebulaOrbitHostFrame;
 
 typedef struct NebulaOrbitGameBridge {

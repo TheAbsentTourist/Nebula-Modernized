@@ -347,22 +347,22 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
 }
 
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up) {
-    Vec3f axis = up;
-    if (axis.squared() < 1.0e-8f) {
-        axis.set(0.0f, 1.0f, 0.0f);
+    Vec3f gravity_up = up;
+    if (gravity_up.squared() < 1.0e-8f) {
+        gravity_up.set(0.0f, 1.0f, 0.0f);
     }
-    axis = unitOrDefault(axis, axis);
+    gravity_up = unitOrDefault(gravity_up, gravity_up);
     Vec3f look = unitOrDefault(dir, dir);
     look.scale(-1.0f);
-    Vec3f right = look.cross(axis);
+    Vec3f right = look.cross(gravity_up);
     if (right.squared() < 1.0e-8f) {
-        right = axis.cross(Vec3f(0.0f, 0.0f, 1.0f));
+        right = gravity_up.cross(Vec3f(0.0f, 0.0f, 1.0f));
+        if (right.squared() < 1.0e-8f) {
+            right = gravity_up.cross(Vec3f(1.0f, 0.0f, 0.0f));
+        }
     }
-    Vec3f picture = axis;
-    if (fabsf(look.dot(picture)) > 0.98f) {
-        picture = unitOrDefault(right.cross(look), picture);
-    }
-    return picture;
+    right = unitOrDefault(right, right);
+    return unitOrDefault(right.cross(look), gravity_up);
 }
 
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t) {

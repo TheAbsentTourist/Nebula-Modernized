@@ -17,6 +17,7 @@
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
 #include "galaxy/orbit_camera/orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_input_modes.hpp"
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 #include <luma_input.h>
@@ -1980,9 +1981,10 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         galaxy::orbit_camera::PointerContextQuery query{};
         query.window_focused = host.window_focused;
         query.holds_player = game.holds_player;
-        query.menu_inject = game.menu_inject;
         query.star_pointer_mode = host.star_pointer_mode;
-        query.menu_active = game.game_menu_active || host.host_menu_open;
+        query.menu_active = game.game_menu_active || host.host_menu_open ||
+                            orbit_input::pointerMenuMode(host.star_pointer_mode);
+        galaxy::orbit_camera::set_orbit_host_pointer_sample(sample->pointer[0], sample->pointer[1]);
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
         g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
 
@@ -2003,6 +2005,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             galaxy::orbit_camera::OrbitPlayInject play{};
             play.aiming = game.play_aiming;
             play.bits = game.play_bits;
+            play.use_host_pointer = game.play_aiming;
             play.pointer_x = game.pointer_x;
             play.pointer_y = game.pointer_y;
             out = galaxy::orbit_camera::injectGame(raw, play);
@@ -2077,7 +2080,9 @@ void native_orbit_begin_frame() noexcept {
         g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
         return;
     }
-    const bool remap = game.input_active || game.game_view || game.menu_inject;
+    const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+    const bool host_menu = host.host_menu_open || orbit_input::pointerMenuMode(host.star_pointer_mode);
+    const bool remap = game.input_active || game.game_view || game.menu_inject || host_menu;
     g_native_orbit_input_active.store(remap, std::memory_order_release);
     if (remap || game.look_on) {
         g_active.store(true, std::memory_order_release);
