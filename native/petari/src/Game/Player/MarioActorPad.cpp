@@ -297,17 +297,6 @@ void MarioActor::updateControllerSwing() {
         mMainSpinBlock = 8;
     }
 
-    // Log once per fresh spin press (rising edge), even when mMainSpinBlock swallowed the trigger.
-    if (isMainSpin && F20 == 0) {
-        nebula_log(
-            "orbit spin_gate perm=%u block=%u trig=%u interval=%u inhibit=%u rush_btn=%u spin_btn=%u input_off=%u "
-            "main_spin=%u\n",
-            static_cast< unsigned >(mSwingPermission), static_cast< unsigned >(mMainSpinBlock),
-            static_cast< unsigned >(mMainSpinTrigger), static_cast< unsigned >(mSpinIntervalTimer),
-            static_cast< unsigned >(mSwingInhibitTimer), static_cast< unsigned >(mRushButton),
-            static_cast< unsigned >(mSpinButton), static_cast< unsigned >(mMario->isInputDisable()),
-            static_cast< unsigned >(isMainSpin));
-    }
 }
 
 void MarioActor::updateControllerSwingLeft() {

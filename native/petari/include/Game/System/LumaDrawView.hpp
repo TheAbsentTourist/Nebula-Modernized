@@ -29,6 +29,10 @@ namespace luma {
             // game's camera's own), so everything placed by the camera's watch point (sound emitters, the ocean ring,
             // a mod's read of the camera) follows the main camera as the view does.
             const Vec3f* mainWatchPos();
+            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY);
+            void nativeClearMainEye();
+            bool nativeHoldsMain();
+            bool modHoldsMain();
             // The player's camera rules (MarioActor::updateCameraInfo, M-068): true while the scene's context holds a
             // mod's main camera, with the game's own camera underneath in *pZdir and *pPos (as MR::getCamZdir and
             // MR::getCamPos read it); false: the context holds the game's own (nothing written).

@@ -245,6 +245,9 @@ native_test(native_main_camera_cut_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/main
 native_test(native_luma_table_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/luma_table_tests.cpp")
 # A mod's text read as code points by the draw and ui services (Game/System/LumaTextPoints.hpp, header only; P-374).
 native_test(native_luma_text_points_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/luma_text_points_tests.cpp")
+# Orbit camera math (Game/Camera/NebulaOrbitMath.hpp, galaxy-orbit-camera/source/orbit.lum 0.7.4).
+native_test(nebula_orbit_math_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_math_tests.cpp"
+    "${game_src}/Camera/NebulaOrbitMath.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
 
 # The actors that draw for themselves (P-194): each file defining draw() const classed, each class's row fixed
 # (tools/verify/self_draw_inventory.py), and the check's own planted faults refused.

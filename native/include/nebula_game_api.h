@@ -475,6 +475,18 @@ enum {
        game last took, the game reads its messages again from the store as it is now, then reports
        NEBULA_CONTEXT_DEV_TEXT_READ with it. */
     NEBULA_OPTION_DEV_TEXT_RELOAD,
+    /* Native orbit camera (Nebula-Modernized): 1 on, 0 off. */
+    NEBULA_OPTION_ORBIT_ENABLED,
+    /* Look scale x1000 (default 400 = 0.4). */
+    NEBULA_OPTION_ORBIT_LOOK_SCALE_MILLI,
+    /* Pointer gain x1000 (default 500 = 0.5). */
+    NEBULA_OPTION_ORBIT_POINTER_GAIN_MILLI,
+    /* 1 inverts yaw from look input. */
+    NEBULA_OPTION_ORBIT_INVERT_X,
+    /* 1 inverts pitch from look input. */
+    NEBULA_OPTION_ORBIT_INVERT_Y,
+    /* 1 pulls the eye in from walls (collision). */
+    NEBULA_OPTION_ORBIT_COLLISION,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */

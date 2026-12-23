@@ -1,0 +1,568 @@
+#include "Game/Camera/NebulaOrbitCamera.hpp"
+
+#include "Game/AudioLib/AudWrap.hpp"
+#include "Game/Camera/Camera.hpp"
+#include "Game/Camera/CameraDirector.hpp"
+#include "Game/Camera/CameraManEvent.hpp"
+#include "Game/Camera/CameraManGame.hpp"
+#include "Game/Camera/CameraPoseParam.hpp"
+#include "Game/Camera/NebulaOrbitCameras.hpp"
+#include "Game/Camera/NebulaOrbitMath.hpp"
+#include "Game/Camera/NebulaOrbitModes.hpp"
+#include "Game/Map/HitInfo.hpp"
+#include "Game/Player/MarioAccess.hpp"
+#include "Game/Player/MarioActor.hpp"
+#include "Game/Scene/SceneObjHolder.hpp"
+#include "Game/Screen/NebulaSettingsMenu.hpp"
+#include "Game/System/LumaDrawView.hpp"
+#include "Game/System/NebulaHost.hpp"
+#include "Game/System/NebulaMods.hpp"
+#include "Game/Util/CameraUtil.hpp"
+#include "Game/Util/DemoUtil.hpp"
+#include "Game/Util/GravityUtil.hpp"
+#include "Game/Util/MapUtil.hpp"
+#include "Game/Util/PlayerUtil.hpp"
+#include "Game/Util/SceneUtil.hpp"
+#include "Game/Util/StarPointerUtil.hpp"
+
+#include <galaxy/orbit_camera/orbit_host_bridge.h>
+#include <nebula_format.h>
+
+#include <cmath>
+#include <cstring>
+
+namespace {
+
+using namespace NebulaOrbit;
+
+constexpr f32 kLookIdle = 0.0008f;
+
+struct Settings {
+    bool enabled = true;
+    f32 look_scale = 0.4f;
+    f32 pointer_gain = 0.5f;
+    bool invert_x = false;
+    bool invert_y = false;
+    bool collision = true;
+};
+
+Settings loadSettings() {
+    Settings s;
+    s.enabled = NebulaHost::option(NEBULA_OPTION_ORBIT_ENABLED) != 0u;
+    s.look_scale = static_cast< f32 >(NebulaHost::option(NEBULA_OPTION_ORBIT_LOOK_SCALE_MILLI)) * 0.001f;
+    s.pointer_gain = static_cast< f32 >(NebulaHost::option(NEBULA_OPTION_ORBIT_POINTER_GAIN_MILLI)) * 0.001f;
+    s.invert_x = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_X) != 0u;
+    s.invert_y = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_Y) != 0u;
+    s.collision = NebulaHost::option(NEBULA_OPTION_ORBIT_COLLISION) != 0u;
+    if (s.look_scale < 0.05f) {
+        s.look_scale = 0.05f;
+    }
+    if (s.look_scale > 4.0f) {
+        s.look_scale = 4.0f;
+    }
+    if (s.pointer_gain < 0.05f) {
+        s.pointer_gain = 0.05f;
+    }
+    return s;
+}
+
+bool hasPlayer() {
+    return MR::isExistSceneObj(SceneObj_MarioHolder) && MarioAccess::getPlayerActor() != nullptr;
+}
+
+bool hasStage() {
+    return MR::isExistSceneObj(SceneObj_CameraDirector);
+}
+
+OrbitCam sCam = camStart();
+ModeState sMode = modeStart();
+bool sResetting = false;
+MenuClick sMenuClick = menuClickStart();
+bool sMenuWas = false;
+bool sMenuLeftWas = false;
+bool sMouseMiddleWas = false;
+Pull sPull = pullStart();
+bool sWasGameView = false;
+ViewBlend sBlend = viewBlendIdle();
+bool sHolding = false;
+s32 sIdleFrames = 0;
+Pose sLastDisplayed{};
+f32 sLastFov = 45.0f;
+bool sLastDisplayedValid = false;
+char sLastCameraKind[48] = "";
+bool sPlayAiming = false;
+bool sPlayBits = false;
+
+Vec3f gravityUp() {
+    if (hasPlayer()) {
+        MarioActor* const mario = MarioAccess::getPlayerActor();
+        Vec3f pull;
+        if (MR::calcGravityVector(mario, mario->mPosition, &pull, nullptr, nullptr)) {
+            return localUp(pull);
+        }
+    }
+    return Vec3f(0.0f, 1.0f, 0.0f);
+}
+
+s32 starPointerMode() {
+    if (MR::isStarPointerModeStarPieceTarget()) {
+        return 25;
+    }
+    if (MR::isStarPointerModeMarioLauncher()) {
+        return 25;
+    }
+    if (MR::isStarPointer2PTransparencyMode()) {
+        return 5;
+    }
+    if (MR::isStarPointerModeHomeButton()) {
+        return 0;
+    }
+    if (MR::isStarPointerModeErrorWindow()) {
+        return 1;
+    }
+    return 25;
+}
+
+bool menuActive() {
+    if (NebulaSettingsMenu::isShown()) {
+        return true;
+    }
+    if (AudSystem* const audio = AudWrap::getSystem(); audio != nullptr) {
+        if (audio->isPauseMenuActive() || audio->isHomeButtonMenuActive()) {
+            return true;
+        }
+    }
+    if (MR::isSystemTalking() || MR::isNormalTalking()) {
+        return true;
+    }
+    return false;
+}
+
+bool pointerMenuContext(const galaxy::orbit_camera::OrbitHostFrame& host) {
+    if (!host.window_focused) {
+        return false;
+    }
+    if (!hasPlayer()) {
+        return true;
+    }
+    if (menuActive()) {
+        return true;
+    }
+    if (pointerMenuMode(host.star_pointer_mode)) {
+        return true;
+    }
+    return false;
+}
+
+bool yielding() {
+    if (MR::isDemoActive()) {
+        return true;
+    }
+    if (MR::isFirstPersonCamera()) {
+        return true;
+    }
+    if (MR::isPlayerInRush()) {
+        return true;
+    }
+    return false;
+}
+
+bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host) {
+    if (!hasPlayer()) {
+        return true;
+    }
+    if (pointerMenuContext(host)) {
+        return true;
+    }
+    if (yielding()) {
+        return true;
+    }
+    return false;
+}
+
+CameraPoseParam* currentPose(CameraDirector* director) {
+    if (director == nullptr) {
+        return nullptr;
+    }
+    return director->mPoseParam1;
+}
+
+const char* currentCameraType(CameraDirector* director) {
+    if (!hasStage() || director == nullptr) {
+        return "";
+    }
+    CameraHolder* const holder = director->getHolder();
+    if (holder == nullptr) {
+        return "";
+    }
+    Camera* camera = nullptr;
+    if (director->isEventCameraActive()) {
+        if (director->mCameraManEvent != nullptr) {
+            camera = director->mCameraManEvent->mCamera;
+        }
+    } else if (director->mCameraManGame != nullptr) {
+        camera = director->mCameraManGame->mCamera;
+    }
+    if (camera == nullptr) {
+        return "";
+    }
+    const s32 index = holder->getIndexOf(camera);
+    if (index < 0) {
+        return "";
+    }
+    const char* const kind = holder->getNameStrOf(index);
+    return kind != nullptr ? kind : "";
+}
+
+bool lockedCamera(CameraDirector* director) {
+    const bool round_left = MR::isCameraPossibleToRoundLeft();
+    const bool round_right = MR::isCameraPossibleToRoundRight();
+    const char* const kind = currentCameraType(director);
+    if (kind[0] == '\0') {
+        return hasStage() && MR::isEventCameraActive();
+    }
+    return angleLocked(kind, round_left, round_right);
+}
+
+Pose modViewPose() {
+    if (!sCam.ready) {
+        return Pose{};
+    }
+    Pose pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
+    if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
+        const Vec3f dir = sCam.dir;
+        const f32 len = dir.length();
+        if (len > 1e-6f) {
+            pose.eye = sCam.watch + dir * (sPull.dist / len);
+        }
+    }
+    return pose;
+}
+
+Pose gameViewPose(CameraPoseParam* pose) {
+    if (pose == nullptr) {
+        return Pose{};
+    }
+    return poseFromGame(pose->mWatchPos, pose->mPos, pose->mUpVec);
+}
+
+Vec3f cameraHit(const Vec3f& at, const Vec3f& delta) {
+    if (hasStage()) {
+        const s32 count = Collision::checkStrikeLineToMap(at, delta, 0, nullptr, nullptr);
+        Vec3f best = delta;
+        bool found = false;
+        for (s32 i = 0; i < count; i++) {
+            if (const HitInfo* const info = Collision::getStrikeInfoMap(static_cast< u32 >(i)); info != nullptr) {
+                if (!MR::isCameraCodeThrough(info->mParentTriangle)) {
+                    const Vec3f hit = info->mHitPos;
+                    if (!found || (hit - at).length() < (best - at).length()) {
+                        best = hit;
+                        found = true;
+                    }
+                }
+            }
+        }
+        if (found) {
+            return best;
+        }
+    } else {
+        Vec3f n;
+        Vec3f hit;
+        if (MR::getFirstPolyNormalOnLineToMap(&n, at, delta, &hit, nullptr)) {
+            return hit;
+        }
+    }
+    return delta;
+}
+
+Vec3f collide(const Vec3f& at, const Vec3f& eye, bool use_collision) {
+    const Vec3f delta = eye - at;
+    const f32 clear = delta.length();
+    if (!use_collision || clear < 1.0f) {
+        sPull = pullStep(sPull, clear, clear, false);
+        return eye;
+    }
+    f32 want = clear;
+    bool blocked = false;
+    const Vec3f hit = cameraHit(at, delta);
+    if ((hit - at).length() + 1.0f < clear) {
+        want = pullDistance(at, eye, hit, 30.0f);
+        blocked = want + 1.0f < clear;
+    }
+    sPull = pullStep(sPull, want, clear, blocked);
+    if (sPull.dist + 0.5f >= clear) {
+        return eye;
+    }
+    const Vec3f dir = delta;
+    const f32 len = dir.length();
+    if (len < 1e-6f) {
+        return eye;
+    }
+    return at + dir * (sPull.dist / len);
+}
+
+void releaseView() {
+    if (sHolding) {
+        luma::draw::view::nativeClearMainEye();
+        sHolding = false;
+    }
+    sPull = pullStart();
+}
+
+void releaseCamera() {
+    releaseView();
+    sResetting = false;
+    sCam.ready = false;
+    sBlend = viewBlendIdle();
+    sLastDisplayedValid = false;
+}
+
+void applyBlendedView(const Pose& p, f32 fov) {
+    if ((p.at - p.eye).length() < 1.0f) {
+        return;
+    }
+    luma::draw::view::nativeSetMainEye(p.eye, p.at, p.up, fov);
+    sHolding = true;
+    sLastDisplayed = p;
+    sLastFov = fov;
+    sLastDisplayedValid = true;
+}
+
+void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHostFrame& host, bool game_view,
+                   bool input_active) {
+    galaxy::orbit_camera::OrbitGameBridge bridge{};
+    bridge.enabled = settings.enabled;
+    bridge.input_active = input_active;
+    bridge.look_on = settings.enabled && hasPlayer() && !game_view && !luma::draw::view::modHoldsMain();
+    bridge.look_scale = settings.look_scale;
+    bridge.game_view = game_view;
+    bridge.menu_inject = game_view || !hasPlayer();
+    if (!game_view && input_active) {
+        bridge.play_aiming = sPlayAiming;
+        bridge.play_bits = sPlayBits;
+        bridge.pointer_x = sMode.pointer_x;
+        bridge.pointer_y = sMode.pointer_y;
+    }
+    bridge.menu_was = sMenuWas;
+    bridge.menu_left_was = sMenuLeftWas;
+    bridge.menu_click_blocked = sMenuClick.blocked;
+    bridge.game_menu_active = menuActive();
+    galaxy::orbit_camera::publish_orbit_game_bridge(bridge);
+}
+
+void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
+    if (!hasPlayer() || pose == nullptr) {
+        return;
+    }
+    const Vec3f up = gravityUp();
+    if (watchTeleported(sCam.watch, pose->mWatchPos)) {
+        sCam.ready = false;
+        sBlend = viewBlendIdle();
+    }
+    sCam = cameraChange(sCam, pose->mWatchPos, up);
+    sResetting = false;
+    (void)director;
+}
+
+void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGameLook& look,
+                  const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
+    if (!look.on) {
+        releaseView();
+        return;
+    }
+    const bool mouse_right = (host.mouse_buttons & 2u) != 0u;
+    const bool mouse_left = (host.mouse_buttons & 1u) != 0u;
+    const bool mouse_middle = (host.mouse_buttons & 4u) != 0u;
+    sPlayAiming = mouse_right;
+    sPlayBits = mouse_left;
+    const bool middle_pressed = mouse_middle && !sMouseMiddleWas;
+    sMouseMiddleWas = mouse_middle;
+
+    sMode = modeStep(sMode, mouse_right, look.yaw, look.pitch, settings.pointer_gain);
+    if (middle_pressed) {
+        sResetting = true;
+    }
+    const LookDelta turned = orbitLook(sMode, look.yaw, look.pitch);
+    const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
+    if (!idle) {
+        sIdleFrames = 0;
+    } else if (lockedCamera(director) && sMode.mode == OrbitMode::Camera) {
+        sIdleFrames++;
+    }
+
+    const Vec3f up = sCam.up;
+    CameraPoseParam* const pose = currentPose(director);
+    if (sResetting && pose != nullptr) {
+        const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
+        sCam = resetStepDir(sCam, target, kResetDirStep);
+        if (resetDoneDir(sCam, target)) {
+            sResetting = false;
+        }
+    } else if (sMode.mode == OrbitMode::Camera && !idle) {
+        sCam = addLookDir(sCam, up, cameraYaw(turned.yaw, settings.invert_x), -turned.pitch, settings.invert_y);
+    } else if (pose != nullptr) {
+        const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
+        const f32 drift = idleDriftRate(sIdleFrames);
+        sCam = idleDriftDir(sCam, target, lockedCamera(director), idle && sMode.mode == OrbitMode::Camera, drift);
+    }
+}
+
+void update(CameraDirector* director) {
+    const Settings settings = loadSettings();
+    const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+
+    if (!settings.enabled || luma::draw::view::modHoldsMain() || !hasPlayer()) {
+        releaseCamera();
+        sWasGameView = false;
+        publishBridge(settings, host, true, false);
+        return;
+    }
+
+    const bool game_view = gameViewActive(host);
+    const bool input_active = !game_view;
+
+    if (game_view) {
+        const bool menu_now = pointerMenuContext(host);
+        if (menu_now) {
+            sMenuClick = menuClickStep(sMenuClick, true, (host.mouse_buttons & 1u) != 0u, !sMenuWas);
+            sMenuWas = true;
+        }
+        if (!sWasGameView) {
+            if (sLastDisplayedValid) {
+                sBlend = viewBlendBegin(sLastDisplayed);
+            }
+        }
+        sWasGameView = true;
+        publishBridge(settings, host, true, false);
+        return;
+    }
+
+    if (sWasGameView) {
+        sMenuWas = false;
+        sMenuClick = menuClickStart();
+        sMenuLeftWas = false;
+        if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
+            const Vec3f up = gravityUp();
+            sCam = smoothCamUp(sCam, up, sCam.dir);
+            if (!sCam.ready) {
+                const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
+                sCam.dir = pair.dir;
+                sCam.dist = pair.dist;
+                sCam.up = up;
+                sCam.watch = pose->mWatchPos;
+            }
+            const Pose from = sLastDisplayedValid ? sLastDisplayed : gameViewPose(pose);
+            sBlend = viewBlendBegin(from);
+        }
+        sWasGameView = false;
+    }
+
+    const char* const camera_kind = currentCameraType(director);
+    if (sLastCameraKind[0] != '\0' && std::strcmp(camera_kind, sLastCameraKind) != 0) {
+        if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
+            onCameraChange(director, pose);
+        }
+    }
+    nebula_snprintf(sLastCameraKind, sizeof(sLastCameraKind), "%s", camera_kind);
+
+    const galaxy::orbit_camera::OrbitGameLook look = galaxy::orbit_camera::orbit_game_look();
+    readControls(settings, look, host, director);
+    publishBridge(settings, host, false, input_active);
+}
+
+}  // namespace
+
+namespace NebulaOrbitCamera {
+
+void init() {
+    sCam = camStart();
+    sMode = modeStart();
+    sBlend = viewBlendIdle();
+    sLastCameraKind[0] = '\0';
+}
+
+bool enabled() {
+    return loadSettings().enabled;
+}
+
+bool orbitViewActive() {
+    return luma::draw::view::mainWatchPos() != nullptr || luma::draw::view::nativeHoldsMain();
+}
+
+void afterCalcPose(CameraDirector* director) {
+    if (director == nullptr) {
+        return;
+    }
+    update(director);
+
+    const Settings settings = loadSettings();
+    if (!settings.enabled || luma::draw::view::modHoldsMain() || !hasPlayer()) {
+        return;
+    }
+
+    CameraPoseParam* const pose = currentPose(director);
+    if (pose == nullptr) {
+        return;
+    }
+
+    f32 fov = pose->mFovy;
+    if (fov < 2.0f || fov > 178.0f) {
+        fov = 45.0f;
+    }
+
+    const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+    const bool game_view = gameViewActive(host);
+
+    if (game_view) {
+        if (const Pose target = gameViewPose(pose); sBlend.active) {
+            const ViewBlendStep stepped = viewBlendStep(sBlend, target);
+            sBlend = stepped.blend;
+            applyBlendedView(stepped.pose, fov);
+            return;
+        }
+        if (sHolding) {
+            releaseView();
+        }
+        return;
+    }
+
+    const Vec3f gravity_target = gravityUp();
+    if (!sCam.ready) {
+        const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
+        sCam.dir = pair.dir;
+        sCam.dist = pair.dist;
+        sCam.up = gravity_target;
+        sCam.watch = pose->mWatchPos;
+    }
+    sCam = smoothCamUp(sCam, gravity_target, sCam.dir);
+    const Vec3f up = sCam.up;
+    sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
+    Pose orbit_pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
+
+    if (sBlend.active) {
+        const Vec3f shown_eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+        Pose shown = orbit_pose;
+        shown.eye = shown_eye;
+        if (sLastDisplayedValid) {
+            const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
+            sBlend = stepped.blend;
+            applyBlendedView(stepped.pose, fov);
+            return;
+        }
+    }
+
+    const Vec3f eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+    const Vec3f pic = orbit_pose.up;
+    if ((sCam.watch - eye).length() < 1.0f) {
+        return;
+    }
+  orbit_pose.eye = eye;
+    luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov);
+    sHolding = true;
+    sCam.ready = true;
+    sLastDisplayed = Pose{eye, sCam.watch, pic};
+    sLastFov = fov;
+    sLastDisplayedValid = true;
+}
+
+}  // namespace NebulaOrbitCamera

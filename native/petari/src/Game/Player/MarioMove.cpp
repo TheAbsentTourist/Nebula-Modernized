@@ -7,7 +7,7 @@
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/MarioSkate.hpp"
 #include "Game/Player/MarioState.hpp"
-#include "Game/System/LumaDrawView.hpp"
+#include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
 #include <nebula_math.h>
@@ -386,7 +386,7 @@ void Mario::mainMove() {
         turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeedTornado;
     }
 
-    const bool orbitShown = luma::draw::view::mainWatchPos() != nullptr;
+    const bool orbitShown = NebulaOrbitCamera::orbitViewActive();
     const bool stickOn = !MR::isNearZero(mStickPos.z);
     const bool orbitSteer = orbitShown && stickOn && !mMovementStates.mode2D;
     const bool orbitCamTurned =
@@ -599,59 +599,11 @@ void Mario::mainMove() {
                 mCorrectionAngle = MR::pi();
             }
 
-            if (orbitSteer) {
-                static int sOrbitDiagCounter = 0;
-                static const char* sOrbitDiagPrevBranch = "";
-                static bool sOrbitAlignBurstPrev = false;
-                const f32 alignGap = MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow);
-                const f32 frontGap = MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow);
-                const bool alignBurst = alignGap > 0.35f && !sOrbitAlignBurstPrev;
-                sOrbitAlignBurstPrev = alignGap > 0.35f;
-                const bool branchChange = steerBranch != sOrbitDiagPrevBranch;
-                sOrbitDiagCounter++;
-                if (branchChange || alignBurst || sOrbitDiagCounter >= 10) {
-                    if (branchChange || alignBurst) {
-                        sOrbitDiagCounter = 0;
-                    }
-                    sOrbitDiagPrevBranch = steerBranch;
-                    const f32 camMoveGap = MR::diffAngleAbs(mActor->mCamDirZ, mMoveDirOnShadow);
-                    const Vec3f& cz = mActor->mCamDirZ;
-                    const Vec3f& md = mMoveDirOnShadow;
-                    const Vec3f& fv = mFrontVec;
-                    nebula_log(
-                        "orbit steer camTurn=%u turning=%u weakTurn=%u spdBefore=%g spdAfter=%g "
-                        "branch=%s stickEq=%u alignGap=%g frontGap=%g keepFront=%u turnSlip=%u moveDirKept=%u "
-                        "walkSpd=%g spdIdx=%d heavyTurn=%u camMoveGap=%g "
-                        "cz=(%g,%g,%g) md=(%g,%g,%g) fv=(%g,%g,%g)\n",
-                        static_cast< unsigned >(orbitCamTurned), static_cast< unsigned >(mMovementStates.turning),
-                        static_cast< unsigned >(mWeakTurnTimer), static_cast< double >(turnAngSpdBefore),
-                        static_cast< double >(turnAngSpdAfter), steerBranch,
-                        static_cast< unsigned >(mPrevStickAngle == mStickAngle), static_cast< double >(alignGap),
-                        static_cast< double >(frontGap), static_cast< unsigned >(keepFront),
-                        static_cast< unsigned >(mTurnSlipTimer != 0), static_cast< unsigned >(mDrawStates.moveDirKept),
-                        static_cast< double >(mWalkSpeed), mTargetWalkSpeedIndex,
-                        static_cast< unsigned >(getPlayer()->mActionStates.heavySteeringTurn),
-                        static_cast< double >(camMoveGap), static_cast< double >(cz.x),
-                        static_cast< double >(cz.y), static_cast< double >(cz.z), static_cast< double >(md.x),
-                        static_cast< double >(md.y), static_cast< double >(md.z), static_cast< double >(fv.x),
-                        static_cast< double >(fv.y), static_cast< double >(fv.z));
-                }
-            }
-
             if (!keepFront) {
                 setFrontVecKeepUp(vec2);
             }
         }
     } else {
-        static bool sOrbitTurnBrakeLogged = false;
-        if (orbitShown && stickOn) {
-            if (!sOrbitTurnBrakeLogged) {
-                nebula_log("orbit steer turnBrake=1 while orbit+stick\n");
-                sOrbitTurnBrakeLogged = true;
-            }
-        } else {
-            sOrbitTurnBrakeLogged = false;
-        }
         if (mTurnSlipTimer == 0) {
             Vec3f blendSphere;
             if (!MR::vecBlendSphere(mFrontOnShadow, mMoveDirOnShadow, &blendSphere, turnAngleSpeed)) {

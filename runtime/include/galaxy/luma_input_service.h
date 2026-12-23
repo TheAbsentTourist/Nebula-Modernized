@@ -88,6 +88,13 @@ struct InjectedPresentPointer {
 };
 [[nodiscard]] bool injected_present_pointer(InjectedPresentPointer& out) noexcept;
 
+// Native orbit camera input (no galaxy.orbit.camera inject mod): game thread publishes state on the bridge;
+// the host remaps samples in game_read when native_orbit_input_active().
+void native_orbit_set_look(bool on, float scale) noexcept;
+void native_orbit_take_look(float yaw, float pitch, bool holding) noexcept;
+[[nodiscard]] bool native_orbit_input_active() noexcept;
+void native_orbit_begin_frame() noexcept;
+
 // Text entry. The host that has it says so once (a window host at its window's creation); without it text_request
 // answers LUMA_E_ABSENT. The rest from the window's thread (any thread): text_open while a request is open, then each
 // typed code point (the input method's results included) and each editing key; a lost keyboard focus cancels.

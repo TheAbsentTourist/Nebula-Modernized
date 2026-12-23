@@ -1,3 +1,4 @@
+#include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/Player/Mario.hpp"
 #include "Game/Render/TypedDraw.hpp"
 #include "Game/Animation/XanimeCore.hpp"
@@ -505,7 +506,9 @@ void Mario::checkForceGrounding() {
 void Mario::fixHeadFrontVecByGravity() {
     Vec3f startGroundNorm(mGroundNorm);
 
-    if (mActor->getCameraTurn() >= MR::toRadian(45.0f) && isStickOn()) {
+    const bool orbitView = NebulaOrbitCamera::orbitViewActive();
+    const bool stickOn = isStickOn();
+    if (!(orbitView && stickOn) && mActor->getCameraTurn() >= MR::toRadian(45.0f) && stickOn) {
         mCameraTurnHold = true;
         mDrawStates.moveDirKept = true;
 
@@ -641,7 +644,8 @@ void Mario::fixHeadFrontVecByGravity() {
     }
 
     bool needsFix = mCameraTurnHold ? true : !mActor->mGravitySameAhead;
-    if (needsFix && mDrawStates.moveDirKept && !MR::isNearZero(mHeadVec - mGravityFixSideVec) && !MR::isNearZero(mHeadVec + mGravityFixSideVec)) {
+    if (!(orbitView && stickOn) && needsFix && mDrawStates.moveDirKept &&
+        !MR::isNearZero(mHeadVec - mGravityFixSideVec) && !MR::isNearZero(mHeadVec + mGravityFixSideVec)) {
         mSideVec = mGravityFixSideVec;
         MR::normalize(&mSideVec);
 

@@ -57,6 +57,7 @@
 #include "galaxy/mii_import.h"
 #include "galaxy/luma_fs_service.h"
 #include "galaxy/luma_input_service.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/luma_mods_service.h"
 #include "galaxy/mod_support.h"
 #include "galaxy/mods.h"
@@ -3771,8 +3772,19 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
         mouse.menu_open = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
         mouse.star_pointer_mode = gStarPointerMode.load(std::memory_order_relaxed);
         galaxy::luma_input::mouse_frame(mouse);
+        galaxy::orbit_camera::OrbitHostFrame orbit_host{};
+        orbit_host.window_focused = mouse.over || mouse.present;
+        orbit_host.host_menu_open = mouse.menu_open;
+        orbit_host.star_pointer_mode = mouse.star_pointer_mode;
+        orbit_host.mouse_buttons = mouse.buttons;
+        galaxy::orbit_camera::set_orbit_host_frame(orbit_host);
     }
 #endif
+    galaxy::luma_input::native_orbit_begin_frame();
+    {
+        const galaxy::orbit_camera::OrbitGameBridge bridge = galaxy::orbit_camera::orbit_game_bridge();
+        galaxy::luma_input::native_orbit_set_look(bridge.look_on, bridge.look_scale);
+    }
     gGameFrames.store(frame, std::memory_order_relaxed);
     gFrameShowsPicture.store(black == 0, std::memory_order_relaxed);
 #if defined(NEBULA_HOST_RENDERER)
@@ -4122,6 +4134,44 @@ uint32_t svc_option(void*, uint32_t what) {
         return dev_preset_saves() ? 1u : 0u;
     case NEBULA_OPTION_DEV_TEXT_RELOAD:
         return static_cast<uint32_t>(galaxy::mods::text_reload_asked());
+    case NEBULA_OPTION_ORBIT_ENABLED:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().orbit_camera.enabled ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_LOOK_SCALE_MILLI:
+#if defined(NEBULA_HOST_RENDERER)
+        return static_cast<uint32_t>(std::lround(
+            std::clamp(galaxy::get_runtime_settings().orbit_camera.look_scale, 0.05f, 4.0f) * 1000.0f));
+#else
+        return 400u;
+#endif
+    case NEBULA_OPTION_ORBIT_POINTER_GAIN_MILLI:
+#if defined(NEBULA_HOST_RENDERER)
+        return static_cast<uint32_t>(std::lround(
+            std::clamp(galaxy::get_runtime_settings().orbit_camera.pointer_gain, 0.05f, 4.0f) * 1000.0f));
+#else
+        return 500u;
+#endif
+    case NEBULA_OPTION_ORBIT_INVERT_X:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().orbit_camera.invert_x ? 1u : 0u;
+#else
+        return 0u;
+#endif
+    case NEBULA_OPTION_ORBIT_INVERT_Y:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().orbit_camera.invert_y ? 1u : 0u;
+#else
+        return 0u;
+#endif
+    case NEBULA_OPTION_ORBIT_COLLISION:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().orbit_camera.collision ? 1u : 0u;
+#else
+        return 1u;
+#endif
     default:
         return 0;
     }

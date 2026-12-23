@@ -772,6 +772,12 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.menu_text_size, b.menu_text_size, out.menu_text_size);
     take(d.focus_loss, b.focus_loss, out.focus_loss);
     take(d.show_fps, b.show_fps, out.show_fps);
+    take(d.orbit_camera.enabled, b.orbit_camera.enabled, out.orbit_camera.enabled);
+    take(d.orbit_camera.look_scale, b.orbit_camera.look_scale, out.orbit_camera.look_scale);
+    take(d.orbit_camera.pointer_gain, b.orbit_camera.pointer_gain, out.orbit_camera.pointer_gain);
+    take(d.orbit_camera.invert_x, b.orbit_camera.invert_x, out.orbit_camera.invert_x);
+    take(d.orbit_camera.invert_y, b.orbit_camera.invert_y, out.orbit_camera.invert_y);
+    take(d.orbit_camera.collision, b.orbit_camera.collision, out.orbit_camera.collision);
     return changes;
 }
 
@@ -840,6 +846,11 @@ enum class ControlsRow {
     TouchVibration,
     TouchPlaces,
     ModAction,  // a mod's input action (services/input.md): `action` is its place in mod_actions::list
+    OrbitEnabled,
+    OrbitLookSpeed,
+    OrbitInvertYaw,
+    OrbitInvertPitch,
+    OrbitWallPull,
     Reset,
 };
 
@@ -940,6 +951,11 @@ std::vector<ControlsRowInfo> controls_rows() {
     }
     // Co-Star: one setting for every controller, so it sits with the input mode (every host: input/co_star.h).
     rows.push_back({ControlsRow::CoStar});
+    rows.push_back({ControlsRow::OrbitEnabled});
+    rows.push_back({ControlsRow::OrbitLookSpeed});
+    rows.push_back({ControlsRow::OrbitInvertYaw});
+    rows.push_back({ControlsRow::OrbitInvertPitch});
+    rows.push_back({ControlsRow::OrbitWallPull});
     if (galaxy::is_wii_remote_mode(s_input_mode_draft)) {
         rows.push_back({ControlsRow::WiimoteStatus});
         return rows;
@@ -1473,6 +1489,22 @@ void adjust_native_setting_unlogged(int delta) {
             runtime.co_star = !runtime.co_star;
             return;
         }
+        case ControlsRow::OrbitEnabled:
+            s_runtime_draft.orbit_camera.enabled = !s_runtime_draft.orbit_camera.enabled;
+            return;
+        case ControlsRow::OrbitLookSpeed:
+            s_runtime_draft.orbit_camera.look_scale =
+                step_float(s_runtime_draft.orbit_camera.look_scale, 0.05f, 0.05f, 4.0f);
+            return;
+        case ControlsRow::OrbitInvertYaw:
+            s_runtime_draft.orbit_camera.invert_x = !s_runtime_draft.orbit_camera.invert_x;
+            return;
+        case ControlsRow::OrbitInvertPitch:
+            s_runtime_draft.orbit_camera.invert_y = !s_runtime_draft.orbit_camera.invert_y;
+            return;
+        case ControlsRow::OrbitWallPull:
+            s_runtime_draft.orbit_camera.collision = !s_runtime_draft.orbit_camera.collision;
+            return;
         case ControlsRow::PointerSpeed:
             tuning.pointer_speed = step_float(tuning.pointer_speed, 0.2f, 0.2f, 6.0f);
             return;
@@ -6236,6 +6268,18 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
     }
     case ControlsRow::CoStar:
         return std::string("CO-STAR: ") + on_off(s_runtime_draft.co_star);
+    case ControlsRow::OrbitEnabled:
+        return std::string("ORBIT: ") + on_off(s_runtime_draft.orbit_camera.enabled);
+    case ControlsRow::OrbitLookSpeed:
+        std::snprintf(text, sizeof(text), "ORBIT LOOK: %.2f",
+                      static_cast<double>(s_runtime_draft.orbit_camera.look_scale));
+        return text;
+    case ControlsRow::OrbitInvertYaw:
+        return std::string("INVERT YAW: ") + on_off(s_runtime_draft.orbit_camera.invert_x);
+    case ControlsRow::OrbitInvertPitch:
+        return std::string("INVERT PITCH: ") + on_off(s_runtime_draft.orbit_camera.invert_y);
+    case ControlsRow::OrbitWallPull:
+        return std::string("WALL PULL: ") + on_off(s_runtime_draft.orbit_camera.collision);
     case ControlsRow::PointerSpeed:
         std::snprintf(text, sizeof(text), "POINTER SPEED: %.1f", static_cast<double>(tuning.pointer_speed));
         return text;

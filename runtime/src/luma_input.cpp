@@ -16,6 +16,8 @@
 #include "galaxy/pointer_control.h"
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
+#include "galaxy/orbit_camera/orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 #include <luma_input.h>
 #include <nebula_game_api.h>
@@ -90,6 +92,12 @@ std::vector<std::pair<std::string, std::string>> g_needs;
 std::atomic<bool> g_active{false};
 // A mod with code began this session: before it, game_read is one load and a return.
 std::atomic<bool> g_mods{false};
+
+std::atomic<bool> g_native_orbit_input_active{false};
+std::atomic<bool> g_native_orbit_look_on{false};
+std::atomic<float> g_native_orbit_look_scale{0.4f};
+galaxy::orbit_camera::MenuInjectState g_native_menu_inject{};
+bool g_native_menu_left_was = false;
 
 // ---- Calling rules (services/registry.md 4)
 // ---------------------------------------------------------------------------
@@ -1869,10 +1877,12 @@ void mouse_frame(const MouseFrame& frame) noexcept {
 }
 
 void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t device, bool motor) noexcept {
-    if (!g_mods.load(std::memory_order_acquire) || player >= LUMA_INPUT_PLAYERS || sample == nullptr) {
+    const bool native_orbit = g_native_orbit_input_active.load(std::memory_order_acquire);
+    if ((!g_mods.load(std::memory_order_acquire) && !native_orbit) || player >= LUMA_INPUT_PLAYERS || sample == nullptr) {
         return;  // no mod: nothing asks
     }
-    if (player == 0u && g_look_on.load(std::memory_order_acquire)) {
+    if (player == 0u &&
+        (g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire))) {
         // The look this read carries: what the live controls gathered since the last, added to the frame's (M-060: a
         // world rate above real time reads once a world step). Each mod's scale is applied when it reads (look).
         const std::lock_guard<std::mutex> lock(g_look_mutex);
@@ -1880,6 +1890,14 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         g_look_yaw = g_look_pitch = 0.0f;
         if (g_script_look != 0u) {
             g_look_frame.script(g_script_look - 1u, g_script_yaw, g_script_pitch, LUMA_INPUT_DEVICE_PAD);
+        }
+        if (native_orbit && g_native_orbit_look_on.load(std::memory_order_acquire)) {
+            const float scale = g_native_orbit_look_scale.load(std::memory_order_relaxed);
+            galaxy::orbit_camera::OrbitGameLook look{};
+            look.on = g_look_frame.on;
+            look.yaw = g_look_frame.yaw * scale;
+            look.pitch = g_look_frame.pitch * scale;
+            galaxy::orbit_camera::publish_orbit_game_look(look);
         }
     }
     PlayerRead& read = g_players[player];
@@ -1891,7 +1909,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
     // A mod's capture (1.5): the game reads a controller at rest, the mod reads the player (game_raw); let go while a
     // host menu is open. An injection still drives the player it injects.
     const bool captured = g_capture_on.load(std::memory_order_acquire) && !g_mouse.menu_open;
-    if (!g_active.load(std::memory_order_acquire)) {
+    if (!g_active.load(std::memory_order_acquire) && !native_orbit) {
         read.raw = game_of(*sample, device, false);
         if (captured) {
             rest(*sample);
@@ -1938,13 +1956,6 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             // same frame (or before the mod's next set) keep the held buttons and stick but no spin.
             injection.state.shake = 0u;
             injected_pointer = true;
-            if ((host_spin_presses != 0u || inj_shake != 0u) && g_log != nullptr) {
-                char line[160];
-                std::snprintf(line, sizeof(line),
-                              "orbit game_read host_spin=%u inj_shake=%u out_spin=%u latch=%u",
-                              host_spin_presses, inj_shake, sample->spin_presses, injection.spin_latch ? 1u : 0u);
-                g_log(line);
-            }
         }
         if (injection.set) {
             injection.set = false;
@@ -1963,6 +1974,50 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
                 galaxy::input::PlayContext::Menu) {
             sample->buttons |= NEBULA_BUTTON_A;
         }
+    }
+    if (player == 0u && native_orbit && injection.mod == nullptr) {
+        const galaxy::orbit_camera::OrbitGameBridge game = galaxy::orbit_camera::orbit_game_bridge();
+        const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+        galaxy::orbit_camera::PointerContextQuery query{};
+        query.window_focused = host.window_focused;
+        query.holds_player = true;
+        query.star_pointer_mode = host.star_pointer_mode;
+        query.menu_active = game.game_menu_active || host.host_menu_open;
+        const bool mouse_right = (host.mouse_buttons & LUMA_INPUT_MOUSE_RIGHT) != 0u;
+        const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
+        g_native_menu_left_was = mouse_left;
+        g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
+        g_native_menu_inject.menu_was = game.menu_was;
+
+        galaxy::orbit_camera::GameControls raw{};
+        raw.buttons = sample->buttons;
+        raw.stick_x = static_cast< float >(sample->stick[0]) / 32767.0f;
+        raw.stick_y = static_cast< float >(sample->stick[1]) / 32767.0f;
+        raw.pointer_x = static_cast< float >(sample->pointer[0]) / 32767.0f;
+        raw.pointer_y = static_cast< float >(sample->pointer[1]) / 32767.0f;
+        raw.pointer_on = sample->pointer_on;
+        raw.shake = sample->spin_presses;
+        raw.device = device;
+
+        galaxy::orbit_camera::GameControls out = raw;
+        if (game.game_view || game.menu_inject) {
+            out = galaxy::orbit_camera::injectMenuOrRaw(g_native_menu_inject, query, false, mouse_left, raw);
+        } else if (game.input_active) {
+            galaxy::orbit_camera::OrbitPlayInject play{};
+            play.aiming = game.play_aiming;
+            play.bits = game.play_bits;
+            play.pointer_x = game.pointer_x;
+            play.pointer_y = game.pointer_y;
+            out = galaxy::orbit_camera::injectGame(raw, play);
+        }
+
+        sample->buttons = out.buttons;
+        sample->stick[0] = static_cast< std::int16_t >(std::clamp(out.stick_x, -1.0f, 1.0f) * 32767.0f);
+        sample->stick[1] = static_cast< std::int16_t >(std::clamp(out.stick_y, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer[0] = static_cast< std::int16_t >(std::clamp(out.pointer_x, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer[1] = static_cast< std::int16_t >(std::clamp(out.pointer_y, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer_on = out.pointer_on;
+        sample->spin_presses = out.shake;
     }
     read.game = game_of(*sample, device, injection.mod != nullptr);
     if (player == 0u) {
@@ -2002,8 +2057,31 @@ void set_pointer_sources(std::uint32_t bits) noexcept { g_pointer_sources.store(
 
 LookChoice look_choice() noexcept {
     LookChoice choice;
-    choice.on = g_look_on.load(std::memory_order_acquire);
+    choice.on = g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire);
     return choice;
+}
+
+void native_orbit_set_look(bool on, float scale) noexcept {
+    g_native_orbit_look_on.store(on, std::memory_order_release);
+    if (on && scale > 0.0f) {
+        g_native_orbit_look_scale.store(scale, std::memory_order_relaxed);
+    }
+}
+
+void native_orbit_take_look(float yaw, float pitch, bool holding) noexcept {
+    look_sample(yaw, pitch, LUMA_INPUT_DEVICE_PAD, holding);
+}
+
+bool native_orbit_input_active() noexcept {
+    return g_native_orbit_input_active.load(std::memory_order_acquire);
+}
+
+void native_orbit_begin_frame() noexcept {
+    const galaxy::orbit_camera::OrbitGameBridge game = galaxy::orbit_camera::orbit_game_bridge();
+    g_native_orbit_input_active.store(game.input_active, std::memory_order_release);
+    if (game.input_active || game.look_on) {
+        g_active.store(true, std::memory_order_release);
+    }
 }
 
 void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noexcept {
