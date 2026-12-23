@@ -1,0 +1,27 @@
+{
+  "format": "1.1",
+  "id": "galaxy.orbit.camera",
+  "version": "0.5.0",
+  "name": "Orbit Camera",
+  "summary": "Orbit the Super Mario Galaxy camera with the right stick or mouse, without replacing the game's cameras.",
+  "authors": ["the-absent-tourist"],
+  "license": "GPL-3.0-only",
+  "categories": ["Gameplay"],
+  "tags": ["camera", "controls"],
+  "game": {"id": "RMG", "regions": ["RMGE01", "RMGP01", "RMGJ01", "RMGK01"]},
+  "nebula": ">=2.0.0",
+  "permissions": [
+    { "name": "input.inject", "why": "Sends the remapped pointer, Star Bits, and button state to the game." }
+  ],
+  "options": [
+    { "key": "look_scale", "kind": "number", "default": 0.4, "min": 0.05, "max": 4.0, "step": 0.05, "name": "Look speed" },
+    { "key": "pointer_gain", "kind": "number", "default": 0.5, "min": 0.2, "max": 4.0, "step": 0.1, "name": "Pointer speed" },
+    { "key": "invert_x", "kind": "toggle", "default": false, "name": "Invert camera yaw" },
+    { "key": "invert_y", "kind": "toggle", "default": false, "name": "Invert camera pitch" },
+    { "key": "collision", "kind": "toggle", "default": true, "name": "Pull camera in at walls" },
+    { "key": "pointer", "kind": "key", "name": "Pointer mode", "default": { "keyboard": "mouse:right", "pad": "z" } },
+    { "key": "star_bits", "kind": "key", "name": "Star Bits", "default": { "keyboard": "mouse:left", "pad": "shake" } },
+    { "key": "reset", "kind": "key", "name": "Reset camera", "default": { "keyboard": "mouse:middle", "pad": "pointer_recenter" } }
+  ],
+  "code": { "platforms": ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "android-arm64", "android-x64"] }
+}
