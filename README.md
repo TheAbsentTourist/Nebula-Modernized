@@ -1,28 +1,39 @@
-# Nebula
+# Nebula-Modernized
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="installer/assets/nebula-icon-light.svg" />
-    <img src="installer/assets/nebula-icon-dark.svg" alt="Nebula icon by laihco" width="120" height="120" />
+    <img src="installer/assets/nebula-icon-dark.svg" alt="Nebula icon by laihco (from upstream Nebula)" width="120" height="120" />
   </picture>
 </p>
 
-Nebula is an unofficial native PC port of **Super Mario Galaxy** for Windows, Linux, macOS and Android. You need your
-own copy of the game.
+**Nebula-Modernized** is an unofficial, modified fork of [Nebula](https://github.com/keepvaibin/nebula) by
+[keepvaibin](https://github.com/keepvaibin). Upstream Nebula aims to remain an accurate native PC port of
+**Super Mario Galaxy**; this fork keeps that foundation while modifying selected gameplay elements, starting with a
+built-in native C++ orbit camera and mouse/controller camera controls. You need your own copy of the game.
 
-Website: [nebula.keepvaibin.com](https://nebula.keepvaibin.com/)
-
-The current release is [Nebula 2.0.0](https://github.com/keepvaibin/nebula/releases/latest) (Windows, Linux, macOS, Android).
-[Nebula 1.0.2](https://github.com/keepvaibin/nebula/releases/tag/v1.0.2) (Windows) stays available. This branch (`main`) is Nebula 2.
-
-[Download 2.0.0](https://github.com/keepvaibin/nebula/releases/latest) ·
-[Download 1.0.2](https://github.com/keepvaibin/nebula/releases/tag/v1.0.2) ·
+[Build from source](#build-from-source) ·
+[Changes from upstream](#changes-from-upstream) ·
 [Install](docs/using-nebula/installing-nebula.md) ·
 [Controls](docs/using-nebula/keyboard-and-controller-controls.md) ·
 [Modding](docs/modding/index.md) ·
-[Build from source](#build-from-source)
+[Issues](https://github.com/TheAbsentTourist/Nebula-Modernized/issues)
 
-Not affiliated with or endorsed by Nintendo.
+If you want the unmodified, accurate port or official prebuilt releases, use
+[keepvaibin/nebula](https://github.com/keepvaibin/nebula) ([nebula.keepvaibin.com](https://nebula.keepvaibin.com/)).
+
+Not affiliated with or endorsed by Nintendo, keepvaibin, laihco, or SMGCommunity.
+
+## Changes from upstream
+
+Modified starting December 23, 2026 from upstream `keepvaibin/nebula` (base commit `31cc4f364`), per GNU GPL v3.0
+Section 5(a):
+
+- In progress: native C++ orbit camera and modernized mouse/controller camera controls, replacing the earlier
+  `.luma` orbit camera prototype.
+- Executable names, save folders, and settings paths are still shared with upstream Nebula (`Nebula.exe`,
+  `%LOCALAPPDATA%\Nebula\saves`) unless changed later.
+- GitHub Actions and signed auto-updates are not configured for this fork; builds are compiled locally from source.
 
 ## What's in Nebula 2
 
@@ -63,12 +74,14 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
 
 [LumaLink](https://github.com/keepvaibin/lumalink) is a separate app for making, checking and converting mods.
 
-## Credits and how Nebula was made
+## Credits and how this project was made
 
-- **Icons, art and website:** [laihco](https://github.com/laihco) created the Nebula icons, brand artwork and website.
-  No AI was used to generate or create any icons or artwork in this project.
-- **Code:** AI tools were used to help write and maintain parts of Nebula's host, renderer, installer, tests and
-  documentation, directed, reviewed and tested by the project's author.
+- **Upstream Nebula:** [keepvaibin](https://github.com/keepvaibin) created and maintains
+  [Nebula](https://github.com/keepvaibin/nebula), the native PC port this fork is based on.
+- **Icons, art and website:** [laihco](https://github.com/laihco) created the Nebula icons, brand artwork and website
+  retained from upstream. No AI was used to generate or create any icons or artwork in this project.
+- **Code:** AI tools were used to help write and maintain parts of upstream Nebula's host, renderer, installer, tests
+  and documentation, as well as changes in this fork, directed, reviewed and tested by their respective authors.
 - **Game decompilation:** The game's own logic, including Mario's physics, comes from the
   [Petari](https://github.com/SMGCommunity/Petari) decompilation by SMGCommunity, adapted for native 64-bit,
   little-endian platforms.
@@ -92,7 +105,7 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
   **System Settings > Privacy & Security**.
 - **Android:** install the app and choose your disc image.
 
-Nebula checks GitHub for a new version at start and shows it on the home screen. **Settings > SYSTEM > UPDATES** has
+Upstream Nebula checks GitHub for a new version at start and shows it on the home screen. **Settings > SYSTEM > UPDATES** has
 **Check for updates**, and **Check at start** turns the start's check off. Updates are signed; Nebula verifies each
 download before installing it. On Windows, Nebula Setup installs the update; on macOS and on Linux (the AppImage, or a copy
 installed by `install.sh`), Nebula installs it itself. To go back to the previous version on Windows, choose **Restore** in
@@ -265,15 +278,16 @@ or `-m`): copy `installer/lumakit/lumakit.luma` there. `tools/build_lumakit.py` 
 - Heavy background CPU load can make the audio skip.
 - HD replacement movies at 4K need hardware video decoding.
 
-Report problems on the [issue tracker](https://github.com/keepvaibin/nebula/issues). If Nebula closes unexpectedly,
-attach the crash report from `%LOCALAPPDATA%\Nebula\crashes`.
+Report problems with this fork on the
+[Nebula-Modernized issue tracker](https://github.com/TheAbsentTourist/Nebula-Modernized/issues) rather than upstream
+`keepvaibin/nebula`. If the game closes unexpectedly, attach the crash report from `%LOCALAPPDATA%\Nebula\crashes`.
 
 ## License
 
-Nebula is licensed under the GNU General Public License v3.0 only ([LICENSE](LICENSE)). Third-party code and its
-licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Nebula-Modernized and upstream Nebula are licensed under the GNU General Public License v3.0 only
+([LICENSE](LICENSE)). Third-party code and its licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Nebula builds on the Petari decompilation (SMGCommunity), Aurora, Dusklight, SMAA, AMD FidelityFX, NVIDIA
-Streamline and the `nod` disc library.
+This fork builds on [Nebula](https://github.com/keepvaibin/nebula) (keepvaibin), the Petari decompilation
+(SMGCommunity), Aurora, Dusklight, SMAA, AMD FidelityFX, NVIDIA Streamline and the `nod` disc library.
 
 "Super Mario Galaxy", "Wii" and "Nintendo" are trademarks of Nintendo.
