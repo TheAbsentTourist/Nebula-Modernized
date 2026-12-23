@@ -11,17 +11,8 @@ namespace {
         return NebulaHost::option(what) != 0u;
     }
 
-    bool featureEnabled(u32 what) {
-        if (NebulaModernizedMovement::originalGalaxyMovement()) {
-            return false;
-        }
-        return optionOn(what);
-    }
+    bool featureEnabled(u32 what) { return optionOn(what); }
 }  // namespace
-
-bool NebulaModernizedMovement::originalGalaxyMovement() {
-    return optionOn(NEBULA_OPTION_MOVEMENT_ORIGINAL_GALAXY);
-}
 
 bool NebulaModernizedMovement::hipDropJumpBoost() {
     return featureEnabled(NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP);

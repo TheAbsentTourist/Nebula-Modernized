@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 181u
+#define NEBULA_GAME_API_VERSION 182u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -488,7 +488,6 @@ enum {
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
     /* Movement (Nebula-Modernized): 1 restores vanilla Galaxy movement (overrides the toggles below). */
-    NEBULA_OPTION_MOVEMENT_ORIGINAL_GALAXY,
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,
     NEBULA_OPTION_MOVEMENT_COYOTE_TIME,

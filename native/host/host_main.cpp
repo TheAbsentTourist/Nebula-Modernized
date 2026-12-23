@@ -4172,12 +4172,6 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
-    case NEBULA_OPTION_MOVEMENT_ORIGINAL_GALAXY:
-#if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.original_galaxy ? 1u : 0u;
-#else
-        return 0u;
-#endif
     case NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP:
 #if defined(NEBULA_HOST_RENDERER)
         return galaxy::get_runtime_settings().modernized_movement.hip_drop_jump ? 1u : 0u;

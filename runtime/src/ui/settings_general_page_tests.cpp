@@ -87,6 +87,9 @@ int main() {
         check(runtime.language.empty(), "empty language snapshot is ignored");
         row(rows, "DISCORD STATUS").change(render, 1);
         check(!runtime.discord_status, "status action");
+        check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
+        row(rows, "COYOTE TIME").change(render, 1);
+        check(!runtime.modernized_movement.coyote_time, "modernization toggle");
         host.discord_offered = false;
         rows = galaxy::ui::general_page(runtime, runtime, host);
         check(std::none_of(rows.begin(), rows.end(), [](const auto& r) { return r.label == "DISCORD STATUS"; }),
