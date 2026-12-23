@@ -1662,6 +1662,9 @@ bool Mario::jumpToHipDrop() {
     }
 
     mZeroGravityTimer = NebulaModernizedMovement::hipDropZeroGrTime(*mActor->getConst().getTable());
+    if (NebulaModernizedMovement::hipDropJumpBoost()) {
+        mMovementStates.jumpChain = false;
+    }
     mRabbit->forceJump();
     mMovementStates.launchKind = 0;
     return true;
@@ -1670,6 +1673,9 @@ bool Mario::jumpToHipDrop() {
 void Mario::procHipDrop() {
     f32 gravityHipDrop;
     if (isAnimationRun(mHipDropStartAnim)) {
+        if (NebulaModernizedMovement::hipDropJumpBoost()) {
+            NebulaModernizedJump::tickHipDropAirbornePreInput(*this);
+        }
         if (!isAnimationTerminate(nullptr)) {
             return;
         }
