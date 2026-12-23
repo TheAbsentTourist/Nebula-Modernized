@@ -43,6 +43,9 @@ struct MouseFrame {
     float wheel = 0.0f;
     bool present = false;
     bool menu_open = false;
+    // The game's star pointer mode the controls follow (-1 none): the game's menus (title, file select, pause, ...)
+    // take a left click as A even when a mod's injection replaced the sample.
+    std::int32_t star_pointer_mode = -1;
 };
 void mouse_frame(const MouseFrame& frame) noexcept;
 

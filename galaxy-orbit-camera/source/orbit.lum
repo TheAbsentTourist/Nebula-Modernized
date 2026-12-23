@@ -296,6 +296,9 @@ pub fn update_locked_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -
     return next
 }
 
+// A camera change keeps the smoothed cam.up and the heading: the gravity-up smoothing in the frame and
+// calcPose carries cam.up toward the new player up over several frames and transports dir along with it.
+// Taking the raw up here snapped the view on a sudden gravity flip.
 pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam {
     if not cam.ready {
         return cam
@@ -305,8 +308,6 @@ pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam {
     }
     var next = cam
     next.watch = watch
-    next.up = up
-    next.dir = parallel_transport_dir(cam.dir, cam.up, up)
     return next
 }
 

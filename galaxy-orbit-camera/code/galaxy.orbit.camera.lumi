@@ -1,4 +1,4 @@
-// galaxy.orbit.camera 0.5.0: what it gives other mods. Declarations only;
+// galaxy.orbit.camera 0.6.0: what it gives other mods. Declarations only;
 // written by LumaLink's build of galaxy.orbit.camera. A mod reads it through `use galaxy.orbit.camera.<module>` with galaxy.orbit.camera in its needs.
 // runtime layout 4
 
@@ -63,6 +63,8 @@ pub fn pull_start() -> Pull  // lumi1:2b4c881860c94693
 pub fn cam_start() -> OrbitCam  // lumi1:fc000ea5d837071e
 pub fn local_up(gravity: vec3) -> vec3  // lumi1:53323d98fb949795
 pub fn rotate_around(v: vec3, axis: vec3, angle: f32) -> vec3  // lumi1:3a7f15da181f700d
+pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3  // lumi1:b629bce479ef4098
+pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam  // lumi1:c696f7394c46eb76
 pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3  // lumi1:8ae048c8826744d7
 pub fn dir_from_eye(watch: vec3, eye: vec3) -> (vec3, f32)  // lumi1:9a54355dc503fd48
 pub fn eye_from_dir(watch: vec3, dir: vec3, dist: f32) -> vec3  // lumi1:8b57473eb51f39a1
@@ -75,6 +77,9 @@ pub fn blend_dir(from: vec3, to: vec3, t: f32) -> vec3  // lumi1:5227a1b18fbde4c
 pub fn step_dist(now: f32, target: f32, rate: f32) -> f32  // lumi1:2f0f768b6791a336
 pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam  // lumi1:7501773fe4b87e63
 pub fn update_locked_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam  // lumi1:8aa51c0b1b84eae9
+// A camera change keeps the smoothed cam.up and the heading: the gravity-up smoothing in the frame and
+// calcPose carries cam.up toward the new player up over several frames and transports dir along with it.
+// Taking the raw up here snapped the view on a sudden gravity flip.
 pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam  // lumi1:1ae5581de40db1d7
 pub fn reset_step_dir(cam: OrbitCam, target_dir: vec3, step: f32) -> OrbitCam  // lumi1:b76c69e9c99e40b5
 pub fn reset_done_dir(cam: OrbitCam, target_dir: vec3) -> bool  // lumi1:bc04378d34ccb7e9

@@ -114,8 +114,7 @@ fn action_pressed(a: input.Action?) -> bool {
 }
 
 fn using_pad() -> bool {
-    guard let dev = input.device(0) else { return false }
-    return dev == input.DEVICE_PAD
+    return input.device(0) == input.DEVICE_PAD
 }
 
 fn pointer_held(mouse_right: bool) -> bool {
