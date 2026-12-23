@@ -386,6 +386,12 @@ void Mario::mainMove() {
         turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeedTornado;
     }
 
+    const bool orbitShown = luma::draw::view::mainWatchPos() != nullptr;
+    const bool stickOn = !MR::isNearZero(mStickPos.z);
+    const bool orbitSteer = orbitShown && stickOn && !mMovementStates.mode2D;
+    const bool orbitCamTurned =
+        orbitShown && MR::diffAngleAbs(mActor->mPrevCamDirZ, mActor->mCamDirZ) > 0.001f;
+
     bool checkTurnBack;
 
     if (!mMovementStates.turnBrake) {
@@ -444,22 +450,10 @@ void Mario::mainMove() {
             }
         } while (false);
 
-        const bool orbitShown = luma::draw::view::mainWatchPos() != nullptr;
-        const bool stickOn = !MR::isNearZero(mStickPos.z);
-        const bool orbitCamTurned =
-            orbitShown && MR::diffAngleAbs(mActor->mPrevCamDirZ, mActor->mCamDirZ) > 0.001f;
-        static bool sOrbitCamTurnedPrev = false;
-        if (orbitCamTurned && !sOrbitCamTurnedPrev && stickOn) {
-            nebula_log("orbit steer orbitCamTurned=%u turning=%u weakTurn=%u turnAngSpd=%g alignGap=%g\n",
-                static_cast< unsigned >(orbitCamTurned), static_cast< unsigned >(mMovementStates.turning),
-                static_cast< unsigned >(mWeakTurnTimer), static_cast< double >(turnAngleSpeed),
-                static_cast< double >(MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow)));
-        }
-        sOrbitCamTurnedPrev = orbitCamTurned;
-
         mPrevStickDir = stick;
 
         const s32 weakTurnTime = mActor->getConst().getTable()->mWeakTurnTime;
+        const f32 turnAngSpdBefore = turnAngleSpeed;
 
         if (mMovementStates.turning) {
             Vec3f cross3(mFrontOnShadow.cross((mMoveDirOnShadow)));
@@ -482,7 +476,7 @@ void Mario::mainMove() {
                 weakTurnRatio = static_cast< f32 >(mWeakTurnTimer) / static_cast< f32 >(weakTurnTime);
             }
 
-            if (orbitShown && orbitCamTurned && stickOn) {
+            if (orbitSteer) {
                 weakTurnRatio = 1.0f;
                 mWeakTurnTimer = weakTurnTime;
             }
@@ -494,14 +488,14 @@ void Mario::mainMove() {
             }
 
             if (mWeakTurnTimer == 0) {
-                if (orbitShown && orbitCamTurned && stickOn) {
+                if (orbitSteer) {
                     mWeakTurnTimer = weakTurnTime;
                 } else {
                     turnAngleSpeed *= 0.01f;
                     mPrevTurnCross.zero();
                     NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
                 }
-            } else if (orbitShown && orbitCamTurned && stickOn) {
+            } else if (orbitSteer) {
                 mWeakTurnTimer = weakTurnTime;
             }
 
@@ -520,12 +514,16 @@ void Mario::mainMove() {
 
         Vec3f vec2;
 
+        const f32 turnAngSpdAfter = turnAngleSpeed;
+        const char* steerBranch = "blend";
+
         if (turnControl) {
             if (mMovementStates.mode2D) {
                 mMoveDirRetainTimer = 0;
                 mDrawStates.moveDirKept = false;
                 mActionStates.uTurn = false;
                 vec2 = mMoveDirOnShadow;
+                steerBranch = "2d";
             } else if (mActionStates.uTurn) {
                 f32 angle = 0.12f;
                 if (mTurnLeft == 0) {
@@ -535,13 +533,20 @@ void Mario::mainMove() {
                 Mtx mtx;
                 NebulaMtxRotAxisRad(mtx, &mHeadVec, angle);
                 NebulaMtxMultVecSR(mtx, &mFrontOnShadow, &vec2);
+                steerBranch = "uTurn";
             } else if (MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow) < 0.1f) {
                 if (mPrevStickAngle == mStickAngle) {
                     vec2 = mMoveDirOnShadow;
+                    steerBranch = "snapEq";
+                } else if (orbitSteer) {
+                    vec2 = mMoveDirOnShadow;
+                    steerBranch = "snapHold";
                 } else {
                     vec2 = mFrontVec;
+                    steerBranch = "snapHold";
                 }
             } else {
+                steerBranch = "blend";
                 f32 diffAngleAbs = MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow);
 
                 if (diffAngleAbs > 0.0f) {
@@ -594,11 +599,59 @@ void Mario::mainMove() {
                 mCorrectionAngle = MR::pi();
             }
 
+            if (orbitSteer) {
+                static int sOrbitDiagCounter = 0;
+                static const char* sOrbitDiagPrevBranch = "";
+                static bool sOrbitAlignBurstPrev = false;
+                const f32 alignGap = MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow);
+                const f32 frontGap = MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow);
+                const bool alignBurst = alignGap > 0.35f && !sOrbitAlignBurstPrev;
+                sOrbitAlignBurstPrev = alignGap > 0.35f;
+                const bool branchChange = steerBranch != sOrbitDiagPrevBranch;
+                sOrbitDiagCounter++;
+                if (branchChange || alignBurst || sOrbitDiagCounter >= 10) {
+                    if (branchChange || alignBurst) {
+                        sOrbitDiagCounter = 0;
+                    }
+                    sOrbitDiagPrevBranch = steerBranch;
+                    const f32 camMoveGap = MR::diffAngleAbs(mActor->mCamDirZ, mMoveDirOnShadow);
+                    const Vec3f& cz = mActor->mCamDirZ;
+                    const Vec3f& md = mMoveDirOnShadow;
+                    const Vec3f& fv = mFrontVec;
+                    nebula_log(
+                        "orbit steer camTurn=%u turning=%u weakTurn=%u spdBefore=%g spdAfter=%g "
+                        "branch=%s stickEq=%u alignGap=%g frontGap=%g keepFront=%u turnSlip=%u moveDirKept=%u "
+                        "walkSpd=%g spdIdx=%d heavyTurn=%u camMoveGap=%g "
+                        "cz=(%g,%g,%g) md=(%g,%g,%g) fv=(%g,%g,%g)\n",
+                        static_cast< unsigned >(orbitCamTurned), static_cast< unsigned >(mMovementStates.turning),
+                        static_cast< unsigned >(mWeakTurnTimer), static_cast< double >(turnAngSpdBefore),
+                        static_cast< double >(turnAngSpdAfter), steerBranch,
+                        static_cast< unsigned >(mPrevStickAngle == mStickAngle), static_cast< double >(alignGap),
+                        static_cast< double >(frontGap), static_cast< unsigned >(keepFront),
+                        static_cast< unsigned >(mTurnSlipTimer != 0), static_cast< unsigned >(mDrawStates.moveDirKept),
+                        static_cast< double >(mWalkSpeed), mTargetWalkSpeedIndex,
+                        static_cast< unsigned >(getPlayer()->mActionStates.heavySteeringTurn),
+                        static_cast< double >(camMoveGap), static_cast< double >(cz.x),
+                        static_cast< double >(cz.y), static_cast< double >(cz.z), static_cast< double >(md.x),
+                        static_cast< double >(md.y), static_cast< double >(md.z), static_cast< double >(fv.x),
+                        static_cast< double >(fv.y), static_cast< double >(fv.z));
+                }
+            }
+
             if (!keepFront) {
                 setFrontVecKeepUp(vec2);
             }
         }
     } else {
+        static bool sOrbitTurnBrakeLogged = false;
+        if (orbitShown && stickOn) {
+            if (!sOrbitTurnBrakeLogged) {
+                nebula_log("orbit steer turnBrake=1 while orbit+stick\n");
+                sOrbitTurnBrakeLogged = true;
+            }
+        } else {
+            sOrbitTurnBrakeLogged = false;
+        }
         if (mTurnSlipTimer == 0) {
             Vec3f blendSphere;
             if (!MR::vecBlendSphere(mFrontOnShadow, mMoveDirOnShadow, &blendSphere, turnAngleSpeed)) {

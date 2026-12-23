@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.3)."""
+"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.4)."""
 import math
 import unittest
 
@@ -19,11 +19,6 @@ VIEW_BLEND_TOTAL = 27
 IDLE_GRACE = 240
 IDLE_RAMP = 165
 IDLE_DRIFT_CAP = 0.016
-FLAT_UP_IN = 0.04
-FLAT_UP_OUT = 0.03
-FLAT_STEADY_DOT = 0.996
-FLAT_STEADY_NEED = 7
-FLAT_GRAVITY_MIN_DOT = 0.50
 
 
 def v3(x, y, z):
@@ -280,41 +275,16 @@ def idle_drift_rate(idle_frames):
     return IDLE_DRIFT_CAP * smoothstep01(t)
 
 
-def flat_up_start():
-    return {"weight": 0.0, "steady_frames": 0, "steady_norm": (0.0, 1.0, 0.0)}
+def local_up(gravity):
+    if length(gravity) < 1e-4:
+        return (0.0, 1.0, 0.0)
+    g = normal(gravity)
+    return (-g[0], -g[1], -g[2])
 
 
-def flat_up_step(state, grounded, sample, gravity_up):
-    if not grounded:
-        w = max(0.0, state["weight"] - FLAT_UP_OUT)
-        return {**state, "weight": w, "steady_frames": 0}, w
-    if sample is None:
-        w = max(0.0, state["weight"] - FLAT_UP_OUT)
-        return {**state, "weight": w, "steady_frames": 0}, w
-    g = normal(gravity_up)
-    gn = normal(sample)
-    if dot(gn, g) < FLAT_GRAVITY_MIN_DOT:
-        w = max(0.0, state["weight"] - FLAT_UP_OUT)
-        return {**state, "weight": w, "steady_frames": 0}, w
-    sf = state["steady_frames"]
-    if sf > 0 and dot(gn, state["steady_norm"]) < FLAT_STEADY_DOT:
-        sf = 1
-    elif sf == 0:
-        sf = 1
-    else:
-        sf = sf + 1
-    if sf >= FLAT_STEADY_NEED:
-        w = min(1.0, state["weight"] + FLAT_UP_IN)
-    else:
-        w = max(0.0, state["weight"] - FLAT_UP_OUT)
-    return {"weight": w, "steady_frames": sf, "steady_norm": gn}, w
-
-
-def blend_flat_up(gravity_up, steady_norm, weight):
-    if weight < 1e-4:
-        return gravity_up
-    w = max(0.0, min(1.0, weight))
-    return normal(slerp_up(gravity_up, steady_norm, w, 1.0, gravity_up))
+def player_up(gravity_pull):
+    """0.7.4 player_up: radial gravity only (no ground-face blend)."""
+    return local_up(gravity_pull)
 
 
 def idle_drift_dir(cam, target_dir, locked, idle, rate):
@@ -692,39 +662,31 @@ class OrbitTests(unittest.TestCase):
         cam = camera_change(cam, moved, v3(0, 1, 0))
         self.assertLess(cam["watch"][0], moved[0])
 
-    def test_flat_up_steady_surface(self):
-        grav = v3(0, 1, 0)
-        flat = v3(0, 1, 0)
-        state = flat_up_start()
-        for _ in range(20):
-            state, w = flat_up_step(state, True, flat, grav)
-        self.assertGreater(w, 0.3)
-        up = blend_flat_up(grav, state["steady_norm"], w)
-        self.assertGreater(dot(up, flat), 0.99)
-
-    def test_flat_up_rejects_bumpy_normal(self):
-        grav = v3(0, 1, 0)
-        state = flat_up_start()
-        norms = (v3(0.2, 1, 0), v3(-0.15, 1, 0), v3(0.18, 1, 0))
-        w = 0.0
-        for n in norms:
-            state, w = flat_up_step(state, True, n, grav)
-        self.assertLess(w, 0.05)
-
-    def test_flat_up_airborne_fades(self):
-        grav = v3(0, 1, 0)
-        state = flat_up_start()
-        for _ in range(12):
-            state, w = flat_up_step(state, True, grav, grav)
-        self.assertGreater(w, 0.2)
-        state, w2 = flat_up_step(state, False, None, grav)
-        self.assertLess(w2, w)
-
-    def test_flat_up_rejects_steep_wall(self):
-        grav = v3(0, 1, 0)
-        wall = normal((1, 0, 0))
-        state, w = flat_up_step(flat_up_start(), True, wall, grav)
-        self.assertEqual(w, 0.0)
+    def test_player_up_ignores_bumpy_face_normals(self):
+        """Ground face normals must not steer player_up; only radial gravity is smoothed."""
+        grav_pull = v3(0.02, -1.0, 0.01)
+        bump_face = normal((0.35, 1.0, 0.12))
+        self.assertGreater(dot(player_up(grav_pull), bump_face), 0.2)
+        gravity_path = [
+            normal((math.sin(i * 0.07) * 0.12, 1.0, math.cos(i * 0.07) * 0.1)) for i in range(16)
+        ]
+        cam = {"ready": True, "dir": (0, 0, 1), "dist": 400, "up": (0, 1, 0), "watch": v3(0, 0, 0)}
+        watch = v3(10, 0, 0)
+        prev_up = cam["up"]
+        max_up_step = 0.0
+        max_watch_jump = 0.0
+        prev_watch = watch
+        for pull in gravity_path:
+            up_target = player_up(pull)
+            cam = smooth_cam_up(cam, up_target, cam["dir"])
+            up_step = math.acos(max(-1.0, min(1.0, dot(prev_up, cam["up"]))))
+            max_up_step = max(max_up_step, up_step)
+            prev_up = cam["up"]
+            watch = smooth_watch_pos(watch, (watch[0] + 2.0, watch[1], watch[2]), cam["up"])
+            max_watch_jump = max(max_watch_jump, length((watch[0] - prev_watch[0], watch[1] - prev_watch[1], watch[2] - prev_watch[2])))
+            prev_watch = watch
+        self.assertLess(max_up_step, UP_SMOOTH_MAX + 0.02)
+        self.assertLess(max_watch_jump, 2.5)
 
     def test_pointer_suppressed_during_warp(self):
         self.assertFalse(pointer_play_context(False, False, False, False))
