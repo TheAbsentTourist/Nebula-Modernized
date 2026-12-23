@@ -1,4 +1,5 @@
 #include "Game/Player/Mario.hpp"
+#include "Game/Player/MarioActor.hpp"
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/System/NebulaHost.hpp"
