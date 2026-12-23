@@ -24,6 +24,7 @@ struct GameControls {
 struct PointerContextQuery {
     bool window_focused = true;
     bool holds_player = true;
+    bool menu_inject = false;
     bool menu_active = false;
     std::int32_t star_pointer_mode = 25;
     bool star_piece_target = false;

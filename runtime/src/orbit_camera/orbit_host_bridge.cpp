@@ -25,6 +25,7 @@ std::atomic<bool> g_game_play_aiming{false};
 std::atomic<bool> g_game_play_bits{false};
 std::atomic<bool> g_game_menu_click_blocked{false};
 std::atomic<bool> g_game_menu_active{false};
+std::atomic<bool> g_game_holds_player{false};
 
 std::atomic<bool> g_game_frame_look_on{false};
 std::atomic<std::uint32_t> g_game_frame_look_yaw_bits{0u};
@@ -72,6 +73,7 @@ OrbitGameBridge load_game_bridge() noexcept {
     out.play_bits = g_game_play_bits.load(std::memory_order_acquire);
     out.menu_click_blocked = g_game_menu_click_blocked.load(std::memory_order_acquire);
     out.game_menu_active = g_game_menu_active.load(std::memory_order_acquire);
+    out.holds_player = g_game_holds_player.load(std::memory_order_acquire);
     return out;
 }
 
@@ -88,6 +90,7 @@ void store_game_bridge(const OrbitGameBridge& bridge) noexcept {
     g_game_play_bits.store(bridge.play_bits, std::memory_order_release);
     g_game_menu_click_blocked.store(bridge.menu_click_blocked, std::memory_order_release);
     g_game_menu_active.store(bridge.game_menu_active, std::memory_order_release);
+    g_game_holds_player.store(bridge.holds_player, std::memory_order_release);
 }
 
 }  // namespace
@@ -144,6 +147,7 @@ extern "C" void nebula_orbit_publish_game_bridge(void* user, const NebulaOrbitGa
     out.play_bits = bridge->play_bits != 0u;
     out.menu_click_blocked = bridge->menu_click_blocked != 0u;
     out.game_menu_active = bridge->game_menu_active != 0u;
+    out.holds_player = bridge->holds_player != 0u;
     out.look_scale = bridge->look_scale;
     out.pointer_x = bridge->pointer_x;
     out.pointer_y = bridge->pointer_y;
@@ -177,6 +181,7 @@ extern "C" void nebula_orbit_game_bridge(void* user, NebulaOrbitGameBridge* out)
     out->play_bits = bridge.play_bits ? 1u : 0u;
     out->menu_click_blocked = bridge.menu_click_blocked ? 1u : 0u;
     out->game_menu_active = bridge.game_menu_active ? 1u : 0u;
+    out->holds_player = bridge.holds_player ? 1u : 0u;
     out->look_scale = bridge.look_scale;
     out->pointer_x = bridge.pointer_x;
     out->pointer_y = bridge.pointer_y;

@@ -36,6 +36,7 @@ struct OrbitGameBridge {
     float look_scale = 0.4f;
     bool game_view = false;
     bool menu_inject = false;
+    bool holds_player = false;
     float pointer_x = 0.0f;
     float pointer_y = 0.0f;
     bool play_aiming = false;

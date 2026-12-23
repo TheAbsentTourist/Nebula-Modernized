@@ -1979,7 +1979,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
         galaxy::orbit_camera::PointerContextQuery query{};
         query.window_focused = host.window_focused;
-        query.holds_player = true;
+        query.holds_player = game.holds_player;
+        query.menu_inject = game.menu_inject;
         query.star_pointer_mode = host.star_pointer_mode;
         query.menu_active = game.game_menu_active || host.host_menu_open;
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
@@ -1987,10 +1988,10 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
 
         galaxy::orbit_camera::GameControls raw{};
         raw.buttons = sample->buttons;
-        raw.stick_x = static_cast< float >(sample->stick[0]) / 32767.0f;
-        raw.stick_y = static_cast< float >(sample->stick[1]) / 32767.0f;
-        raw.pointer_x = static_cast< float >(sample->pointer[0]) / 32767.0f;
-        raw.pointer_y = static_cast< float >(sample->pointer[1]) / 32767.0f;
+        raw.stick_x = sample->stick[0];
+        raw.stick_y = sample->stick[1];
+        raw.pointer_x = sample->pointer[0];
+        raw.pointer_y = sample->pointer[1];
         raw.pointer_on = sample->pointer_on;
         raw.shake = sample->spin_presses;
         raw.device = static_cast<std::uint8_t>(device);
@@ -2008,10 +2009,10 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         }
 
         sample->buttons = out.buttons;
-        sample->stick[0] = static_cast< std::int16_t >(std::clamp(out.stick_x, -1.0f, 1.0f) * 32767.0f);
-        sample->stick[1] = static_cast< std::int16_t >(std::clamp(out.stick_y, -1.0f, 1.0f) * 32767.0f);
-        sample->pointer[0] = static_cast< std::int16_t >(std::clamp(out.pointer_x, -1.0f, 1.0f) * 32767.0f);
-        sample->pointer[1] = static_cast< std::int16_t >(std::clamp(out.pointer_y, -1.0f, 1.0f) * 32767.0f);
+        sample->stick[0] = std::clamp(out.stick_x, -1.0f, 1.0f);
+        sample->stick[1] = std::clamp(out.stick_y, -1.0f, 1.0f);
+        sample->pointer[0] = std::clamp(out.pointer_x, -1.0f, 1.0f);
+        sample->pointer[1] = std::clamp(out.pointer_y, -1.0f, 1.0f);
         sample->pointer_on = out.pointer_on;
         sample->spin_presses = out.shake;
     }
@@ -2076,7 +2077,7 @@ void native_orbit_begin_frame() noexcept {
         g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
         return;
     }
-    const bool remap = game.input_active || game.game_view;
+    const bool remap = game.input_active || game.game_view || game.menu_inject;
     g_native_orbit_input_active.store(remap, std::memory_order_release);
     if (remap || game.look_on) {
         g_active.store(true, std::memory_order_release);

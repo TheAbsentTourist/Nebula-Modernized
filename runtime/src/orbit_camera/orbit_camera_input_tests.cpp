@@ -3,6 +3,7 @@
 #include "galaxy/orbit_camera/orbit_input_modes.hpp"
 #include "galaxy/native_input.h"
 
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -101,11 +102,23 @@ void unfocused_not_menu() {
     check(!pointerMenuContext(query), "unfocused window is not menu pointer context");
 }
 
-void after_dialogue_play_pointer_off() {
+void file_select_menu_inject_pointer_on() {
     PointerContextQuery query{};
-    query.holds_player = true;
-    query.star_pointer_mode = 25;
-    query.menu_active = false;
+    query.menu_inject = true;
+    query.holds_player = false;
+    query.star_pointer_mode = -1;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 1;
+    raw.pointer_x = 0.42f;
+    raw.pointer_y = -0.18f;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "menu_inject keeps pointer_on when star mode is unset");
+    check(std::fabs(out.pointer_x - 0.42f) < 1e-5f, "menu_inject keeps pointer x");
+    check(std::fabs(out.pointer_y + 0.18f) < 1e-5f, "menu_inject keeps pointer y");
+}
+
+void after_dialogue_play_pointer_off() {
     GameControls raw{};
     raw.pointer_on = 1;
     OrbitPlayInject play{};
@@ -120,6 +133,7 @@ int main() {
         pointer_play_context_warp();
         inject_star_bits_and_aim();
         inject_menu_pointer_on();
+        file_select_menu_inject_pointer_on();
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";

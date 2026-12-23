@@ -21,6 +21,7 @@ NebulaOrbitGameBridge to_c(const OrbitGameBridge& bridge) noexcept {
     out.play_bits = bridge.play_bits ? 1u : 0u;
     out.menu_click_blocked = bridge.menu_click_blocked ? 1u : 0u;
     out.game_menu_active = bridge.game_menu_active ? 1u : 0u;
+    out.holds_player = bridge.holds_player ? 1u : 0u;
     out.look_scale = bridge.look_scale;
     out.pointer_x = bridge.pointer_x;
     out.pointer_y = bridge.pointer_y;
