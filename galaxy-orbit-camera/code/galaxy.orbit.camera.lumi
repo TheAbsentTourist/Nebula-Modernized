@@ -1,4 +1,4 @@
-// galaxy.orbit.camera 0.6.0: what it gives other mods. Declarations only;
+// galaxy.orbit.camera 0.7.0: what it gives other mods. Declarations only;
 // written by LumaLink's build of galaxy.orbit.camera. A mod reads it through `use galaxy.orbit.camera.<module>` with galaxy.orbit.camera in its needs.
 // runtime layout 4
 

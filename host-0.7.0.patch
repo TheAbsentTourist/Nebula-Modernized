@@ -10,6 +10,26 @@ index 13c18fe48..a27221322 100644
          galaxy::luma_input::mouse_frame(mouse);
      }
  #endif
+diff --git a/runtime/include/galaxy/input/mod_actions.h b/runtime/include/galaxy/input/mod_actions.h
+index 128c57feb..3292f9420 100644
+--- a/runtime/include/galaxy/input/mod_actions.h
++++ b/runtime/include/galaxy/input/mod_actions.h
+@@ -101,8 +101,14 @@ inline constexpr std::uint8_t kTapSamples = 2u;
+ }
+ // `host_menu`: a menu of the host is open, and every action reads up (its presses wait for the menu to close); the
+ // game gets its controls as they are. Returns what the game gets of them (GameGate).
++// pad_game_held: the game controls (GameInput bits) the pads alone made this sample (their bindings and pad
++// motion). An unbound chord default of an action whose keyboard default is a mouse button is a pad default: it is read
++// from, and hidden from the game by, these bits only, so keyboard Z (crouch) and Q/E (spin) stay the game's while a
++// gamepad's Z/LT still drives and is hidden by the pointer action. Auto reads the keyboard and pads together, so the
++// keyboard flag alone cannot tell them apart.
+ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
+-                std::span<const PadLevels> pads, std::uint32_t game_held);
++                std::span<const PadLevels> pads, std::uint32_t game_held,
++                std::uint32_t pad_game_held = 0xFFFFFFFFu);
+ 
+ // The game thread's view. `index` is the action's place in the declared list (luma_input.cpp's handle).
+ struct State {
 diff --git a/runtime/include/galaxy/luma_input_service.h b/runtime/include/galaxy/luma_input_service.h
 index 0af21d88b..dd02619ec 100644
 --- a/runtime/include/galaxy/luma_input_service.h
@@ -25,7 +45,7 @@ index 0af21d88b..dd02619ec 100644
  void mouse_frame(const MouseFrame& frame) noexcept;
  
 diff --git a/runtime/src/input/live_controls_engine.cpp b/runtime/src/input/live_controls_engine.cpp
-index 644342c7b..082a5f764 100644
+index 644342c7b..4a5a394c8 100644
 --- a/runtime/src/input/live_controls_engine.cpp
 +++ b/runtime/src/input/live_controls_engine.cpp
 @@ -368,6 +368,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
@@ -41,28 +61,97 @@ index 644342c7b..082a5f764 100644
              }
              const bool host_pointer_inside_client =
                  pointer_availability.acquired_inside_available &&
+@@ -699,6 +705,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
+     // none.
+     if (galaxy::input::mod_actions::any()) {
+         std::uint32_t game_held = logic.pressed;
++        // What the pads alone made: pad bindings, and pad/remote motion shakes.
++        std::uint32_t pad_game_held = pad_logic_all.pressed;
++        if (motion_shake_remote || device_shake) pad_game_held |= galaxy::input::game_input_bit(GameInput::Shake);
++        if (motion_shake_nunchuk) pad_game_held |= galaxy::input::game_input_bit(GameInput::NunchukShake);
+         const auto also = [&game_held](bool on, GameInput target) {
+             if (on) game_held |= galaxy::input::game_input_bit(target);
+         };
+@@ -727,7 +737,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
+         }
+         const galaxy::input::mod_actions::GameGate gate = galaxy::input::mod_actions::sample(
+             frame.host_menu || galaxy::luma_input::text_open(), use_keyboard, keyboard_levels,
+-            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held);
++            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held,
++            pad_game_held);
+         // A chord's buttons as the game gets them (GameGate, MODQA-053): a mod's Minus+Left no longer pauses the game.
+         if ((gate.hide | gate.tap) != 0u) {
+             const auto gated = [&gate](bool& button, GameInput target) {
 diff --git a/runtime/src/input/mod_actions.cpp b/runtime/src/input/mod_actions.cpp
-index bcf602a79..7471fbc4d 100644
+index bcf602a79..11ba12e09 100644
 --- a/runtime/src/input/mod_actions.cpp
 +++ b/runtime/src/input/mod_actions.cpp
-@@ -301,8 +301,10 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
+@@ -276,10 +276,11 @@ std::string format_settings() {
+ }
+ 
+ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
+-                std::span<const PadLevels> pads, std::uint32_t game_held) {
++                std::span<const PadLevels> pads, std::uint32_t game_held, std::uint32_t pad_game_held) {
+     const std::lock_guard<std::mutex> lock(g_lock);
+     std::uint32_t members = 0u;
+     std::array<std::uint32_t, kMost> chords{};
++    std::array<std::uint32_t, kMost> chord_source{};  // the controls each chord is read from
+     std::size_t chord_count = 0;
+     for (Action& action : g_actions) {
+         float value = 0.0f;
+@@ -301,11 +302,19 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
              }
          }
          // With no binding of the player's the action has its game-control default too (every scheme reaches the game's
 -        // controls): down while every control of its chord is held.
--        if (!any_bound && action.declared.chord != 0u) {
-+        // controls): down while every control of its chord is held. A pad chord default does not gate keyboard keys when
-+        // the action has a keyboard or mouse default (e.g. pointer: pad z vs keyboard Z for crouch).
-+        if (!any_bound && action.declared.chord != 0u &&
-+            !(keyboard && !action.declared.key.empty())) {
-             if ((game_held & action.declared.chord) == action.declared.chord) value = 1.0f;
++        // controls): down while every control of its chord is held. A mouse-button keyboard default (e.g. pointer:
++        // mouse:right, pad z) leaves the keyboard's game keys to the game: its chord default is then the pad's, read
++        // from the pads' controls only, so keyboard Z (crouch) neither triggers it nor is hidden by it, while a
++        // gamepad's Z/LT still does both. A key default keeps the chord on every scheme (Minus + Plus held anywhere).
+         if (!any_bound && action.declared.chord != 0u) {
+-            if ((game_held & action.declared.chord) == action.declared.chord) value = 1.0f;
++            const bool pad_default = action.declared.key.kind == SourceKind::Mouse;
++            const std::uint32_t chord_held = pad_default ? (game_held & pad_game_held) : game_held;
++            if ((chord_held & action.declared.chord) == action.declared.chord) value = 1.0f;
              members |= action.declared.chord;
-             if (chord_count < chords.size()) chords[chord_count++] = action.declared.chord;
+-            if (chord_count < chords.size()) chords[chord_count++] = action.declared.chord;
++            if (chord_count < chords.size()) {
++                chord_source[chord_count] = chord_held;
++                chords[chord_count++] = action.declared.chord;
++            }
+         }
+         if (host_menu) value = 0.0f;
+         const bool down = value >= 0.5f;
+@@ -327,7 +336,7 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
+     const std::uint32_t modifiers = members & modifier_controls();
+     g.pending |= game_held & ~g.before & modifiers;
+     for (std::size_t i = 0; i < chord_count; ++i) {
+-        if ((game_held & chords[i]) != chords[i]) continue;
++        if ((chord_source[i] & chords[i]) != chords[i]) continue;
+         g.made |= chords[i] & modifiers;
+         g.latched |= chords[i] & ~modifiers;
+     }
 diff --git a/runtime/src/input/mod_actions_tests.cpp b/runtime/src/input/mod_actions_tests.cpp
-index bf1dbb7f8..3921b0875 100644
+index bf1dbb7f8..0771ab8a4 100644
 --- a/runtime/src/input/mod_actions_tests.cpp
 +++ b/runtime/src/input/mod_actions_tests.cpp
-@@ -70,10 +70,26 @@ void modifier_chords() {
+@@ -28,13 +28,13 @@ bool is(std::optional<InputSource> got, SourceKind kind, int code) {
+ 
+ // One controls sample with the keyboard read and no pad; the state of action `index` after it.
+ actions::State step(std::int32_t index, const KeyboardMouseLevels& levels, std::uint32_t game_held) {
+-    (void)actions::sample(false, true, levels, std::span<const actions::PadLevels>(), game_held);
++    (void)actions::sample(false, true, levels, std::span<const actions::PadLevels>(), game_held, 0u);  // keyboard only: no pad controls
+     return actions::read(index);
+ }
+ 
+ // One sample: the game controls the game gets of `held` (GameGate).
+ std::uint32_t game_gets(std::uint32_t held) {
+-    const actions::GameGate gate = actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held);
++    const actions::GameGate gate = actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held, 0u);  // keyboard only: no pad controls
+     return (held & ~gate.hide) | gate.tap;
+ }
+ 
+@@ -70,10 +70,38 @@ void modifier_chords() {
      expect(game_gets(minus) == minus && game_gets(0u) == 0u, "with the action bound, Minus is the game's as it is pressed");
      expect(actions::bind(ControlScheme::Keyboard, "lumakit.dev", "warper", TargetBindings{}), "unbound");
  }
@@ -80,6 +169,18 @@ index bf1dbb7f8..3921b0875 100644
 +    KeyboardMouseLevels right;
 +    right.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
 +    expect(step(index, right, 0u).down, "mouse right still triggers pointer on keyboard");
++    // Auto reads the keyboard and pads together (keyboard = true): a pad's Z is still the pointer, and hidden.
++    const auto pad_gets = [&](std::uint32_t held, std::uint32_t pad_held) {
++        const actions::GameGate gate =
++            actions::sample(false, true, KeyboardMouseLevels{}, std::span<const actions::PadLevels>(), held, pad_held);
++        return (held & ~gate.hide) | gate.tap;
++    };
++    expect((pad_gets(z, 0u) & z) == z, "in Auto, keyboard Z (no pad Z) passes through as crouch");
++    expect(!actions::read(index).down, "in Auto, keyboard Z does not trigger the pointer action");
++    expect((pad_gets(z, z) & z) == 0u, "in Auto, a gamepad's Z is hidden from the game while it is the pointer");
++    expect(actions::read(index).down, "in Auto, a gamepad's Z triggers the pointer action");
++    expect((pad_gets(z, z) & z) == 0u, "held pad Z stays hidden");
++    expect((pad_gets(0u, 0u) & z) == 0u && (pad_gets(z, 0u) & z) == z, "after the pad lets go, keyboard Z is the game's");
 +}
  }  // namespace
  
@@ -90,14 +191,14 @@ index bf1dbb7f8..3921b0875 100644
      expect(is(actions::parse_key_default("key:f5"), SourceKind::Key, VK_F5), "key:f5 is F5");
      expect(is(actions::parse_key_default("key:f12"), SourceKind::Key, VK_F1 + 11), "key:f12 is F12");
 diff --git a/runtime/src/luma_input.cpp b/runtime/src/luma_input.cpp
-index a54944194..2cbc43d1c 100644
+index a54944194..fec0715cc 100644
 --- a/runtime/src/luma_input.cpp
 +++ b/runtime/src/luma_input.cpp
 @@ -241,6 +241,7 @@ struct Injection {
      const LumaMod* mod = nullptr;  // null: none
      LumaHandle handle = 0;
      bool set = false;              // set since the last read
-+    bool hold = false;             // re-apply state each game read until the next inject.set
++    bool hold = false;             // re-apply state each game read until the next inject.set (shake: once)
      LumaInputGame state{};
  };
  Injection g_injections[LUMA_INPUT_PLAYERS];  // game thread
@@ -148,10 +249,14 @@ index a54944194..2cbc43d1c 100644
              const LumaInputGame& state = injection.state;
              sample->buttons = state.buttons;
              sample->stick[0] = state.stick_x;
-@@ -1909,11 +1915,26 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
+@@ -1909,11 +1915,30 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
              sample->pointer[0] = state.pointer_x;
              sample->pointer[1] = state.pointer_y;
              sample->spin_presses = state.shake;
++            // shake is a spin press count, not a held button: the game adds every read's spin_presses
++            // (PlayerInputReader::read). Deliver it once, on the first read after the mod set it; later reads in the
++            // same frame (or before the mod's next set) keep the held buttons and stick but no spin.
++            injection.state.shake = 0u;
 +            injected_pointer = true;
 +        }
 +        if (injection.set) {

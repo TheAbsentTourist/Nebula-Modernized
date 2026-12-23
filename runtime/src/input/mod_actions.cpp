@@ -276,10 +276,11 @@ std::string format_settings() {
 }
 
 GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
-                std::span<const PadLevels> pads, std::uint32_t game_held) {
+                std::span<const PadLevels> pads, std::uint32_t game_held, std::uint32_t pad_game_held) {
     const std::lock_guard<std::mutex> lock(g_lock);
     std::uint32_t members = 0u;
     std::array<std::uint32_t, kMost> chords{};
+    std::array<std::uint32_t, kMost> chord_source{};  // the controls each chord is read from
     std::size_t chord_count = 0;
     for (Action& action : g_actions) {
         float value = 0.0f;
@@ -301,13 +302,19 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
             }
         }
         // With no binding of the player's the action has its game-control default too (every scheme reaches the game's
-        // controls): down while every control of its chord is held. A pad chord default does not gate keyboard keys when
-        // the action has a keyboard or mouse default (e.g. pointer: pad z vs keyboard Z for crouch).
-        if (!any_bound && action.declared.chord != 0u &&
-            !(keyboard && !action.declared.key.empty())) {
-            if ((game_held & action.declared.chord) == action.declared.chord) value = 1.0f;
+        // controls): down while every control of its chord is held. A mouse-button keyboard default (e.g. pointer:
+        // mouse:right, pad z) leaves the keyboard's game keys to the game: its chord default is then the pad's, read
+        // from the pads' controls only, so keyboard Z (crouch) neither triggers it nor is hidden by it, while a
+        // gamepad's Z/LT still does both. A key default keeps the chord on every scheme (Minus + Plus held anywhere).
+        if (!any_bound && action.declared.chord != 0u) {
+            const bool pad_default = action.declared.key.kind == SourceKind::Mouse;
+            const std::uint32_t chord_held = pad_default ? (game_held & pad_game_held) : game_held;
+            if ((chord_held & action.declared.chord) == action.declared.chord) value = 1.0f;
             members |= action.declared.chord;
-            if (chord_count < chords.size()) chords[chord_count++] = action.declared.chord;
+            if (chord_count < chords.size()) {
+                chord_source[chord_count] = chord_held;
+                chords[chord_count++] = action.declared.chord;
+            }
         }
         if (host_menu) value = 0.0f;
         const bool down = value >= 0.5f;
@@ -329,7 +336,7 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
     const std::uint32_t modifiers = members & modifier_controls();
     g.pending |= game_held & ~g.before & modifiers;
     for (std::size_t i = 0; i < chord_count; ++i) {
-        if ((game_held & chords[i]) != chords[i]) continue;
+        if ((chord_source[i] & chords[i]) != chords[i]) continue;
         g.made |= chords[i] & modifiers;
         g.latched |= chords[i] & ~modifiers;
     }
