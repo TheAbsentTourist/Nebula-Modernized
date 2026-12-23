@@ -1,0 +1,559 @@
+// Decoupled orbit camera math. Tests run without game calls.
+
+let pi: f32 = 3.14159265
+let pitch_limit: f32 = 1.22173048  // 70 degrees from the local horizon
+
+pub struct Offset {
+    yaw: f32
+    pitch: f32
+}
+
+pub struct Pose {
+    eye: vec3
+    at: vec3
+    up: vec3
+}
+
+let pull_grace: int = 3
+let pull_in_rate: f32 = 0.62
+let pull_out_rate: f32 = 0.08
+let pull_out_step: f32 = 14.0
+let teleport_watch: f32 = 1000.0
+let dist_smooth: f32 = 0.14
+let lock_blend_rate: f32 = 0.12
+let reset_dir_step: f32 = 0.35
+let up_smooth_rate: f32 = 0.14
+let up_smooth_max_step: f32 = 0.105
+
+pub struct Pull {
+    ready: bool
+    dist: f32
+    hit_frames: int
+}
+
+pub struct OrbitCam {
+    ready: bool
+    dir: vec3
+    dist: f32
+    up: vec3
+    watch: vec3
+}
+
+pub fn pull_start() -> Pull {
+    return Pull { ready: false, dist: 0.0, hit_frames: 0 }
+}
+
+pub fn cam_start() -> OrbitCam {
+    return OrbitCam {
+        ready: false,
+        dir: vec3(0.0, 0.0, 1.0),
+        dist: 400.0,
+        up: vec3(0.0, 1.0, 0.0),
+        watch: vec3(0.0, 0.0, 0.0),
+    }
+}
+
+pub fn local_up(gravity: vec3) -> vec3 {
+    if length(gravity) < 0.0001 {
+        return vec3(0.0, 1.0, 0.0)
+    }
+    return normal(gravity) * -1.0
+}
+
+pub fn rotate_around(v: vec3, axis: vec3, angle: f32) -> vec3 {
+    if length(axis) < 0.0001 {
+        return v
+    }
+    let k = normal(axis)
+    let c = cos(angle)
+    let s = sin(angle)
+    return v * c + cross(k, v) * s + k * (dot(k, v) * (1.0 - c))
+}
+
+// acos is not a LumaScript builtin; atan2 gives the angle between the two ups.
+fn acos_of(x: f32) -> f32 {
+    let c = clamp(x, -1.0, 1.0)
+    return atan2(sqrt(max(0.0, 1.0 - c * c)), c)
+}
+
+fn flip_axis(from_up: vec3, ref_dir: vec3) -> vec3 {
+    var axis = cross(from_up, normal(ref_dir))
+    if length(axis) < 0.0001 {
+        axis = cross(from_up, vec3(0.0, 0.0, 1.0))
+    }
+    if length(axis) < 0.0001 {
+        axis = cross(from_up, vec3(1.0, 0.0, 0.0))
+    }
+    return normal(axis)
+}
+
+pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3 {
+    var a = from_up
+    var b = to_up
+    if length(a) < 0.0001 {
+        a = vec3(0.0, 1.0, 0.0)
+    }
+    if length(b) < 0.0001 {
+        b = vec3(0.0, 1.0, 0.0)
+    }
+    a = normal(a)
+    b = normal(b)
+    let d = clamp(dot(a, b), -1.0, 1.0)
+    if d > 0.9999 {
+        return b
+    }
+    var axis = cross(a, b)
+    if length(axis) < 0.0001 or d < -0.999 {
+        axis = flip_axis(a, ref_dir)
+    }
+    if length(axis) < 0.0001 {
+        return b
+    }
+    axis = normal(axis)
+    let total = acos_of(d)
+    var step = total * clamp(rate, 0.0, 1.0)
+    if max_step > 0.0001 and step > max_step {
+        step = max_step
+    }
+    return normal(rotate_around(a, axis, step))
+}
+
+pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam {
+    var next = cam
+    next.up = slerp_up(cam.up, target_up, up_smooth_rate, up_smooth_max_step, ref_dir)
+    return next
+}
+
+pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3 {
+    var a = from_up
+    var b = to_up
+    if length(a) < 0.0001 {
+        a = vec3(0.0, 1.0, 0.0)
+    }
+    if length(b) < 0.0001 {
+        b = vec3(0.0, 1.0, 0.0)
+    }
+    a = normal(a)
+    b = normal(b)
+    let d = clamp(dot(a, b), -1.0, 1.0)
+    var axis = cross(a, b)
+    if length(axis) < 0.0001 or d < -0.999 {
+        axis = flip_axis(a, dir)
+    }
+    if length(axis) < 0.0001 {
+        return dir
+    }
+    let angle = acos_of(d)
+    return normal(rotate_around(dir, axis, angle))
+}
+
+pub fn dir_from_eye(watch: vec3, eye: vec3) -> (vec3, f32) {
+    let off = eye - watch
+    let span = length(off)
+    if span < 0.0001 {
+        return (vec3(0.0, 0.0, 1.0), 400.0)
+    }
+    return (normal(off), span)
+}
+
+pub fn eye_from_dir(watch: vec3, dir: vec3, dist: f32) -> vec3 {
+    let d = normal(dir)
+    return watch + d * dist
+}
+
+pub fn watch_teleported(prev: vec3, next: vec3) -> bool {
+    return length(next - prev) > teleport_watch
+}
+
+pub fn snap_cam_to_pose(watch: vec3, eye: vec3, up: vec3) -> OrbitCam {
+    let pair = dir_from_eye(watch, eye)
+    return OrbitCam { ready: true, dir: pair.0, dist: pair.1, up: up, watch: watch }
+}
+
+pub fn turn_dir(dir: vec3, up: vec3, yaw: f32, pitch: f32) -> vec3 {
+    var axis = up
+    if length(axis) < 0.0001 {
+        axis = vec3(0.0, 1.0, 0.0)
+    }
+    axis = normal(axis)
+    var off = normal(dir) * 400.0
+    off = rotate_around(off, axis, yaw)
+    var right = cross(normal(off), axis)
+    if length(right) < 0.0001 {
+        right = cross(axis, vec3(0.0, 0.0, 1.0))
+        if length(right) < 0.0001 {
+            right = vec3(1.0, 0.0, 0.0)
+        }
+    }
+    off = rotate_around(off, normal(right), pitch)
+    return clamp_dir_pitch(off, axis)
+}
+
+fn signed_elevation(offset: vec3, up: vec3) -> f32 {
+    let span = length(offset)
+    if span < 0.0001 or length(up) < 0.0001 {
+        return 0.0
+    }
+    let s = clamp(dot(normal(offset), normal(up)), -1.0, 1.0)
+    let flat = offset - normal(up) * dot(offset, normal(up))
+    var horiz = length(flat)
+    if horiz < 0.0001 {
+        horiz = 0.0001
+    }
+    return atan2(s * span, horiz)
+}
+
+fn set_elevation(offset: vec3, up: vec3, want: f32) -> vec3 {
+    let span = length(offset)
+    let axis_up = normal(up)
+    var flat = offset - axis_up * dot(offset, axis_up)
+    if length(flat) < 0.0001 {
+        flat = cross(axis_up, vec3(0.0, 0.0, 1.0))
+        if length(flat) < 0.0001 {
+            flat = cross(axis_up, vec3(1.0, 0.0, 0.0))
+        }
+    }
+    let flat_dir = normal(flat)
+    return (flat_dir * cos(want) + axis_up * sin(want)) * span
+}
+
+pub fn clamp_dir_pitch(offset: vec3, up: vec3) -> vec3 {
+    let span = length(offset)
+    if span < 0.0001 {
+        return vec3(0.0, 0.0, 1.0)
+    }
+    let elev = signed_elevation(offset, up)
+    let want = clamp(elev, -pitch_limit, pitch_limit)
+    if abs(want - elev) < 0.00001 {
+        return normal(offset)
+    }
+    return normal(set_elevation(offset, up, want))
+}
+
+pub fn picture_up(dir: vec3, up: vec3) -> vec3 {
+    var axis = up
+    if length(axis) < 0.0001 {
+        axis = vec3(0.0, 1.0, 0.0)
+    }
+    axis = normal(axis)
+    let look = normal(dir) * -1.0
+    var right = cross(look, axis)
+    if length(right) < 0.0001 {
+        right = cross(axis, vec3(0.0, 0.0, 1.0))
+    }
+    var picture = axis
+    if abs(dot(look, picture)) > 0.98 {
+        picture = normal(cross(right, look))
+    }
+    return picture
+}
+
+pub fn blend_dir(from: vec3, to: vec3, t: f32) -> vec3 {
+    let a = normal(from)
+    let b = normal(to)
+    let dot_ab = clamp(dot(a, b), -1.0, 1.0)
+    if dot_ab > 0.9995 {
+        return b
+    }
+    let rate = clamp(t, 0.0, 1.0)
+    let axis = cross(a, b)
+    if length(axis) < 0.0001 {
+        return b
+    }
+    let angle = acos_of(dot_ab) * rate
+    return normal(rotate_around(a, axis, angle))
+}
+
+pub fn step_dist(now: f32, target: f32, rate: f32) -> f32 {
+    return now + (target - now) * clamp(rate, 0.0, 1.0)
+}
+
+pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam {
+    var next = cam
+    next.watch = watch
+    let pair = dir_from_eye(watch, game_eye)
+    let target_dist = pair.1
+    if not cam.ready {
+        next = snap_cam_to_pose(watch, game_eye, up)
+        return next
+    }
+    if watch_teleported(cam.watch, watch) {
+        return snap_cam_to_pose(watch, game_eye, up)
+    }
+    next.dir = parallel_transport_dir(cam.dir, cam.up, up)
+    next.dir = clamp_dir_pitch(next.dir * next.dist, up)
+    next.up = up
+    next.dist = step_dist(cam.dist, target_dist, dist_smooth)
+    next.ready = true
+    return next
+}
+
+pub fn update_locked_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam {
+    var next = update_free_cam(cam, watch, game_eye, up)
+    let target = dir_from_eye(watch, game_eye).0
+    next.dir = blend_dir(next.dir, target, lock_blend_rate)
+    next.dir = clamp_dir_pitch(next.dir * next.dist, up)
+    return next
+}
+
+pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam {
+    if not cam.ready {
+        return cam
+    }
+    if watch_teleported(cam.watch, watch) {
+        return cam
+    }
+    var next = cam
+    next.watch = watch
+    next.up = up
+    next.dir = parallel_transport_dir(cam.dir, cam.up, up)
+    return next
+}
+
+pub fn reset_step_dir(cam: OrbitCam, target_dir: vec3, step: f32) -> OrbitCam {
+    var next = cam
+    next.dir = blend_dir(cam.dir, target_dir, step)
+    return next
+}
+
+pub fn reset_done_dir(cam: OrbitCam, target_dir: vec3) -> bool {
+    return dot(normal(cam.dir), normal(target_dir)) > 0.999
+}
+
+// Look yaw is right-positive. The orbit yaw that turns the view right is the opposite sign.
+pub fn camera_yaw(look_yaw: f32, invert_x: bool) -> f32 {
+    if invert_x {
+        return look_yaw
+    }
+    return -look_yaw
+}
+
+pub fn add_look_dir(cam: OrbitCam, up: vec3, yaw: f32, pitch: f32, invert_y: bool) -> OrbitCam {
+    var dy = pitch
+    if invert_y {
+        dy = -pitch
+    }
+    var next = cam
+    next.dir = turn_dir(cam.dir, up, yaw, dy)
+    next.up = up
+    return next
+}
+
+pub fn idle_drift_dir(cam: OrbitCam, target_dir: vec3, locked: bool, idle: bool, rate: f32) -> OrbitCam {
+    if not locked or not idle {
+        return cam
+    }
+    var next = cam
+    next.dir = blend_dir(cam.dir, target_dir, clamp(rate, 0.0, 1.0))
+    return next
+}
+
+pub fn pull_distance(at: vec3, eye: vec3, hit: vec3, margin: f32) -> f32 {
+    let pulled = pull_in(at, eye, hit, margin)
+    return length(pulled - at)
+}
+
+fn severe_pull(want: f32, clear: f32) -> bool {
+    if want < 150.0 {
+        return true
+    }
+    if clear > 1.0 and (clear - want) > clear * 0.4 {
+        return true
+    }
+    return false
+}
+
+pub fn pull_step(now: Pull, want: f32, clear: f32, blocked: bool) -> Pull {
+    var next = now
+    var target = clear
+    if blocked {
+        next.hit_frames = now.hit_frames + 1
+        let already = now.ready and now.dist + 8.0 < clear
+        if severe_pull(want, clear) or next.hit_frames >= pull_grace or already {
+            target = want
+        }
+    } else {
+        next.hit_frames = 0
+    }
+    if not now.ready {
+        next.ready = true
+        next.dist = target
+        return next
+    }
+    if target < now.dist {
+        next.dist = now.dist + (target - now.dist) * pull_in_rate
+    } else {
+        var step = (target - now.dist) * pull_out_rate
+        if step > pull_out_step {
+            step = pull_out_step
+        }
+        next.dist = now.dist + step
+    }
+    if next.dist > clear {
+        next.dist = clear
+    }
+    if next.dist < 40.0 {
+        next.dist = 40.0
+    }
+    return next
+}
+
+pub fn pull_in(at: vec3, eye: vec3, hit: vec3, margin: f32) -> vec3 {
+    let to_eye = eye - at
+    let span = length(to_eye)
+    if span < 0.0001 {
+        return eye
+    }
+    let to_hit = hit - at
+    let hit_span = length(to_hit)
+    if hit_span < 0.0001 or hit_span >= span {
+        return eye
+    }
+    var keep = hit_span - margin
+    if keep < 40.0 {
+        keep = 40.0
+    }
+    if keep >= span {
+        return eye
+    }
+    return at + normal(to_eye) * keep
+}
+
+// Legacy offset API used by reset in older tests; map small angles through turn_dir.
+pub fn apply_orbit(eye: vec3, at: vec3, up: vec3, yaw: f32, pitch: f32) -> Pose {
+    let pair = dir_from_eye(at, eye)
+    let turned = turn_dir(pair.0, up, yaw, pitch)
+    let new_eye = eye_from_dir(at, turned, pair.1)
+    return Pose { eye: new_eye, at: at, up: picture_up(turned, up) }
+}
+
+pub fn add_look(offset: Offset, yaw: f32, pitch: f32, invert_y: bool) -> Offset {
+    var dy = pitch
+    if invert_y {
+        dy = -pitch
+    }
+    return Offset { yaw: offset.yaw + yaw, pitch: offset.pitch + dy }
+}
+
+pub fn reset_step(offset: Offset, step: f32) -> Offset {
+    return Offset { yaw: toward_zero(offset.yaw, step), pitch: toward_zero(offset.pitch, step) }
+}
+
+fn toward_zero(value: f32, step: f32) -> f32 {
+    if value > step {
+        return value - step
+    }
+    if value < -step {
+        return value + step
+    }
+    return 0.0
+}
+
+pub fn reset_done(offset: Offset) -> bool {
+    return abs(offset.yaw) < 0.0001 and abs(offset.pitch) < 0.0001
+}
+
+pub fn idle_drift(offset: Offset, locked: bool, idle: bool, rate: f32) -> Offset {
+    if not locked or not idle {
+        return offset
+    }
+    let keep = 1.0 - clamp(rate, 0.0, 1.0)
+    return Offset { yaw: offset.yaw * keep, pitch: offset.pitch * keep }
+}
+
+test "mouse right orbits the view right unless invert x is on" {
+    expect camera_yaw(0.4, false) < 0.0
+    expect camera_yaw(0.4, true) > 0.0
+}
+
+test "camera change keeps eye direction in a free area" {
+    let watch = vec3(10.0, 0.0, 0.0)
+    let eye = vec3(10.0, 0.0, 400.0)
+    var cam = snap_cam_to_pose(watch, eye, vec3(0.0, 1.0, 0.0))
+    let pose2_eye = vec3(10.0, 40.0, 398.0)
+    cam = camera_change(cam, watch, vec3(0.0, 1.0, 0.0))
+    cam = update_free_cam(cam, watch, pose2_eye, vec3(0.0, 1.0, 0.0))
+    let rendered = eye_from_dir(watch, cam.dir, cam.dist)
+    let before = normal(eye - watch)
+    let after = normal(rendered - watch)
+    expect dot(before, after) > 0.99
+}
+
+test "auto camera rotation does not drag a free heading" {
+    var cam = snap_cam_to_pose(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 400.0), vec3(0.0, 1.0, 0.0))
+    cam = update_free_cam(cam, vec3(0.0, 0.0, 0.0), vec3(40.0, 0.0, 398.0), vec3(0.0, 1.0, 0.0))
+    let d1 = cam.dir
+    cam = update_free_cam(cam, vec3(0.0, 0.0, 0.0), vec3(400.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+    expect dot(d1, cam.dir) > 0.99
+}
+
+test "locked camera blends toward the game pose without a hard snap" {
+    var cam = snap_cam_to_pose(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 400.0), vec3(0.0, 1.0, 0.0))
+    cam = update_locked_cam(cam, vec3(0.0, 0.0, 0.0), vec3(300.0, 0.0, 300.0), vec3(0.0, 1.0, 0.0))
+    let first = cam.dir
+    expect dot(first, vec3(0.0, 0.0, 1.0)) > 0.5
+    cam = update_locked_cam(cam, vec3(0.0, 0.0, 0.0), vec3(300.0, 0.0, 300.0), vec3(0.0, 1.0, 0.0))
+    expect dot(cam.dir, normal(vec3(300.0, 0.0, 300.0))) > dot(first, normal(vec3(300.0, 0.0, 300.0)))
+}
+
+test "parallel transport keeps view stable over a tilting planet" {
+    var cam = snap_cam_to_pose(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 400.0), vec3(0.0, 1.0, 0.0))
+    let up2 = normal(vec3(0.0, 1.0, 0.0) + vec3(0.15, 0.0, 0.0))
+    cam.dir = parallel_transport_dir(cam.dir, cam.up, up2)
+    cam.up = up2
+    expect length(cam.dir) > 0.99
+    expect dot(cam.dir, vec3(0.0, 0.0, 1.0)) > 0.9
+}
+
+test "watch teleport snaps to the new pose" {
+    var cam = snap_cam_to_pose(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 400.0), vec3(0.0, 1.0, 0.0))
+    let far_watch = vec3(2000.0, 0.0, 0.0)
+    let eye = vec3(2000.0, 100.0, 350.0)
+    cam = update_free_cam(cam, far_watch, eye, vec3(0.0, 1.0, 0.0))
+    expect abs(cam.dist - length(eye - far_watch)) < 1.0
+}
+
+test "pull in stops short of a wall" {
+    let eye = pull_in(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 400.0), vec3(0.0, 0.0, 200.0), 30.0)
+    expect abs(eye.z - 170.0) < 0.05
+}
+
+test "collision pulls in fast and eases out slowly" {
+    var pull = pull_start()
+    pull = pull_step(pull, 400.0, 400.0, false)
+    pull = pull_step(pull, 90.0, 400.0, true)
+    expect pull.dist < 400.0
+    expect pull.dist > 90.0
+}
+
+test "a brief thin hit waits, and a close hit does not" {
+    var pull = pull_start()
+    pull = pull_step(pull, 400.0, 400.0, false)
+    pull = pull_step(pull, 320.0, 400.0, true)
+    expect abs(pull.dist - 400.0) < 0.05
+    pull = pull_step(pull, 320.0, 400.0, true)
+    pull = pull_step(pull, 320.0, 400.0, true)
+    expect pull.dist < 400.0
+}
+
+test "gravity up smooths a 180 flip over many frames" {
+    let from = vec3(0.0, 1.0, 0.0)
+    let to = vec3(0.0, -1.0, 0.0)
+  var up = from
+    var frames = 0
+    while dot(up, to) < 0.995 and frames < 80 {
+        up = slerp_up(up, to, up_smooth_rate, up_smooth_max_step, vec3(0.0, 0.0, 1.0))
+        frames = frames + 1
+        expect length(up) > 0.99
+        expect length(up) < 1.01
+    }
+    expect frames > 10
+    expect frames < 50
+}
+
+test "small gravity tilts track quickly" {
+    let from = vec3(0.0, 1.0, 0.0)
+    let to = normal(vec3(0.02, 1.0, 0.0))
+    let once = slerp_up(from, to, up_smooth_rate, up_smooth_max_step, vec3(0.0, 0.0, 1.0))
+    expect dot(once, to) > 0.995
+}
