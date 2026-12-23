@@ -17,16 +17,20 @@ namespace {
 
     void loadCircleSpinState(const Mario& mario, CircleSpinAccumulatorState& state) {
         state.accumulatedRadians = mario.mModernizedCircleSpinAccum;
+        state.prevSampleAngle = mario.mModernizedCircleSpinPrevSampleAngle;
         state.windowFrames = mario.mModernizedCircleSpinWindowFrames;
         state.windingSign = mario.mModernizedCircleSpinWinding;
         state.cooldownFrames = mario.mModernizedCircleSpinCooldown;
+        state.hasPrevAngle = mario.mModernizedCircleSpinHasPrevAngle;
     }
 
     void storeCircleSpinState(Mario& mario, const CircleSpinAccumulatorState& state) {
         mario.mModernizedCircleSpinAccum = state.accumulatedRadians;
+        mario.mModernizedCircleSpinPrevSampleAngle = state.prevSampleAngle;
         mario.mModernizedCircleSpinWindowFrames = state.windowFrames;
         mario.mModernizedCircleSpinWinding = state.windingSign;
         mario.mModernizedCircleSpinCooldown = state.cooldownFrames;
+        mario.mModernizedCircleSpinHasPrevAngle = state.hasPrevAngle;
     }
 }  // namespace
 
@@ -116,7 +120,6 @@ void NebulaModernizedMovement::resetCircleSpinState(Mario& mario) {
     CircleSpinAccumulatorState state{};
     resetCircleSpinAccumulator(state);
     storeCircleSpinState(mario, state);
-    mario.mModernizedCircleSpinPrevSampleAngle = 0.0f;
 }
 
 bool NebulaModernizedMovement::isCircleSpinMovementActive(const Mario& mario) {
@@ -175,10 +178,8 @@ void NebulaModernizedMovement::updateCircleSpinBeforeSwing(Mario& mario, MarioAc
 
     CircleSpinAccumulatorState state{};
     loadCircleSpinState(mario, state);
-    const bool triggered =
-        stepCircleSpinAccumulator(state, mario.mModernizedCircleSpinPrevSampleAngle, sampleAngle, stickMagnitude, movementActive);
+    const bool triggered = stepCircleSpinAccumulator(state, sampleAngle, stickMagnitude, movementActive);
     storeCircleSpinState(mario, state);
-    mario.mModernizedCircleSpinPrevSampleAngle = sampleAngle;
 
     if (triggered) {
         actor.mMainSpinTrigger = true;

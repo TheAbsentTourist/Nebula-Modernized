@@ -38,9 +38,8 @@ namespace NebulaModernizedMovement {
         galaxy::modernized::reset_circle_spin_accumulator(state);
     }
 
-    inline bool stepCircleSpinAccumulator(CircleSpinAccumulatorState& state, float prevAngle, float curAngle, float stickMagnitude,
-                                          bool movementActive) {
-        return galaxy::modernized::step_circle_spin_accumulator(state, prevAngle, curAngle, stickMagnitude, movementActive);
+    inline bool stepCircleSpinAccumulator(CircleSpinAccumulatorState& state, float curAngle, float stickMagnitude, bool movementActive) {
+        return galaxy::modernized::step_circle_spin_accumulator(state, curAngle, stickMagnitude, movementActive);
     }
 
     bool hipDropJumpBoost();

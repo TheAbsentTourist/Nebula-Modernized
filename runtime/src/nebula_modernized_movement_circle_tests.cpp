@@ -12,6 +12,7 @@ using galaxy::modernized::reset_circle_spin_accumulator;
 using galaxy::modernized::step_circle_spin_accumulator;
 
 constexpr float kTwoPi = 6.283185307f;
+constexpr float kPi = 3.14159265f;
 
 void check(bool ok, const char* message) {
     if (!ok) {
@@ -24,9 +25,8 @@ void advance_angle(float& angle, float step) { angle += step; }
 bool simulate_circle(CircleSpinAccumulatorState& state, float startAngle, int steps, float stepRadians, float magnitude) {
     float angle = startAngle;
     for (int i = 0; i < steps; ++i) {
-        const float prev = angle;
         advance_angle(angle, stepRadians);
-        if (step_circle_spin_accumulator(state, prev, angle, magnitude, true)) {
+        if (step_circle_spin_accumulator(state, angle, magnitude, true)) {
             return true;
         }
     }
@@ -41,34 +41,34 @@ int main() {
         const float gentleStep = 0.25f;
         float angle = 0.0f;
         for (int i = 0; i < 20; ++i) {
-            const float prev = angle;
             advance_angle(angle, gentleStep);
-            check(!step_circle_spin_accumulator(state, prev, angle, magnitude, true), "slow partial arc does not trigger");
+            check(!step_circle_spin_accumulator(state, angle, magnitude, true), "slow partial arc does not trigger");
         }
+
+        reset_circle_spin_accumulator(state);
+        check(!step_circle_spin_accumulator(state, kPi, magnitude, true), "snap from neutral seeds without accumulating");
+        check(state.accumulatedRadians == 0.0f && state.hasPrevAngle, "neutral-to-pi is a seed frame only");
 
         reset_circle_spin_accumulator(state);
         const float fastStep = kTwoPi / 16.0f;
         int triggers = 0;
         angle = 0.0f;
-        for (int i = 0; i < 16; ++i) {
-            const float prev = angle;
+        for (int i = 0; i < 17; ++i) {
             advance_angle(angle, fastStep);
-            triggers += step_circle_spin_accumulator(state, prev, angle, magnitude, true) ? 1 : 0;
+            triggers += step_circle_spin_accumulator(state, angle, magnitude, true) ? 1 : 0;
         }
         check(triggers == 1, "fast full circle triggers exactly once");
 
         reset_circle_spin_accumulator(state);
         angle = 0.0f;
         for (int i = 0; i < 8; ++i) {
-            const float prev = angle;
             advance_angle(angle, fastStep);
-            (void)step_circle_spin_accumulator(state, prev, angle, magnitude, true);
+            (void)step_circle_spin_accumulator(state, angle, magnitude, true);
         }
         check(state.accumulatedRadians > 0.0f && state.windowFrames > 0u, "partial circle accumulates");
         for (int i = 0; i < 3; ++i) {
-            const float prev = angle;
             advance_angle(angle, -fastStep);
-            step_circle_spin_accumulator(state, prev, angle, magnitude, true);
+            step_circle_spin_accumulator(state, angle, magnitude, true);
         }
         check(state.windingSign == -1 && state.accumulatedRadians < kCircleSpinRequiredRadians,
               "reversal clears prior winding progress");
@@ -78,24 +78,22 @@ int main() {
               "neutral stick magnitude resets");
 
         reset_circle_spin_accumulator(state);
-        simulate_circle(state, 0.0f, 16, fastStep, magnitude);
+        simulate_circle(state, 0.0f, 17, fastStep, magnitude);
         check(state.cooldownFrames == kCircleSpinPostTriggerCooldownFrames, "trigger starts cooldown");
         triggers = 0;
         angle = 0.0f;
-        for (int i = 0; i < 16; ++i) {
-            const float prev = angle;
+        for (int i = 0; i < 17; ++i) {
             advance_angle(angle, fastStep);
-            triggers += step_circle_spin_accumulator(state, prev, angle, magnitude, true) ? 1 : 0;
+            triggers += step_circle_spin_accumulator(state, angle, magnitude, true) ? 1 : 0;
         }
         check(triggers == 0, "cooldown blocks immediate retrigger");
         while (state.cooldownFrames > 0u) {
-            step_circle_spin_accumulator(state, angle, angle, magnitude, false);
+            step_circle_spin_accumulator(state, angle, magnitude, false);
         }
         triggers = 0;
-        for (int i = 0; i < 16; ++i) {
-            const float prev = angle;
+        for (int i = 0; i < 17; ++i) {
             advance_angle(angle, fastStep);
-            triggers += step_circle_spin_accumulator(state, prev, angle, magnitude, true) ? 1 : 0;
+            triggers += step_circle_spin_accumulator(state, angle, magnitude, true) ? 1 : 0;
         }
         check(triggers == 1 && state.accumulatedRadians < kCircleSpinRequiredRadians, "after cooldown a new circle can fire");
 
