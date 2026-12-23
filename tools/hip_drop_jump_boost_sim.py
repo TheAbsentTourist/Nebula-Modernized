@@ -15,10 +15,11 @@ class MarioConst:
     mGravityRatioA: float
     mSpinJumpHeight: float
     mSpinJumpGravity: float
+    mAirWalkTimeSpin: int
 
 
-MARIO = MarioConst("Mario", 22.0, 1.8, 0.5, 12.0, 0.25)
-LUIGI = MarioConst("Luigi", 22.0, 1.6, 0.5, 12.35, 0.45)
+MARIO = MarioConst("Mario", 22.0, 1.8, 0.5, 12.0, 0.25, 24)
+LUIGI = MarioConst("Luigi", 22.0, 1.6, 0.5, 12.35, 0.45, 24)
 
 
 def use_connect_gravity(
@@ -94,6 +95,20 @@ def simulate_apex_height(
 
     return peak, _
 
+def tick_spin_air_walk_timer(
+    jump_kind: int,
+    invincible_jump: int,
+    air_walk_spin_timer: int,
+) -> tuple[int, int, int]:
+    if jump_kind != 8 or invincible_jump == 0:
+        return jump_kind, invincible_jump, air_walk_spin_timer
+    if air_walk_spin_timer != 0:
+        air_walk_spin_timer -= 1
+    if air_walk_spin_timer == 0:
+        return 0, 0, air_walk_spin_timer
+    return jump_kind, invincible_jump, air_walk_spin_timer
+
+
 def simulate_normal_then_spin_at_apex(table: MarioConst) -> float:
     """Normal jump with A held, spin exactly when upward speed hits zero after rise."""
     up = table.mJumpHeight0
@@ -105,8 +120,13 @@ def simulate_normal_then_spin_at_apex(table: MarioConst) -> float:
     at_start = True
     is_rising = True
     phase = "normal"
+    air_walk_spin_timer = 0
 
     for frame in range(500):
+        jump_kind, invincible_jump, air_walk_spin_timer = tick_spin_air_walk_timer(
+            jump_kind, invincible_jump, air_walk_spin_timer
+        )
+
         height += up
         connect = use_connect_gravity(
             at_start=at_start,
@@ -133,6 +153,25 @@ def simulate_normal_then_spin_at_apex(table: MarioConst) -> float:
             jump_held = True
             at_start = True
             phase = "spin"
+            air_walk_spin_timer = table.mAirWalkTimeSpin
+            jump_kind, invincible_jump, air_walk_spin_timer = tick_spin_air_walk_timer(
+                jump_kind, invincible_jump, air_walk_spin_timer
+            )
+
+            height += up
+            connect = use_connect_gravity(
+                at_start=at_start,
+                jump_held=jump_held,
+                digital_jump=digital_jump,
+                is_rising=is_rising,
+                jump_kind=jump_kind,
+                invincible_jump=invincible_jump,
+            )
+            g_scale = table.mGravityRatioA if connect else 1.0
+            acc = jump_acceleration(jump_kind, invincible_jump, is_rising, table)
+            up -= acc * g_scale
+            is_rising = up > 0.0
+            at_start = False
 
         if phase == "spin" and not is_rising:
             return height

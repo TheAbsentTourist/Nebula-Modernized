@@ -40,6 +40,22 @@ namespace {
         return acc;
     }
 
+    void tickSpinAirWalkTimer(u8& jumpKind, u8& invincibleJump, u16& airWalkSpinTimer) {
+        if (jumpKind != 8 || invincibleJump == 0) {
+            return;
+        }
+
+        if (airWalkSpinTimer != 0) {
+            airWalkSpinTimer--;
+        }
+
+        if (airWalkSpinTimer == 0) {
+            // MarioJump.cpp: cancelTornadoJump() when mAirWalkTimer hits 0 — fall with normal jump gravity.
+            jumpKind = 0;
+            invincibleJump = 0;
+        }
+    }
+
     f32 simulateNormalJumpThenSpinAtApex(const MarioConstTable& table) {
         f32 up = table.mJumpHeight[0];
         f32 height = 0.0f;
@@ -50,8 +66,11 @@ namespace {
         bool atStart = true;
         bool isRising = true;
         bool spinPhase = false;
+        u16 airWalkSpinTimer = 0;
 
         for (s32 frame = 0; frame < 500; ++frame) {
+            tickSpinAirWalkTimer(jumpKind, invincibleJump, airWalkSpinTimer);
+
             height += up;
 
             const bool connect = useConnectGravity(atStart, jumpHeld, digitalJump, isRising, jumpKind, invincibleJump);
@@ -71,6 +90,16 @@ namespace {
                 jumpHeld = true;
                 atStart = true;
                 spinPhase = true;
+                airWalkSpinTimer = table.mAirWalkTimeSpin;
+                tickSpinAirWalkTimer(jumpKind, invincibleJump, airWalkSpinTimer);
+
+                height += up;
+                const bool spinConnect = useConnectGravity(atStart, jumpHeld, digitalJump, isRising, jumpKind, invincibleJump);
+                const f32 spinGravityScale = spinConnect ? table.mGravityRatioA : 1.0f;
+                const f32 spinAcc = jumpAcceleration(jumpKind, invincibleJump, isRising, table);
+                up -= spinAcc * spinGravityScale;
+                isRising = up > 0.0f;
+                atStart = false;
             }
 
             if (spinPhase && !isRising) {
