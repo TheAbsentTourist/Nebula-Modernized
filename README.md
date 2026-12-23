@@ -1,8 +1,8 @@
 # Nebula-Modernized
 
-**Nebula-Modernized** is an unofficial,in-progress, modified fork of [Nebula](https://github.com/keepvaibin/nebula) by
+**Nebula-Modernized** is an unofficial, in-progress, modified fork of [Nebula](https://github.com/keepvaibin/nebula) by
 [keepvaibin](https://github.com/keepvaibin). The original Nebula aims to remain an accurate native PC port of
-**Super Mario Galaxy**; this fork keeps that foundation while modifying selected gameplay elements, including fully rebuilt modern camera controls, optional movement changes like snappier turning, faster ground pounds, etc, and more. You need your own copy of the game.
+**Super Mario Galaxy**; this fork keeps that foundation while modifying selected gameplay elements, including fully rebuilt modern camera controls, optional movement changes like snappier turning, faster ground pounds, etc, and more to be added in the future. You need your own copy of the game.
 
 [Build from source](#build-from-source) ·
 [Changes from upstream](#changes-from-upstream) ·
