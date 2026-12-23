@@ -784,6 +784,8 @@ public:
     u8 mModernizedCircleSpinWindowFrames;
     s8 mModernizedCircleSpinWinding;
     u8 mModernizedCircleSpinCooldown;
+    u8 mModernizedCircleSpinStallFrames;
+    u8 mModernizedCircleSpinGestureFrames;
     bool mModernizedCircleSpinHasPrevAngle;
     u16 mZeroGravityTimer;  // frames of no gravity (a tornado jump, a hip drop's start)
     u16 mTornadoBoostTimer;  // frames left of the tornado jump's boost (TornadoBoostTimer)
