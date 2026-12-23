@@ -11,7 +11,7 @@ This glossary defines the terms you see in the Nebula modding documentation, in 
 
 ## .luma file
 
-A packed mod: a ZIP archive of a mod folder, written by `lumalink pack`. One `.luma` file works on every platform Nebula runs on. Players import it on the **Mods** page or drag it onto the game's window. For more information, see [The .luma file format](../reference/luma-file-format.md).
+A packed mod: a ZIP archive of a mod folder, written by `lumalink pack`. Players import it on the **Mods** page or drag it onto the game's window. For Nebula-Modernized, build and test on Windows PC. For more information, see [The .luma file format](../reference/luma-file-format.md).
 
 ## Asset
 

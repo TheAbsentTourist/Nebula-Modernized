@@ -1,7 +1,7 @@
 ---
 title: Nebula modding documentation
 shortTitle: Modding Nebula
-intro: Make mods for Nebula with LumaScript, LumaKit, LumaCore services and LumaLink, and share them as a single .luma file.
+intro: Make mods for Nebula-Modernized on Windows PC with LumaScript, LumaKit, LumaCore services and LumaLink, and share them as a single .luma file.
 contentType: landing
 ---
 
