@@ -165,6 +165,8 @@ struct DisplayPresentStats {
 };
 
 [[nodiscard]] bool native_settings_overlay_visible() noexcept;
+// Windows: refresh the OS cursor when the native settings overlay opens or closes (keyboard open without WM_SETCURSOR).
+void refresh_native_settings_os_cursor() noexcept;
 // Nebula's screens with small text (the settings menu, the achievement board) ask for the 2D layer at the window's
 // resolution while they show, whatever the HUD's (the game module's sharp_2d).
 // The renderer's start, step by step ("[boot] renderer ..." lines: milliseconds since the step before).

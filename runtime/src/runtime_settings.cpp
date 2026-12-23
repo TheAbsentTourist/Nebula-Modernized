@@ -70,6 +70,8 @@ RuntimeSettings sanitize_settings(RuntimeSettings settings) {
         ? std::clamp(settings.audio.wiimote_speaker, 0.0f, 4.0f)
         : 0.0f;
     settings.text_speed = std::clamp(settings.text_speed, 1u, 4u);
+    settings.modernized_movement.star_bit_pickup_radius_percent =
+        std::clamp(settings.modernized_movement.star_bit_pickup_radius_percent, 50u, 300u);
     // A name is letters only, as a language folder's; anything else is Auto.
     if (std::any_of(settings.language.begin(), settings.language.end(),
                     [](char c) { return !std::isalpha(static_cast<unsigned char>(c)); })) {
@@ -231,6 +233,9 @@ void apply_kv(RuntimeSettings& settings, const char* key, const char* value) {
         settings.modernized_movement.snappier_movement = value[0] != '0';
     } else if (std::strcmp(key, "movement.spin_circle") == 0) {
         settings.modernized_movement.spin_circle = value[0] != '0';
+    } else if (std::strcmp(key, "movement.star_bit_pickup_radius_percent") == 0) {
+        settings.modernized_movement.star_bit_pickup_radius_percent =
+            std::clamp(static_cast<unsigned>(std::strtoul(value, nullptr, 10)), 50u, 300u);
     } else if (std::strcmp(key, "language") == 0) {
         // "auto", or a language's name in any case ("english", "Portuguese"): kept as its folders spell it.
         std::string name(value);
@@ -759,6 +764,8 @@ bool save_runtime_settings_to_file() {
                  << "movement.faster_hip_drop=" << (settings.modernized_movement.faster_hip_drop ? 1 : 0) << '\n'
                  << "movement.snappier_movement=" << (settings.modernized_movement.snappier_movement ? 1 : 0) << '\n'
                  << "movement.spin_circle=" << (settings.modernized_movement.spin_circle ? 1 : 0) << '\n'
+                 << "movement.star_bit_pickup_radius_percent="
+                 << settings.modernized_movement.star_bit_pickup_radius_percent << '\n'
                  << input::format_controls_settings(input::get_controls_config())
                  << input::mod_actions::format_settings();
         if (!contents) {

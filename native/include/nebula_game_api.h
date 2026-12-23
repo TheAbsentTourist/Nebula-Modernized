@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 183u
+#define NEBULA_GAME_API_VERSION 184u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -495,6 +495,8 @@ enum {
     NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP,
     NEBULA_OPTION_MOVEMENT_SNAPPIER,
     NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE,
+    /* Star bit star-pointer pickup radius, percent of vanilla (default 150). */
+    NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */

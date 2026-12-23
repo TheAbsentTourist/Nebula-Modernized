@@ -50,6 +50,8 @@ extern std::atomic<bool> display_changed;
 extern std::atomic<bool> monitor_changed;
 // The window is minimised, as the last message said.
 [[nodiscard]] bool is_minimized() noexcept;
+// Settings overlay visibility changed: show or hide the OS cursor on the window thread now.
+void refresh_os_cursor_for_settings_overlay() noexcept;
 // Another program is in front (WM_ACTIVATEAPP said this one was deactivated). A dialog of this program's own does not count.
 // The host's wake event is set when it changes.
 [[nodiscard]] bool is_background() noexcept;

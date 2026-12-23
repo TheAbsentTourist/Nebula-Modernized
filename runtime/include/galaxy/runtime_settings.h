@@ -86,6 +86,8 @@ struct ModernizedMovementSettings {
     bool faster_hip_drop = true;
     bool snappier_movement = true;
     bool spin_circle = true;
+    // Star pointer pickup radius for star bits, percent of vanilla (100 = default Galaxy).
+    unsigned star_bit_pickup_radius_percent = 150u;
 
     friend bool operator==(const ModernizedMovementSettings&, const ModernizedMovementSettings&) = default;
 };

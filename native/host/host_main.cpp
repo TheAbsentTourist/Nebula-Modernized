@@ -4214,6 +4214,12 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
+    case NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent;
+#else
+        return 150u;
+#endif
     default:
         return 0;
     }

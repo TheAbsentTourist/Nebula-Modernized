@@ -270,8 +270,25 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         movement_toggle(&ModernizedMovementSettings::faster_hip_drop), {}});
         rows.push_back({"SNAPPIER MOVEMENT", m.snappier_movement ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::snappier_movement), {}});
-        rows.push_back({"CIRCLE TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
+        rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::spin_circle), {}});
+        static constexpr unsigned kStarBitPickupRadius[] = {
+            50u,  75u,  100u, 125u, 150u, 175u, 200u, 225u, 250u, 275u, 300u,
+        };
+        std::string pickup_radius = std::to_string(m.star_bit_pickup_radius_percent) + "%";
+        rows.push_back({"STAR BIT PICKUP RADIUS", pickup_radius,
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            unsigned index = 0u;
+                            for (unsigned i = 0u; i < std::size(kStarBitPickupRadius); ++i) {
+                                if (kStarBitPickupRadius[i] == draft_runtime.modernized_movement.star_bit_pickup_radius_percent) {
+                                    index = i;
+                                }
+                            }
+                            draft_runtime.modernized_movement.star_bit_pickup_radius_percent =
+                                kStarBitPickupRadius[settings_step(index, static_cast<unsigned>(std::size(kStarBitPickupRadius)), delta)];
+                        },
+                        {}});
     }
     {
         rows.push_back({"MIIS", {}, nullptr, {}, true});
