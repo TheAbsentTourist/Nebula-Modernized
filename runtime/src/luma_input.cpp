@@ -16,7 +16,6 @@
 #include "galaxy/pointer_control.h"
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
-#include "galaxy/render_api.h"
 
 #include <luma_input.h>
 #include <nebula_game_api.h>
@@ -1316,6 +1315,7 @@ std::int32_t input_look(const LumaMod* mod, LumaInputPad pad, LumaInputLook* out
 struct MouseNow {
     bool present = false;    // the device has a mouse (one has been used this session)
     bool menu_open = false;  // Settings or the HOME menu is open
+    std::int32_t star_pointer_mode = -1;  // the game's star pointer mode the controls follow
     bool seen = false;       // a position was given before (dx, dy are from it)
     float px = 0.0f;         // the cursor in the picture's pixels
     float py = 0.0f;
@@ -1841,6 +1841,7 @@ void frame_begun() noexcept {
 void mouse_frame(const MouseFrame& frame) noexcept {
     g_mouse.present = g_mouse.present || frame.present;
     g_mouse.menu_open = frame.menu_open;
+    g_mouse.star_pointer_mode = frame.star_pointer_mode;
     g_mouse.wheel = frame.wheel;
     g_mouse.buttons = frame.buttons & 0x1Fu;
     g_mouse.over = frame.over;
@@ -1898,8 +1899,9 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
     bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
         rest(*sample);  // the keyboard is the player's: the game holds still
-    } else if (injection.mod != nullptr && !(galaxy::render::native_settings_overlay_visible() ||
-                                           galaxy::render::home_menu_visible())) {
+    } else if (injection.mod != nullptr && !g_mouse.menu_open) {
+        // g_mouse.menu_open: Settings or the HOME menu is open (from mouse_frame). Not the render functions:
+        // runtime test programs link galaxy_native_host without the renderer.
         rest(*sample);
         injected_pointer = injection.set;
         if (injection.set) {
@@ -1915,6 +1917,18 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         injection.set = false;  // the next read is at rest unless the mod sets it again
     } else if (captured) {
         rest(*sample);
+    }
+    if (player == 0u && injection.mod != nullptr && !g_text_is_open.load(std::memory_order_acquire) &&
+        (g_mouse.buttons & 1u) != 0u) {
+        // A left click is A on the game's menu screens (the title's "press any button", file select, pause, ...).
+        // A mod's injection replaces the whole sample, so add A after it: the click works even when the mod did not
+        // pass it on. Settings and the HOME menu read the host's own sample, which already gets A from the controls.
+        const std::int32_t mode = g_mouse.star_pointer_mode;
+        if (mode >= 0 &&
+            galaxy::input::play_context_from_star_pointer_mode(static_cast<std::uint32_t>(mode)) ==
+                galaxy::input::PlayContext::Menu) {
+            sample->buttons |= NEBULA_BUTTON_A;
+        }
     }
     read.game = game_of(*sample, device, injection.mod != nullptr);
     if (player == 0u) {

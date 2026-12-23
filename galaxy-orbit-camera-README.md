@@ -19,9 +19,11 @@ This stops keyboard crouch/spin from enabling pointer mode or firing Star Bits. 
   - `runtime/src/input/live_controls_engine.cpp`: with `host_menu`, left mouse button sets **A** even when `MouseLeft` is not bound to A (`bind.keyboard.a=Space` only).
 
 Rebuild `Nebula.exe` after pulling these host changes for Settings/HOME left click.
+- **Title screen and other game menus (local fix on top of PR #2):** a mod's injection replaces the whole controller sample, so a left click only reached the game if the mod passed A on. The patched host now also adds Wii **A** after any mod injection while the game's star pointer mode is a menu (title, file select, pause, ...), when player 1's left mouse button is held. Left click in play (Star Bits) is unchanged.
+- **Host link fix:** PR #2's luma_input.cpp called the renderer's native_settings_overlay_visible() / home_menu_visible(), which broke linking of runtime test programs (galaxy_live_controls_engine_tests, galaxy_input_hotplug_tests). It now reads g_mouse.menu_open, which mouse_frame sets from the same two checks.
 
 ### Gravity-up smoothing
-`cam.up` slews toward `player_up()` (`slerp_up`, 14% of angle per frame, cap ~6°/frame). `parallel_transport_dir` picks a stable axis on ~180° flips. Intro locked-camera and 0.4.0 collision smoothing unchanged.
+`cam.up` slews toward `player_up()` (`slerp_up`, 14% of angle per frame, cap ~6°/frame). `parallel_transport_dir` picks a stable axis on ~180° flips. Intro locked-camera and 0.4.0 collision smoothing unchanged. A CameraChange event no longer copies the raw gravity up into cam.up or transports the heading to it, so a sudden gravity flip stays smoothed (local fix on top of PR #2).
 
 ## Tests
 

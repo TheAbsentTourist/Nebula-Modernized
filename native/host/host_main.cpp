@@ -3769,6 +3769,7 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
         mouse.present = window::mod_mouse_seen.load(std::memory_order_relaxed);
         mouse.wheel = static_cast<float>(window::mod_wheel.exchange(0, std::memory_order_relaxed)) / 120.0f;
         mouse.menu_open = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
+        mouse.star_pointer_mode = gStarPointerMode.load(std::memory_order_relaxed);
         galaxy::luma_input::mouse_frame(mouse);
     }
 #endif
