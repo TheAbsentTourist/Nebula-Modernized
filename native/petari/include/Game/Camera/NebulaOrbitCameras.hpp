@@ -1,7 +1,8 @@
 #pragma once
 
 // Which camera types keep a locked angle (galaxy-orbit-camera/source/cameras.lum). Auto-follow cameras hold the
-// player's orbit. Header only, no game dependencies.
+// player's orbit. angleLocked is idle drift only: it must not drop orbit view or mouse look.
+// Header only, no game dependencies.
 
 #include <cstring>
 
@@ -43,6 +44,31 @@ inline bool pointerSelectCamera(const char* kind) {
         return false;
     }
     return std::strcmp(kind, "CAM_TYPE_DPD") == 0 || std::strcmp(kind, "CAM_TYPE_TALK") == 0;
+}
+
+// Talk, pointer, death, and demo cameras show the native view. Gameplay cameras that
+// angleLocked marks for idle drift (parallel with rounding off, fixed eye, slides) keep orbit.
+inline bool nativeSceneCamera(const char* kind) {
+    if (kind == nullptr || kind[0] == '\0') {
+        return false;
+    }
+    return std::strcmp(kind, "CAM_TYPE_TALK") == 0 || std::strcmp(kind, "CAM_TYPE_DPD") == 0 ||
+           std::strcmp(kind, "CAM_TYPE_DEAD") == 0 || std::strcmp(kind, "CAM_TYPE_RAIL_DEMO") == 0 ||
+           std::strcmp(kind, "CAM_TYPE_ANIM") == 0 || std::strcmp(kind, "CAM_TYPE_SPIRAL_DEMO") == 0;
+}
+
+// game_view: menus, demos, cannons, event cameras, and native scene cameras. A locked
+// gameplay camera still orbits; look_on follows !game_view so the host keeps the mouse.
+inline bool orbitYieldsToNativeView(bool has_player, bool pointer_menu, bool yielding, bool event_camera,
+                                    const char* kind) {
+    if (!has_player || pointer_menu || yielding || event_camera) {
+        return true;
+    }
+    return nativeSceneCamera(kind);
+}
+
+inline bool orbitLookOn(bool enabled, bool has_player, bool game_view, bool mod_holds_main) {
+    return enabled && has_player && !game_view && !mod_holds_main;
 }
 
 }  // namespace NebulaOrbit

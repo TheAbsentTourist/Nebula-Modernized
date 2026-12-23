@@ -173,6 +173,7 @@ bool pointerMenuContext(const galaxy::orbit_camera::OrbitHostFrame& host) {
 }
 
 bool lockedCamera(CameraDirector* director);
+const char* currentCameraType(CameraDirector* director);
 
 bool cannonView() {
     return MR::isActiveLauncherCamera() || MR::isActiveLauncherFlightCamera();
@@ -195,22 +196,9 @@ bool yielding() {
 }
 
 bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
-    if (!hasPlayer()) {
-        return true;
-    }
-    if (pointerMenuContext(host)) {
-        return true;
-    }
-    if (yielding()) {
-        return true;
-    }
-    if (director != nullptr && director->isEventCameraActive()) {
-        return true;
-    }
-    if (lockedCamera(director)) {
-        return true;
-    }
-    return false;
+    return orbitYieldsToNativeView(hasPlayer(), pointerMenuContext(host), yielding(),
+                                   director != nullptr && director->isEventCameraActive(),
+                                   currentCameraType(director));
 }
 
 CameraPoseParam* currentPose(CameraDirector* director) {
@@ -420,7 +408,7 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
     galaxy::orbit_camera::OrbitGameBridge bridge{};
     bridge.enabled = settings.enabled;
     bridge.input_active = input_active;
-    bridge.look_on = settings.enabled && hasPlayer() && !game_view && !luma::draw::view::modHoldsMain();
+    bridge.look_on = orbitLookOn(settings.enabled, hasPlayer(), game_view, luma::draw::view::modHoldsMain());
     bridge.look_scale = settings.look_scale;
     bridge.game_view = game_view;
     bridge.menu_inject = game_view || !hasPlayer();
