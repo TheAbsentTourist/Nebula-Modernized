@@ -479,6 +479,131 @@ int main() {
         expect((a.up - b.up).length() < 1.0e-5f, "post-teleport query stays aligned");
     }
 
+    {
+        auto angle_to = [](Vec3f a, Vec3f b) {
+            normalize(&a);
+            normalize(&b);
+            f32 d = a.dot(b);
+            if (d > 1.0f) {
+                d = 1.0f;
+            }
+            if (d < -1.0f) {
+                d = -1.0f;
+            }
+            return acosf(d);
+        };
+
+        Vec3f up = v3(0, 1, 0);
+        Vec3f tilted = v3(0.35f, 0.94f, 0.0f);
+        normalize(&tilted);
+        const Vec3f view = v3(0, 0, 1);
+        Vec3f prev_axis = up.cross(tilted);
+        normalize(&prev_axis);
+        for (s32 i = 0; i < 8; i++) {
+            const f32 before = angle_to(up, tilted);
+            up = slerpUp(up, tilted, 0.35f, 0.2f, view, prev_axis);
+            expect(angle_to(up, tilted) < before - 1.0e-5f, "forward tilt slerpUp decreases angle to target");
+            prev_axis = up.cross(tilted);
+            if (prev_axis.squared() > 1.0e-8f) {
+                normalize(&prev_axis);
+            }
+        }
+        const Vec3f reverse = v3(0, 1, 0);
+        Vec3f reverse_axis = up.cross(reverse);
+        expect(reverse_axis.dot(prev_axis) < 0.0f, "reverse tilt cross opposes previous axis");
+        for (s32 i = 0; i < 12; i++) {
+            const f32 before = angle_to(up, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            up = slerpUp(up, reverse, 0.35f, 0.2f, view, prev_axis);
+            expect(angle_to(up, reverse) < before - 1.0e-5f, "reverse tilt slerpUp decreases angle to target");
+            prev_axis = up.cross(reverse);
+            if (prev_axis.squared() > 1.0e-8f) {
+                normalize(&prev_axis);
+            }
+        }
+
+        Vec3f grav = v3(0, 1, 0);
+        Vec3f twist{};
+        for (s32 i = 0; i < 8; i++) {
+            const f32 before = angle_to(grav, tilted);
+            grav = smoothGravityUp(grav, tilted, view, &twist);
+            expect(angle_to(grav, tilted) < before - 1.0e-6f, "forward tilt smoothGravityUp decreases angle to target");
+        }
+        expect(grav.cross(reverse).dot(twist) < 0.0f || twist.squared() < 1.0e-8f,
+               "reverse gravity cross can oppose stored twist");
+        for (s32 i = 0; i < 16; i++) {
+            const f32 before = angle_to(grav, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            grav = smoothGravityUp(grav, reverse, view, &twist);
+            expect(angle_to(grav, reverse) < before - 1.0e-6f, "reverse tilt smoothGravityUp decreases angle to target");
+        }
+
+        Vec3f dir = v3(0, 0, 1);
+        Vec3f from_up = tilted;
+        const Vec3f oppose = reverse.cross(tilted);
+        const Vec3f transported = parallelTransportDir(dir, from_up, reverse, oppose);
+        const Vec3f shortest = parallelTransportDir(dir, from_up, reverse, Vec3f{});
+        expect((transported - shortest).length() < 1.0e-5f, "parallelTransportDir ignores opposing prev axis on a clear cross");
+        Vec3f step_up = from_up;
+        Vec3f step_dir = dir;
+        Vec3f step_axis = oppose;
+        for (s32 i = 0; i < 10; i++) {
+            const f32 before = angle_to(step_up, reverse);
+            if (before < 1.0e-4f) {
+                break;
+            }
+            const Vec3f next_up = slerpUp(step_up, reverse, 0.4f, 0.25f, step_dir, step_axis);
+            step_dir = parallelTransportDir(step_dir, step_up, next_up, step_axis);
+            expect(angle_to(next_up, reverse) < before - 1.0e-5f, "reverse tilt parallelTransportDir keeps up moving to target");
+            step_axis = step_up.cross(next_up);
+            step_up = next_up;
+        }
+
+        Vec3f heading = v3(0, 0, 1);
+        Vec3f heading_target = v3(0.4f, 0.0f, 0.9f);
+        normalize(&heading_target);
+        Vec3f heading_axis = heading.cross(heading_target);
+        normalize(&heading_axis);
+        heading = blendDir(heading, heading_target, 0.5f, heading_axis);
+        const Vec3f heading_back = v3(0, 0, 1);
+        expect(heading.cross(heading_back).dot(heading_axis) < 0.0f, "reverse heading cross opposes previous axis");
+        f32 prev_heading_angle = angle_to(heading, heading_back);
+        for (s32 i = 0; i < 8; i++) {
+            if (prev_heading_angle < 1.0e-4f) {
+                break;
+            }
+            heading = blendDir(heading, heading_back, 0.35f, heading_axis);
+            const f32 now = angle_to(heading, heading_back);
+            expect(now < prev_heading_angle - 1.0e-5f, "reverse tilt blendDir decreases angle to target");
+            prev_heading_angle = now;
+            heading_axis = heading.cross(heading_back);
+            if (heading_axis.squared() > 1.0e-8f) {
+                normalize(&heading_axis);
+            }
+        }
+        const Vec3f blend_oppose = blendDir(heading_target, heading_back, 0.4f, heading_target.cross(v3(0.2f, 0, 1)));
+        const Vec3f blend_short = blendDir(heading_target, heading_back, 0.4f, Vec3f{});
+        expect((blend_oppose - blend_short).length() < 1.0e-5f, "blendDir ignores opposing prev axis on a clear cross");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0));
+        for (s32 i = 0; i <= 72; i++) {
+            cam.dir = turnDir(cam.dir, cam.up, kPi / 36.0f, 0.0f);
+            cam = stabilizeCamBasis(cam);
+            Vec3f look = cam.dir;
+            look.scale(-1.0f);
+            normalize(&look);
+            Vec3f handed = cam.right.cross(look);
+            expect(handed.dot(cam.pic_up) > 0.99f, "360 yaw stabilizeCamBasis stays right-handed");
+            expect(cam.pic_up.y > 0.0f, "360 yaw stabilizeCamBasis does not invert picture up");
+        }
+    }
+
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
     expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
     expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");

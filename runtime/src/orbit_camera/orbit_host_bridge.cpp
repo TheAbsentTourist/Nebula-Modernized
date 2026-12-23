@@ -83,7 +83,8 @@ OrbitGameBridge load_game_bridge() noexcept {
         out.menu_click_blocked = g_game_menu_click_blocked.load(std::memory_order_relaxed);
         out.game_menu_active = g_game_menu_active.load(std::memory_order_relaxed);
         out.holds_player = g_game_holds_player.load(std::memory_order_relaxed);
-        const std::uint32_t seq2 = g_game_bridge_seq.load(std::memory_order_acquire);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = g_game_bridge_seq.load(std::memory_order_relaxed);
         if (seq1 == seq2) {
             return out;
         }
@@ -91,7 +92,8 @@ OrbitGameBridge load_game_bridge() noexcept {
 }
 
 void store_game_bridge(const OrbitGameBridge& bridge) noexcept {
-    g_game_bridge_seq.fetch_add(1u, std::memory_order_release);
+    g_game_bridge_seq.fetch_add(1u, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     g_game_enabled.store(bridge.enabled, std::memory_order_relaxed);
     g_game_input_active.store(bridge.input_active, std::memory_order_relaxed);
     g_game_look_on.store(bridge.look_on, std::memory_order_relaxed);
@@ -141,7 +143,8 @@ OrbitGameBridge orbit_game_bridge() noexcept {
 }
 
 void publish_orbit_game_look(const OrbitGameLook& look) noexcept {
-    g_game_look_seq.fetch_add(1u, std::memory_order_release);
+    g_game_look_seq.fetch_add(1u, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     g_game_frame_look_on.store(look.on, std::memory_order_relaxed);
     g_game_frame_look_yaw_bits.store(float_bits(look.yaw), std::memory_order_relaxed);
     g_game_frame_look_pitch_bits.store(float_bits(look.pitch), std::memory_order_relaxed);
@@ -158,7 +161,8 @@ OrbitGameLook orbit_game_look() noexcept {
         out.on = g_game_frame_look_on.load(std::memory_order_relaxed);
         out.yaw = bits_float(g_game_frame_look_yaw_bits.load(std::memory_order_relaxed));
         out.pitch = bits_float(g_game_frame_look_pitch_bits.load(std::memory_order_relaxed));
-        const std::uint32_t seq2 = g_game_look_seq.load(std::memory_order_acquire);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = g_game_look_seq.load(std::memory_order_relaxed);
         if (seq1 == seq2) {
             return out;
         }

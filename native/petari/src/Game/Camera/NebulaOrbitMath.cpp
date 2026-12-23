@@ -89,8 +89,10 @@ SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 
     if (axis.squared() < 1.0e-8f) {
         return SlerpUpStep{b, Vec3f(0.0f, 1.0f, 0.0f), 0.0f};
     }
+    // Non-degenerate a.cross(b) is already the right-handed shortest-arc axis.
+    // Flipping it would rotate a away from b. Hemisphere is only for the 180°
+    // branch above, where +axis and -axis reach the same target.
     axis = unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
-    axis = keepHemisphere(axis, prev_axis);
     const f32 total = acosOf(d);
     f32 step = total * FloatUtil::clamp(rate, 0.0f, 1.0f);
     if (max_step > 0.0001f && step > max_step) {
@@ -199,7 +201,7 @@ Vec3f transportWithDir(const Vec3f& v, const Vec3f& from_dir, const Vec3f& to_di
         }
         axis = continuousTwistAxis(a, prev_axis.squared() > 1.0e-8f ? prev_axis : Vec3f(0.0f, 1.0f, 0.0f), prev_axis);
     }
-    axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
+    axis = unitOrDefault(axis, axis);
     return unitOrDefault(rotateAround(v, axis, acosOf(d)), v);
 }
 
@@ -473,7 +475,7 @@ Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& 
     } else if (d < -0.999f) {
         axis = continuousTwistAxis(a, dir, prev_axis);
     } else {
-        axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
+        axis = unitOrDefault(axis, axis);
     }
     const f32 angle = Angle::atan2Radian(s < 0.000001f ? 0.0f : s, d);
     const f32 turn = (s < 0.000001f && d < 0.0f) ? kPi : angle;
@@ -623,11 +625,9 @@ OrbitCam stabilizeCamBasis(const OrbitCam& cam) {
         right = prev_right.squared() > 1.0e-8f ? prev_right : stablePerp(look, next.pic_up);
     }
     next.right = unitOrDefault(right, prev_right.squared() > 1.0e-8f ? prev_right : Vec3f(1.0f, 0.0f, 0.0f));
-    next.right = keepHemisphere(next.right, prev_right);
+    // look.cross(pic_up) already fixes the right-handed frame. Flipping right to
+    // match prev_right after a >180° yaw makes right.cross(look) invert pic_up.
     next.pic_up = unitOrDefault(next.right.cross(look), next.pic_up);
-    if (prev_up.squared() > 1.0e-8f && cam.up.dot(prev_up) >= 0.0f) {
-        next.pic_up = keepHemisphere(next.pic_up, prev_up);
-    }
     next.basis_ready = true;
     return next;
 }
@@ -649,7 +649,7 @@ Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis
         axis = continuousTwistAxis(a, from, prev_axis);
         return unitOrDefault(rotateAround(a, axis, kPi * rate), b);
     }
-    axis = keepHemisphere(unitOrDefault(axis, axis), prev_axis);
+    axis = unitOrDefault(axis, axis);
     const f32 angle = acosOf(dot_ab) * rate;
     return unitOrDefault(rotateAround(a, axis, angle), b);
 }
