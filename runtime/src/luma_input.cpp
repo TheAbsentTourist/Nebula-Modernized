@@ -2073,12 +2073,15 @@ void native_orbit_begin_frame() noexcept {
     if (!game.enabled) {
         g_native_orbit_input_active.store(false, std::memory_order_release);
         g_native_orbit_look_on.store(false, std::memory_order_release);
+        g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
         return;
     }
     const bool remap = game.input_active || game.game_view;
     g_native_orbit_input_active.store(remap, std::memory_order_release);
     if (remap || game.look_on) {
         g_active.store(true, std::memory_order_release);
+    } else {
+        g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
     }
     if (!game.look_on) {
         g_native_orbit_look_on.store(false, std::memory_order_release);

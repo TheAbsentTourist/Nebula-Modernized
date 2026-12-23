@@ -105,25 +105,6 @@ Vec3f gravityUp() {
     return Vec3f(0.0f, 1.0f, 0.0f);
 }
 
-s32 starPointerMode() {
-    if (MR::isStarPointerModeStarPieceTarget()) {
-        return 25;
-    }
-    if (MR::isStarPointerModeMarioLauncher()) {
-        return 25;
-    }
-    if (MR::isStarPointer2PTransparencyMode()) {
-        return 5;
-    }
-    if (MR::isStarPointerModeHomeButton()) {
-        return 0;
-    }
-    if (MR::isStarPointerModeErrorWindow()) {
-        return 1;
-    }
-    return 25;
-}
-
 bool menuActive() {
     if (NebulaSettingsMenu::isShown()) {
         return true;
@@ -223,21 +204,6 @@ bool lockedCamera(CameraDirector* director) {
         return hasStage() && MR::isEventCameraActive();
     }
     return angleLocked(kind, round_left, round_right);
-}
-
-Pose modViewPose() {
-    if (!sCam.ready) {
-        return Pose{};
-    }
-    Pose pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
-    if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
-        const Vec3f dir = sCam.dir;
-        const f32 len = dir.length();
-        if (len > 1e-6f) {
-            pose.eye = sCam.watch + dir * (sPull.dist / len);
-        }
-    }
-    return pose;
 }
 
 Pose gameViewPose(CameraPoseParam* pose) {
