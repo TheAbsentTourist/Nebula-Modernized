@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.0)."""
+"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.1)."""
 import math
 import unittest
 
@@ -9,8 +9,8 @@ TELEPORT = 1000.0
 PULL_GRACE = 3
 PULL_IN = 0.62
 PULL_OUT = 0.08
-UP_SMOOTH_RATE = 0.14
-UP_SMOOTH_MAX = 0.105
+UP_SMOOTH_RATE = 0.22
+UP_SMOOTH_MAX = 0.14
 
 
 def v3(x, y, z):
@@ -66,7 +66,7 @@ def flip_axis_near_180(from_up, view_dir):
 def slerp_up_step(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, view_dir=(0.0, 0.0, 1.0)):
     a, b = normal(from_up), normal(to_up)
     d = max(-1.0, min(1.0, dot(a, b)))
-    if d > 0.9999:
+    if d > 0.9999999:
         return b, (0.0, 1.0, 0.0), 0.0
     axis = cross(a, b)
     if length(axis) < 1e-6 or d < -0.999:
@@ -87,11 +87,14 @@ def slerp_up(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, ref_di
 
 
 def smooth_cam_up(cam, target_up, ref_dir):
+    old_up = cam["up"]
     stepped = slerp_up_step(cam["up"], target_up, UP_SMOOTH_RATE, UP_SMOOTH_MAX, ref_dir)
     nxt = dict(cam)
     nxt["up"] = stepped[0]
     if stepped[2] > 1e-5 and length(stepped[1]) > 1e-5:
         nxt["dir"] = normal(rotate_around(cam["dir"], stepped[1], stepped[2]))
+    elif dot(normal(old_up), normal(nxt["up"])) < 0.9999999:
+        nxt["dir"] = parallel_transport_dir(cam["dir"], old_up, nxt["up"])
     return nxt
 
 
@@ -300,6 +303,32 @@ class OrbitTests(unittest.TestCase):
         d1 = calc_pose_frame(cam, v3(0, 0, 0), v3(40, 0, 398), v3(0, 1, 0))["dir"]
         cam2 = calc_pose_frame(cam, v3(0, 0, 0), v3(400, 0, 0), v3(0, 1, 0))
         self.assertGreater(dot(d1, cam2["dir"]), 0.99)
+
+    def _walk_sphere_elevation(self, deg_per_frame, end_az, tol_rad=0.017):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        up0 = v3(0, 1, 0)
+        cam = snap(watch, eye, up0)
+        off0 = (cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"])
+        elev0 = signed_elevation(off0, up0)
+        az = 0.0
+        while az < end_az - 1e-6:
+            az = min(az + deg_per_frame, end_az)
+            g_up = sphere_up_at(0, az)
+            cam = calc_pose_frame(cam, watch, eye, g_up)
+            off = (cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"])
+            elev = signed_elevation(off, cam["up"])
+            self.assertAlmostEqual(elev, elev0, delta=tol_rad, msg=f"{deg_per_frame}°/frame at az={az}")
+
+    def test_sphere_walk_rates_90deg(self):
+        for rate in (0.1, 0.25, 0.5, 1.0, 2.0):
+            with self.subTest(rate=rate):
+                self._walk_sphere_elevation(rate, 90.0)
+
+    def test_sphere_walk_rates_180deg(self):
+        for rate in (0.1, 0.25, 0.5, 1.0, 2.0):
+            with self.subTest(rate=rate):
+                self._walk_sphere_elevation(rate, 180.0)
 
     def test_sphere_walk_90_keeps_elevation(self):
         watch = v3(0, 0, 0)

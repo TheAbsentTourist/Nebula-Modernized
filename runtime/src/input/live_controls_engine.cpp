@@ -705,6 +705,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     // none.
     if (galaxy::input::mod_actions::any()) {
         std::uint32_t game_held = logic.pressed;
+        // What the pads alone made: pad bindings, and pad/remote motion shakes.
+        std::uint32_t pad_game_held = pad_logic_all.pressed;
+        if (motion_shake_remote || device_shake) pad_game_held |= galaxy::input::game_input_bit(GameInput::Shake);
+        if (motion_shake_nunchuk) pad_game_held |= galaxy::input::game_input_bit(GameInput::NunchukShake);
         const auto also = [&game_held](bool on, GameInput target) {
             if (on) game_held |= galaxy::input::game_input_bit(target);
         };
@@ -733,7 +737,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         }
         const galaxy::input::mod_actions::GameGate gate = galaxy::input::mod_actions::sample(
             frame.host_menu || galaxy::luma_input::text_open(), use_keyboard, keyboard_levels,
-            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held);
+            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held,
+            pad_game_held);
         // A chord's buttons as the game gets them (GameGate, MODQA-053): a mod's Minus+Left no longer pauses the game.
         if ((gate.hide | gate.tap) != 0u) {
             const auto gated = [&gate](bool& button, GameInput target) {

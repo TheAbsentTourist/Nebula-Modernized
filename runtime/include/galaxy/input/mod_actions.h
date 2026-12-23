@@ -101,8 +101,14 @@ inline constexpr std::uint8_t kTapSamples = 2u;
 }
 // `host_menu`: a menu of the host is open, and every action reads up (its presses wait for the menu to close); the
 // game gets its controls as they are. Returns what the game gets of them (GameGate).
+// pad_game_held: the game controls (GameInput bits) the pads alone made this sample (their bindings and pad
+// motion). An unbound chord default of an action whose keyboard default is a mouse button is a pad default: it is read
+// from, and hidden from the game by, these bits only, so keyboard Z (crouch) and Q/E (spin) stay the game's while a
+// gamepad's Z/LT still drives and is hidden by the pointer action. Auto reads the keyboard and pads together, so the
+// keyboard flag alone cannot tell them apart.
 GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels,
-                std::span<const PadLevels> pads, std::uint32_t game_held);
+                std::span<const PadLevels> pads, std::uint32_t game_held,
+                std::uint32_t pad_game_held = 0xFFFFFFFFu);
 
 // The game thread's view. `index` is the action's place in the declared list (luma_input.cpp's handle).
 struct State {

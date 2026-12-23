@@ -31,6 +31,7 @@ var bits_action: input.Action? = none
 var reset_action: input.Action? = none
 var mouse_middle_was: bool = false
 var pull = orbit.pull_start()
+var diag_pose_frame: int = 0
 
 let drift_rate: f32 = 0.02
 let look_idle: f32 = 0.0008
@@ -413,6 +414,9 @@ fn inject_game(bits: bool, aiming: bool) {
     } else if bits {
         pointing = 1
     }
+    if raw.shake != 0 or bits or aiming {
+        log "orbit inject raw_shake={raw.shake} out_shake={shake} bits={bits} aim={aiming} dev={input.device(0)}"
+    }
     let controls = input.Game { buttons: buttons, stick_x: raw.stick_x, stick_y: raw.stick_y,
         pointer_x: mode.pointer_x, pointer_y: mode.pointer_y, pointer_on: pointing as u8,
         shake: shake, device: raw.device, injected: 0 }
@@ -503,6 +507,11 @@ hook after CameraDirector::calcPose() {
         cam.watch = pose.mWatchPos
     }
     cam = orbit.smooth_cam_up(cam, gravity_up, cam.dir)
+    diag_pose_frame = diag_pose_frame + 1
+    if cam.ready and diag_pose_frame >= 60 {
+        diag_pose_frame = 0
+        log "orbit pose grav_y={gravity_up.y} cam_up_y={cam.up.y} cam_dir_z={cam.dir.z}"
+    }
     let up = cam.up
     if locked_camera() {
         cam = orbit.update_locked_cam(cam, pose.mWatchPos, pose.mPos, up)

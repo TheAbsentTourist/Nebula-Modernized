@@ -1898,6 +1898,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         return;
     }
     read.raw = game_of(*sample, device, false);
+    const std::uint32_t host_spin_presses = sample->spin_presses;
+    const std::uint32_t host_sub_spin_presses = sample->sub_spin_presses;
     Injection& injection = g_injections[player];
     bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
@@ -1914,8 +1916,21 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             sample->pointer_on = state.pointer_on;
             sample->pointer[0] = state.pointer_x;
             sample->pointer[1] = state.pointer_y;
-            sample->spin_presses = state.shake;
+            // Mod on_frame injects before this read; keep the host's spin edge from this sample.
+            const std::uint32_t inj_shake = state.shake;
+            sample->spin_presses = inj_shake != 0u ? inj_shake : host_spin_presses;
+            sample->sub_spin_presses = host_sub_spin_presses;
+            // shake is a spin press count, not a held button: deliver the mod's spin once per set.
+            injection.state.shake = 0u;
             injected_pointer = true;
+            if ((host_spin_presses != 0u || inj_shake != 0u || sample->spin_presses != 0u) && g_log != nullptr) {
+                char line[160];
+                std::snprintf(line, sizeof(line),
+                              "orbit game_read host_spin=%u inj_shake=%u out_spin=%u hold=%u set=%u",
+                              host_spin_presses, inj_shake, sample->spin_presses, injection.hold ? 1u : 0u,
+                              injection.set ? 1u : 0u);
+                g_log(line);
+            }
         }
         if (injection.set) {
             injection.set = false;
