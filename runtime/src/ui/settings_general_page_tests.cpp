@@ -77,8 +77,8 @@ int main() {
         check(runtime.language == "French", "language advances among offered languages");
         row(rows, "LANGUAGE").change(render, 1);
         check(runtime.language == "Portuguese", "a language content adds is offered after the game's (P-234)");
-        check(row(rows, "CIRCLE TO SPIN").value == "ON", "circle-to-spin defaults on");
-        row(rows, "CIRCLE TO SPIN").change(render, 1);
+        check(row(rows, "CIRCLE MOVEMENT TO SPIN").value == "ON", "circle-to-spin defaults on");
+        row(rows, "CIRCLE MOVEMENT TO SPIN").change(render, 1);
         check(runtime.modernized_movement.spin_circle == false, "circle-to-spin toggles off");
         check(galaxy::ui::game_language_name("Portuguese") == "PORTUGUESE" && galaxy::ui::game_language_name("German") == "DEUTSCH",
               "an added language shows its name; the game's own their own names");
@@ -91,6 +91,9 @@ int main() {
         row(rows, "DISCORD STATUS").change(render, 1);
         check(!runtime.discord_status, "status action");
         check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
+        check(row(rows, "STAR BIT PICKUP RADIUS").value == "150%", "star bit pickup radius default");
+        row(rows, "STAR BIT PICKUP RADIUS").change(render, 1);
+        check(runtime.modernized_movement.star_bit_pickup_radius_percent == 175u, "star bit pickup radius steps");
         row(rows, "COYOTE TIME").change(render, 1);
         check(!runtime.modernized_movement.coyote_time, "modernization toggle");
         host.discord_offered = false;

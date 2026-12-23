@@ -23,12 +23,15 @@
 #include "Game/Util/PlayerUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
+#include "Game/System/NebulaHost.hpp"
 #include "Game/Util/TriangleFilter.hpp"
 #include <nebula_geometry.hpp>
 
 #include <NebulaGpuTypes.h>
 #include <nebula_math.h>
 #include "Game/System/LumaCore.hpp"
+
+class StarPiece;
 
 namespace {
     // Indexed by the star pointer port that pulled the piece.
@@ -78,6 +81,15 @@ namespace {
     const f32 cThrowArcHeight = 0.0f;
     const f32 cThrowBindCameraDistance = 1500.0f;
     const f32 cGiftManyScale = 2.0f;
+
+    void syncStarPointerPickupRadius(StarPiece* pPiece) {
+        if (!MR::isExistStarPointerTarget(pPiece)) {
+            return;
+        }
+        const u32 percent = NebulaHost::option(NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT);
+        const f32 scale = 0.01f * static_cast<f32>(percent > 0 ? percent : 150u);
+        MR::setStarPointerTargetRadius3d(pPiece, cPointerRadius * scale);
+    }
     const s32 cGoToPlayerDelay = 15;
     const s32 cLaunchGettableDelay = 25;
     const f32 cWaterLaunchScale = 0.5f;
@@ -321,6 +333,7 @@ void StarPiece::changeScale(f32 scale) {
 }
 
 void StarPiece::control() {
+    syncStarPointerPickupRadius(this);
     // With G5's switch on, what startClipped does: one that is not floating or on a rail dies when it leaves sight.
     if (mSeenEdge.update(this) < 0 && !isNerve(GET_NERVE(StarPiece, HostTypeNrvFloating)) &&
         !isNerve(GET_NERVE(StarPiece, HostTypeNrvRailMove))) {

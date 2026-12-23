@@ -176,6 +176,14 @@ int main() {
     write_text(settings_path, "movement.spin_circle=1\ncontrols_version=2\n");
     galaxy::load_runtime_settings_from_file();
     passed &= expect(galaxy::get_runtime_settings().modernized_movement.spin_circle, "movement.spin_circle=1 loads");
+    write_text(settings_path, "movement.star_bit_pickup_radius_percent=200\ncontrols_version=2\n");
+    galaxy::load_runtime_settings_from_file();
+    passed &= expect(galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent == 200u,
+                     "movement.star_bit_pickup_radius_percent loads");
+    write_text(settings_path, "movement.star_bit_pickup_radius_percent=20\ncontrols_version=2\n");
+    galaxy::load_runtime_settings_from_file();
+    passed &= expect(galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent == 50u,
+                     "movement.star_bit_pickup_radius_percent clamps low");
     galaxy::set_background_muted(true);
     passed &= expect(galaxy::background_muted(), "background mute set");
     galaxy::set_background_muted(false);

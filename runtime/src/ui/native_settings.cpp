@@ -786,6 +786,8 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.modernized_movement.faster_hip_drop, b.modernized_movement.faster_hip_drop, out.modernized_movement.faster_hip_drop);
     take(d.modernized_movement.snappier_movement, b.modernized_movement.snappier_movement, out.modernized_movement.snappier_movement);
     take(d.modernized_movement.spin_circle, b.modernized_movement.spin_circle, out.modernized_movement.spin_circle);
+    take(d.modernized_movement.star_bit_pickup_radius_percent, b.modernized_movement.star_bit_pickup_radius_percent,
+         out.modernized_movement.star_bit_pickup_radius_percent);
     return changes;
 }
 
@@ -1748,6 +1750,9 @@ void set_native_settings_visible(bool visible) {
     }
     if (s_native_settings_visible.exchange(visible, std::memory_order_relaxed) != visible) {
         std::cerr << (visible ? "[settings] overlay open" : "[settings] overlay closed") << std::endl;
+#if defined(_WIN32)
+        refresh_native_settings_os_cursor();
+#endif
     }
 }
 
