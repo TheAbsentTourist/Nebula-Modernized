@@ -516,7 +516,9 @@ void afterCalcPose(CameraDirector* director) {
         const f32 target_jump =
             sLastGameViewTargetValid ? (target.eye - sLastGameViewTarget.eye).length() : 0.0f;
         if (target_jump > kGameViewPoseCut && sLastDisplayedValid) {
-            beginGameViewBlend();
+            sBlend = viewBlendIdle();
+            releaseView();
+            sLastDisplayedValid = false;
         }
         sLastGameViewTarget = target;
         sLastGameViewTargetValid = true;
@@ -527,13 +529,8 @@ void afterCalcPose(CameraDirector* director) {
             applyBlendedView(stepped.pose, fov);
             return;
         }
-        if (sLastDisplayedValid) {
-            applyBlendedView(sLastDisplayed, fov);
-            return;
-        }
-        if (sHolding) {
-            releaseView();
-        }
+        releaseView();
+        sLastDisplayedValid = false;
         return;
     }
     sLastGameViewTargetValid = false;
