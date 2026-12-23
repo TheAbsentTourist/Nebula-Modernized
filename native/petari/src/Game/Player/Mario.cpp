@@ -27,6 +27,7 @@
 #include "Game/Player/MarioFreeze.hpp"
 #include "Game/Player/MarioFrontStep.hpp"
 #include "Game/Player/MarioHang.hpp"
+#include "Game/Player/NebulaModernizedJump.hpp"
 #include "Game/Player/MarioMagic.hpp"
 #include "Game/Player/MarioMapCode.hpp"
 #include "Game/Player/MarioMove.hpp"
@@ -362,6 +363,8 @@ void Mario::updateTimers() {
     if (mMovementStates.onGround) {
         mLandTimer++;
     }
+
+    NebulaModernizedJump::tickHipDropJumpWindowOnGround(*this);
 
     if (mLedgeFallTimer != 0) {
         mLedgeFallTimer--;
@@ -1382,6 +1385,7 @@ void Mario::initAfterConst() {
     mHipDropStartAnim = getAnimationStringPointer("ヒップドロップ開始");
     mHipDropAnim = getAnimationStringPointer("ヒップドロップ");
     mHipDropLandAnim = getAnimationStringPointer("ヒップドロップ着地");
+    NebulaModernizedJump::resetHipDropJumpState(*this);
 }
 
 void Mario::writeBackPhyisicalVector() {

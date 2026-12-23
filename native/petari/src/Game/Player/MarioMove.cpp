@@ -7,6 +7,7 @@
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/MarioSkate.hpp"
 #include "Game/Player/MarioState.hpp"
+#include "Game/Player/NebulaModernizedJump.hpp"
 #include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
@@ -113,6 +114,7 @@ void Mario::mainMove() {
     if (startJump) {
         saveLastSafetyTrans();
         tryJump();
+        NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoostAfterTryJump(*this);
         beforeJumping2D();
 
         if (isAnimationRun("その場足踏み上半身")) {

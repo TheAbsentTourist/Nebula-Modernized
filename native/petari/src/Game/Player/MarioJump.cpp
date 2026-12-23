@@ -1673,6 +1673,7 @@ void Mario::procHipDrop() {
     }
 
     if (mActor->mStunTimer != 0) {
+        NebulaModernizedJump::resetHipDropJumpState(*this);
         return;
     }
 
@@ -1704,10 +1705,7 @@ void Mario::procHipDrop() {
                 goto PROC_HIP_DROP_MOVE;
             }
 
-            u16 endLimit = 0xF;
-            if (isAnimationRun("スピンヒップドロップ着地")) {
-                endLimit = 0x2D;
-            }
+            const u16 endLimit = NebulaModernizedJump::hipDropLandStickCancelFrame(*this);
 
             if (mLandTimer > endLimit) {
                 if (isStickOn()) {
@@ -1719,9 +1717,15 @@ void Mario::procHipDrop() {
                 }
             }
 
-            if (mLandTimer > 5 && checkTrgA()) {
+            if (mLandTimer < NebulaModernizedJump::kHipDropJumpPermitBeginFrame && checkTrgA()) {
+                NebulaModernizedJump::registerHipDropJumpPreInput(*this);
+            }
+
+            if (NebulaModernizedJump::shouldEndHipDropLandingForJump(*this, checkTrgA())) {
                 shouldEnd = true;
             }
+
+            NebulaModernizedJump::tickHipDropJumpPreInput(*this);
 
             if (isAnimationTerminate(nullptr) || shouldEnd) {
                 mMovementStates.jumping = false;
@@ -1729,9 +1733,9 @@ void Mario::procHipDrop() {
                 stopAnimation(nullptr, "基本");
                 stopEffect("属性尻ドロップ");
 
-                if (checkTrgA()) {
+                if (NebulaModernizedJump::shouldHipDropLandingTryJump(*this, checkTrgA())) {
                     tryJump();
-                    NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(*this);
+                    NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoostAfterTryJump(*this);
                     return;
                 }
             }
@@ -1743,11 +1747,13 @@ void Mario::procHipDrop() {
             mBrakeFirstTimer = 0;
 
             if (isCurrentFloorSand()) {
+                NebulaModernizedJump::resetHipDropJumpState(*this);
                 changeStatus(mBury);
                 return;
             }
 
             if (isCurrentFloorSink()) {
+                NebulaModernizedJump::resetHipDropJumpState(*this);
                 mMovementStates.jumping = false;
                 mMovementStates.hipDrop = false;
                 stopAnimation(nullptr, "基本");
@@ -1764,12 +1770,14 @@ void Mario::procHipDrop() {
             MR::removeAllClingingKarikari();
 
             if (mFloorCode == 0x1B || mFloorCode == 0x1C || mFloorCode == 9) {
+                NebulaModernizedJump::resetHipDropJumpState(*this);
                 mMovementStates.jumping = false;
                 mMovementStates.hipDrop = false;
                 stopAnimation(nullptr, "基本");
                 return;
             }
 
+            NebulaModernizedJump::onHipDropTouchdown(*this);
             changeAnimationWithAttr(mHipDropLandAnim, 1);
             mHipDropJumpVec = mJumpVec;
             clearSlope();
@@ -1783,6 +1791,12 @@ void Mario::procHipDrop() {
         mJumpVec.zero();
     } else {
         mAirTimer++;
+
+        if (checkTrgA()) {
+            NebulaModernizedJump::registerHipDropJumpPreInput(*this);
+        }
+
+        NebulaModernizedJump::tickHipDropJumpPreInput(*this);
 
         if (MR::isNearZero(mActor->getLastMove())) {
             mHipDropStillTimer++;

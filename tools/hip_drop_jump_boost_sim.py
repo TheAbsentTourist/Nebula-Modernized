@@ -234,6 +234,155 @@ def report_character(table: MarioConst) -> None:
     print(f"Boosted single jump apex: {simulate_hip_drop_boosted(table, boost):.2f} (matches combo within float)")
 
 
+# --- Odyssey-style hip-drop jump window / pre-input timing (mirrors NebulaModernizedJump) ---
+HIP_DROP_JUMP_PERMIT_BEGIN = 5
+HIP_DROP_LAND_CANCEL = 24
+HIP_DROP_JUMP_PERMIT_END = 30
+HIP_DROP_JUMP_PRE_INPUT_BUFFER = 5
+HIP_DROP_SPIN_LAND_CANCEL = 0x2D
+
+
+@dataclass
+class HipDropJumpSimState:
+    window_active: bool = False
+    boost_applied: bool = False
+    pre_input_buffer: int = 0
+    on_ground: bool = True
+    land_timer: int = 0
+    hip_drop_land_anim: bool = False
+    spin_land_anim: bool = False
+    jump_success: bool = False
+
+
+def reset_hip_drop_jump_state(state: HipDropJumpSimState) -> None:
+    state.window_active = False
+    state.boost_applied = False
+    state.pre_input_buffer = 0
+
+
+def on_hip_drop_touchdown(state: HipDropJumpSimState) -> None:
+    state.window_active = True
+    state.boost_applied = False
+    state.land_timer = 0
+
+
+def register_pre_input(state: HipDropJumpSimState) -> None:
+    state.pre_input_buffer = HIP_DROP_JUMP_PRE_INPUT_BUFFER
+
+
+def tick_pre_input(state: HipDropJumpSimState) -> None:
+    if state.pre_input_buffer:
+        state.pre_input_buffer -= 1
+
+
+def tick_ground_window(state: HipDropJumpSimState) -> None:
+    if not state.window_active:
+        return
+    if not state.on_ground:
+        reset_hip_drop_jump_state(state)
+        return
+    if state.land_timer > HIP_DROP_JUMP_PERMIT_END:
+        reset_hip_drop_jump_state(state)
+
+
+def within_permit(state: HipDropJumpSimState) -> bool:
+    if not state.window_active or state.boost_applied:
+        return False
+    return HIP_DROP_JUMP_PERMIT_BEGIN <= state.land_timer <= HIP_DROP_JUMP_PERMIT_END
+
+
+def should_end_landing(state: HipDropJumpSimState, jump_pressed: bool) -> bool:
+    if state.land_timer < HIP_DROP_JUMP_PERMIT_BEGIN:
+        return False
+    if within_permit(state):
+        return jump_pressed or state.pre_input_buffer > 0
+    return jump_pressed
+
+
+def should_try_jump_with_boost(state: HipDropJumpSimState, jump_pressed: bool) -> bool:
+    if not within_permit(state):
+        return False
+    return jump_pressed or state.pre_input_buffer > 0
+
+
+def stick_cancel_frame(state: HipDropJumpSimState) -> int:
+    return HIP_DROP_SPIN_LAND_CANCEL if state.spin_land_anim else HIP_DROP_LAND_CANCEL
+
+
+def simulate_hip_drop_jump_press(press_land_frame: int | None, press_air: bool = False) -> tuple[bool, bool]:
+    state = HipDropJumpSimState()
+    on_hip_drop_touchdown(state)
+    state.hip_drop_land_anim = True
+    boosted = False
+
+    if press_air:
+        register_pre_input(state)
+
+    for frame in range(40):
+        if frame > 0 and state.on_ground:
+            state.land_timer += 1
+
+        jump_pressed = press_land_frame == frame
+        if state.land_timer < HIP_DROP_JUMP_PERMIT_BEGIN and jump_pressed:
+            register_pre_input(state)
+
+        tick_pre_input(state)
+        tick_ground_window(state)
+
+        if state.hip_drop_land_anim and should_end_landing(state, jump_pressed):
+            if should_try_jump_with_boost(state, jump_pressed):
+                state.jump_success = True
+                if within_permit(state):
+                    boosted = True
+                    state.boost_applied = True
+                    reset_hip_drop_jump_state(state)
+                break
+            if jump_pressed:
+                state.jump_success = True
+                break
+
+    return state.jump_success, boosted
+
+
+def test_hip_drop_jump_timing() -> None:
+    ok, boosted = simulate_hip_drop_jump_press(None, press_air=True)
+    assert not ok and not boosted, "T-6 style early air press should expire before permit"
+
+    state = HipDropJumpSimState()
+    on_hip_drop_touchdown(state)
+    state.hip_drop_land_anim = True
+    for frame in range(8):
+        if frame > 0:
+            state.land_timer += 1
+        if frame == 2:
+            register_pre_input(state)
+        tick_pre_input(state)
+        if should_end_landing(state, False) and should_try_jump_with_boost(state, False):
+            assert state.land_timer == HIP_DROP_JUMP_PERMIT_BEGIN
+            print("buffered jump fires on permit begin frame")
+            break
+    else:
+        raise AssertionError("buffered jump did not fire on frame 5")
+
+    _, boosted = simulate_hip_drop_jump_press(HIP_DROP_JUMP_PERMIT_BEGIN)
+    assert boosted, "press on permit begin should boost"
+
+    _, boosted = simulate_hip_drop_jump_press(24)
+    assert boosted, "stick-cancel era (frame 24) still permits boost"
+
+    _, boosted = simulate_hip_drop_jump_press(31)
+    assert not boosted, "frame 31 is past permit end"
+
+    state = HipDropJumpSimState()
+    on_hip_drop_touchdown(state)
+    register_pre_input(state)
+    state.on_ground = False
+    tick_ground_window(state)
+    assert not state.window_active, "leaving ground clears window"
+
+
 if __name__ == "__main__":
     for t in (MARIO, LUIGI):
         report_character(t)
+    test_hip_drop_jump_timing()
+    print("hip_drop_jump_timing tests passed")
