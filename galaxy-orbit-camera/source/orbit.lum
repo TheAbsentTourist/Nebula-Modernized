@@ -104,9 +104,6 @@ fn slerp_up_step(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, view_dir:
     a = normal(a)
     b = normal(b)
     let d = clamp(dot(a, b), -1.0, 1.0)
-    if d > 0.9999999 {
-        return (b, vec3(0.0, 1.0, 0.0), 0.0)
-    }
     var axis = cross(a, b)
     if length(axis) < 0.0001 or d < -0.999 {
         axis = flip_axis_near_180(a, view_dir)
@@ -134,11 +131,9 @@ pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam 
     let stepped = slerp_up_step(cam.up, target_up, up_smooth_rate, up_smooth_max_step, ref_dir)
     var next = cam
     next.up = stepped.0
-    if stepped.2 > 0.00001 and length(stepped.1) > 0.0001 {
-        next.dir = normal(rotate_around(cam.dir, stepped.1, stepped.2))
-    } else if dot(normal(old_up), normal(next.up)) < 0.9999999 {
-        next.dir = parallel_transport_dir(cam.dir, old_up, next.up)
-    }
+    // Carry dir by the rotation up actually made this frame, however small: slow walks tilt up by tiny
+    // amounts per frame, and skipping those left dir fixed in world space.
+    next.dir = parallel_transport_dir(cam.dir, old_up, next.up)
     return next
 }
 
@@ -155,13 +150,19 @@ pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3 {
     b = normal(b)
     let d = clamp(dot(a, b), -1.0, 1.0)
     var axis = cross(a, b)
-    if length(axis) < 0.0001 or d < -0.999 {
+    let s = length(axis)
+    if s < 0.000001 {
+        if d > 0.0 {
+            return dir
+        }
+        axis = flip_axis_near_180(a, dir)
+        if length(axis) < 0.000001 {
+            return dir
+        }
+    } else if d < -0.999 {
         axis = flip_axis_near_180(a, dir)
     }
-    if length(axis) < 0.0001 {
-        return dir
-    }
-    let angle = acos_of(d)
+    let angle = atan2(s, d)
     return normal(rotate_around(dir, axis, angle))
 }
 

@@ -66,8 +66,6 @@ def flip_axis_near_180(from_up, view_dir):
 def slerp_up_step(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, view_dir=(0.0, 0.0, 1.0)):
     a, b = normal(from_up), normal(to_up)
     d = max(-1.0, min(1.0, dot(a, b)))
-    if d > 0.9999999:
-        return b, (0.0, 1.0, 0.0), 0.0
     axis = cross(a, b)
     if length(axis) < 1e-6 or d < -0.999:
         axis = flip_axis_near_180(a, view_dir)
@@ -91,10 +89,7 @@ def smooth_cam_up(cam, target_up, ref_dir):
     stepped = slerp_up_step(cam["up"], target_up, UP_SMOOTH_RATE, UP_SMOOTH_MAX, ref_dir)
     nxt = dict(cam)
     nxt["up"] = stepped[0]
-    if stepped[2] > 1e-5 and length(stepped[1]) > 1e-5:
-        nxt["dir"] = normal(rotate_around(cam["dir"], stepped[1], stepped[2]))
-    elif dot(normal(old_up), normal(nxt["up"])) < 0.9999999:
-        nxt["dir"] = parallel_transport_dir(cam["dir"], old_up, nxt["up"])
+    nxt["dir"] = parallel_transport_dir(cam["dir"], old_up, nxt["up"])
     return nxt
 
 
@@ -102,11 +97,16 @@ def parallel_transport_dir(d, from_up, to_up):
     a, b = normal(from_up), normal(to_up)
     dd = max(-1.0, min(1.0, dot(a, b)))
     axis = cross(a, b)
-    if length(axis) < 1e-6 or dd < -0.999:
+    s_ = length(axis)
+    if s_ < 1e-6:
+        if dd > 0.0:
+            return d
         axis = flip_axis_near_180(a, d)
-    if length(axis) < 1e-6:
-        return d
-    ang = math.acos(dd)
+        if length(axis) < 1e-6:
+            return d
+    elif dd < -0.999:
+        axis = flip_axis_near_180(a, d)
+    ang = math.atan2(s_, dd)
     return normal(rotate_around(d, axis, ang))
 
 
@@ -321,14 +321,28 @@ class OrbitTests(unittest.TestCase):
             self.assertAlmostEqual(elev, elev0, delta=tol_rad, msg=f"{deg_per_frame}°/frame at az={az}")
 
     def test_sphere_walk_rates_90deg(self):
-        for rate in (0.1, 0.25, 0.5, 1.0, 2.0):
+        for rate in (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0):
             with self.subTest(rate=rate):
                 self._walk_sphere_elevation(rate, 90.0)
 
     def test_sphere_walk_rates_180deg(self):
-        for rate in (0.1, 0.25, 0.5, 1.0, 2.0):
+        for rate in (0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0):
             with self.subTest(rate=rate):
                 self._walk_sphere_elevation(rate, 180.0)
+
+    def test_slow_walk_dir_follows_up(self):
+        # 0.01 deg/frame: each up step is far below the old deadzones; dir must still turn with up.
+        watch, eye, up0 = v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0)
+        cam = snap(watch, eye, up0)
+        d0 = cam["dir"]
+        az = 0.0
+        while az < 30.0 - 1e-9:
+            az += 0.01
+            # Tilt up toward the camera (forward/back walk), so dir has to pitch along with it.
+            cam = calc_pose_frame(cam, watch, eye, sphere_up_at(90.0 - az, 90.0))
+        turned = math.degrees(math.acos(max(-1.0, min(1.0, dot(d0, cam["dir"])))))
+        up_turned = math.degrees(math.acos(max(-1.0, min(1.0, dot(up0, cam["up"])))))
+        self.assertAlmostEqual(turned, up_turned, delta=0.5)
 
     def test_sphere_walk_90_keeps_elevation(self):
         watch = v3(0, 0, 0)

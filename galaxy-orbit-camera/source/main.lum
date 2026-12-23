@@ -414,8 +414,8 @@ fn inject_game(bits: bool, aiming: bool) {
     } else if bits {
         pointing = 1
     }
-    if raw.shake != 0 or bits or aiming {
-        log "orbit inject raw_shake={raw.shake} out_shake={shake} bits={bits} aim={aiming} dev={input.device(0)}"
+    if raw.shake != 0 {
+        log "orbit inject raw_shake={raw.shake} out_shake={shake} bits={bits} dev={input.device(0)}"
     }
     let controls = input.Game { buttons: buttons, stick_x: raw.stick_x, stick_y: raw.stick_y,
         pointer_x: mode.pointer_x, pointer_y: mode.pointer_y, pointer_on: pointing as u8,
@@ -510,7 +510,7 @@ hook after CameraDirector::calcPose() {
     diag_pose_frame = diag_pose_frame + 1
     if cam.ready and diag_pose_frame >= 60 {
         diag_pose_frame = 0
-        log "orbit pose grav_y={gravity_up.y} cam_up_y={cam.up.y} cam_dir_z={cam.dir.z}"
+        log "orbit pose grav=({gravity_up.x},{gravity_up.y},{gravity_up.z}) up=({cam.up.x},{cam.up.y},{cam.up.z}) dir=({cam.dir.x},{cam.dir.y},{cam.dir.z})"
     }
     let up = cam.up
     if locked_camera() {

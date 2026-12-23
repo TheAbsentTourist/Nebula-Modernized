@@ -241,8 +241,12 @@ struct Injection {
     const LumaMod* mod = nullptr;  // null: none
     LumaHandle handle = 0;
     bool set = false;              // set since the last read
-    bool hold = false;             // re-apply state each game read until the next inject.set
+    bool hold = false;             // re-apply state each game read until the next inject.set (shake: once)
     LumaInputGame state{};
+    // Host spin edges (Q/E, pad shake) seen on the game's reads since the mod last called inject.set. The game can read
+    // more than once a frame, and only the first read carries the edge, so game_raw keeps showing it to the mod until
+    // the mod's next set. The mod decides whether it becomes a spin (it drops it while firing Star Bits).
+    bool spin_latch = false;
 };
 Injection g_injections[LUMA_INPUT_PLAYERS];  // game thread
 
@@ -1488,6 +1492,7 @@ std::int32_t inject_set(const LumaMod* mod, LumaHandle handle, const LumaInputGa
     }
     injection->state = taken;
     injection->set = true;
+    injection->spin_latch = false;  // the mod read game_raw before this set
     injection->hold = true;
     return LUMA_OK;
 }
@@ -1901,6 +1906,12 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
     const std::uint32_t host_spin_presses = sample->spin_presses;
     const std::uint32_t host_sub_spin_presses = sample->sub_spin_presses;
     Injection& injection = g_injections[player];
+    if (injection.mod != nullptr && host_spin_presses != 0u) {
+        injection.spin_latch = true;
+    }
+    if (injection.spin_latch) {
+        read.raw.shake = 1u;  // game_raw: the mod sees an edge that an earlier read of this frame carried
+    }
     bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
         rest(*sample);  // the keyboard is the player's: the game holds still
@@ -1916,19 +1927,22 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             sample->pointer_on = state.pointer_on;
             sample->pointer[0] = state.pointer_x;
             sample->pointer[1] = state.pointer_y;
-            // Mod on_frame injects before this read; keep the host's spin edge from this sample.
+            // The game reads input before the mod's on frame runs, so the mod's shake is its answer to the edges it
+            // saw through game_raw (spin_latch), Star Bits suppression included. Passing host_spin_presses here as well
+            // would spin once now and again when the mod's echo arrives, and would undo the Star Bits suppression.
             const std::uint32_t inj_shake = state.shake;
-            sample->spin_presses = inj_shake != 0u ? inj_shake : host_spin_presses;
-            sample->sub_spin_presses = host_sub_spin_presses;
-            // shake is a spin press count, not a held button: deliver the mod's spin once per set.
+            sample->spin_presses = static_cast<std::uint8_t>(inj_shake);
+            sample->sub_spin_presses = static_cast<std::uint8_t>(host_sub_spin_presses);  // rest() cleared it; the mod never sets the sub spin
+            // shake is a spin press count, not a held button: the game adds every read's spin_presses
+            // (PlayerInputReader::read). Deliver it once, on the first read after the mod set it; later reads in the
+            // same frame (or before the mod's next set) keep the held buttons and stick but no spin.
             injection.state.shake = 0u;
             injected_pointer = true;
-            if ((host_spin_presses != 0u || inj_shake != 0u || sample->spin_presses != 0u) && g_log != nullptr) {
+            if ((host_spin_presses != 0u || inj_shake != 0u) && g_log != nullptr) {
                 char line[160];
                 std::snprintf(line, sizeof(line),
-                              "orbit game_read host_spin=%u inj_shake=%u out_spin=%u hold=%u set=%u",
-                              host_spin_presses, inj_shake, sample->spin_presses, injection.hold ? 1u : 0u,
-                              injection.set ? 1u : 0u);
+                              "orbit game_read host_spin=%u inj_shake=%u out_spin=%u latch=%u",
+                              host_spin_presses, inj_shake, sample->spin_presses, injection.spin_latch ? 1u : 0u);
                 g_log(line);
             }
         }
