@@ -745,7 +745,8 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     const RuntimeSettings& d = s_runtime_draft;
     const RuntimeSettings& b = s_runtime_base;
     // A setting added to RuntimeSettings is drafted here too: these bindings stop compiling until it is.
-    [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps, orbit_camera] = d;
+    [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps, orbit_camera,
+                                 modernized_movement] = d;
     [[maybe_unused]] const auto& [master, music, sfx, voice, ambience, cutscene, wiimote_speaker, speakers] = d.audio;
     RuntimeSettings scratch{};
     RuntimeSettings& out = live != nullptr ? *live : scratch;
@@ -778,6 +779,13 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.orbit_camera.invert_x, b.orbit_camera.invert_x, out.orbit_camera.invert_x);
     take(d.orbit_camera.invert_y, b.orbit_camera.invert_y, out.orbit_camera.invert_y);
     take(d.orbit_camera.collision, b.orbit_camera.collision, out.orbit_camera.collision);
+    take(d.modernized_movement.original_galaxy, b.modernized_movement.original_galaxy, out.modernized_movement.original_galaxy);
+    take(d.modernized_movement.hip_drop_jump, b.modernized_movement.hip_drop_jump, out.modernized_movement.hip_drop_jump);
+    take(d.modernized_movement.quick_turnaround, b.modernized_movement.quick_turnaround, out.modernized_movement.quick_turnaround);
+    take(d.modernized_movement.coyote_time, b.modernized_movement.coyote_time, out.modernized_movement.coyote_time);
+    take(d.modernized_movement.jump_buffer, b.modernized_movement.jump_buffer, out.modernized_movement.jump_buffer);
+    take(d.modernized_movement.faster_hip_drop, b.modernized_movement.faster_hip_drop, out.modernized_movement.faster_hip_drop);
+    take(d.modernized_movement.snappier_movement, b.modernized_movement.snappier_movement, out.modernized_movement.snappier_movement);
     return changes;
 }
 
@@ -851,6 +859,13 @@ enum class ControlsRow {
     OrbitInvertYaw,
     OrbitInvertPitch,
     OrbitWallPull,
+    MovementOriginalGalaxy,
+    MovementHipDropJump,
+    MovementQuickTurnaround,
+    MovementCoyoteTime,
+    MovementJumpBuffer,
+    MovementFasterHipDrop,
+    MovementSnappier,
     Reset,
 };
 
@@ -956,6 +971,13 @@ std::vector<ControlsRowInfo> controls_rows() {
     rows.push_back({ControlsRow::OrbitInvertYaw});
     rows.push_back({ControlsRow::OrbitInvertPitch});
     rows.push_back({ControlsRow::OrbitWallPull});
+    rows.push_back({ControlsRow::MovementOriginalGalaxy});
+    rows.push_back({ControlsRow::MovementHipDropJump});
+    rows.push_back({ControlsRow::MovementQuickTurnaround});
+    rows.push_back({ControlsRow::MovementCoyoteTime});
+    rows.push_back({ControlsRow::MovementJumpBuffer});
+    rows.push_back({ControlsRow::MovementFasterHipDrop});
+    rows.push_back({ControlsRow::MovementSnappier});
     if (galaxy::is_wii_remote_mode(s_input_mode_draft)) {
         rows.push_back({ControlsRow::WiimoteStatus});
         return rows;
@@ -1504,6 +1526,27 @@ void adjust_native_setting_unlogged(int delta) {
             return;
         case ControlsRow::OrbitWallPull:
             s_runtime_draft.orbit_camera.collision = !s_runtime_draft.orbit_camera.collision;
+            return;
+        case ControlsRow::MovementOriginalGalaxy:
+            s_runtime_draft.modernized_movement.original_galaxy = !s_runtime_draft.modernized_movement.original_galaxy;
+            return;
+        case ControlsRow::MovementHipDropJump:
+            s_runtime_draft.modernized_movement.hip_drop_jump = !s_runtime_draft.modernized_movement.hip_drop_jump;
+            return;
+        case ControlsRow::MovementQuickTurnaround:
+            s_runtime_draft.modernized_movement.quick_turnaround = !s_runtime_draft.modernized_movement.quick_turnaround;
+            return;
+        case ControlsRow::MovementCoyoteTime:
+            s_runtime_draft.modernized_movement.coyote_time = !s_runtime_draft.modernized_movement.coyote_time;
+            return;
+        case ControlsRow::MovementJumpBuffer:
+            s_runtime_draft.modernized_movement.jump_buffer = !s_runtime_draft.modernized_movement.jump_buffer;
+            return;
+        case ControlsRow::MovementFasterHipDrop:
+            s_runtime_draft.modernized_movement.faster_hip_drop = !s_runtime_draft.modernized_movement.faster_hip_drop;
+            return;
+        case ControlsRow::MovementSnappier:
+            s_runtime_draft.modernized_movement.snappier_movement = !s_runtime_draft.modernized_movement.snappier_movement;
             return;
         case ControlsRow::PointerSpeed:
             tuning.pointer_speed = step_float(tuning.pointer_speed, 0.2f, 0.2f, 6.0f);
@@ -6280,6 +6323,20 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
         return std::string("ORBIT INVERT PITCH: ") + on_off(s_runtime_draft.orbit_camera.invert_y);
     case ControlsRow::OrbitWallPull:
         return std::string("ORBIT WALL PULL: ") + on_off(s_runtime_draft.orbit_camera.collision);
+    case ControlsRow::MovementOriginalGalaxy:
+        return std::string("ORIGINAL GALAXY MOVEMENT: ") + on_off(s_runtime_draft.modernized_movement.original_galaxy);
+    case ControlsRow::MovementHipDropJump:
+        return std::string("GROUND-POUND JUMP BOOST: ") + on_off(s_runtime_draft.modernized_movement.hip_drop_jump);
+    case ControlsRow::MovementQuickTurnaround:
+        return std::string("QUICK 180 TURNAROUND: ") + on_off(s_runtime_draft.modernized_movement.quick_turnaround);
+    case ControlsRow::MovementCoyoteTime:
+        return std::string("COYOTE TIME: ") + on_off(s_runtime_draft.modernized_movement.coyote_time);
+    case ControlsRow::MovementJumpBuffer:
+        return std::string("JUMP BUFFER: ") + on_off(s_runtime_draft.modernized_movement.jump_buffer);
+    case ControlsRow::MovementFasterHipDrop:
+        return std::string("FASTER GROUND POUND: ") + on_off(s_runtime_draft.modernized_movement.faster_hip_drop);
+    case ControlsRow::MovementSnappier:
+        return std::string("SNAPPIER MOVEMENT: ") + on_off(s_runtime_draft.modernized_movement.snappier_movement);
     case ControlsRow::PointerSpeed:
         std::snprintf(text, sizeof(text), "POINTER SPEED: %.1f", static_cast<double>(tuning.pointer_speed));
         return text;

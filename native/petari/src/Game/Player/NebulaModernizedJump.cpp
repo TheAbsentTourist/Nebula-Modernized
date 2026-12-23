@@ -2,6 +2,7 @@
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/NebulaModernizedJump.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 
 namespace {
     bool useConnectGravity(
@@ -37,41 +38,6 @@ namespace {
         }
 
         return acc;
-    }
-
-    f32 simulateApexHeight(
-        const MarioConstTable& table,
-        f32 initialUp,
-        u8 jumpKind,
-        u8 invincibleJump,
-        bool jumpHeld = true,
-        bool digitalJump = false,
-        bool atStartFirst = true) {
-        f32 up = initialUp;
-        f32 height = 0.0f;
-        f32 peak = 0.0f;
-        bool atStart = atStartFirst;
-        bool isRising = up > 0.0f;
-
-        for (s32 frame = 0; frame < 500; ++frame) {
-            if (up <= 0.0f && !atStart) {
-                break;
-            }
-
-            height += up;
-            if (height > peak) {
-                peak = height;
-            }
-
-            const bool connect = useConnectGravity(atStart, jumpHeld, digitalJump, isRising, jumpKind, invincibleJump);
-            const f32 gravityScale = connect ? table.mGravityRatioA : 1.0f;
-            const f32 acc = jumpAcceleration(jumpKind, invincibleJump, isRising, table);
-            up -= acc * gravityScale;
-            isRising = up > 0.0f;
-            atStart = false;
-        }
-
-        return peak;
     }
 
     f32 simulateNormalJumpThenSpinAtApex(const MarioConstTable& table) {
@@ -167,9 +133,31 @@ namespace {
 
         return (lo + hi) * 0.5f;
     }
+
+    void endHipDropLand(Mario& mario) {
+        mario.mMovementStates.jumping = false;
+        mario.mMovementStates.hipDrop = false;
+        mario.stopAnimation(nullptr, "基本");
+        mario.stopEffect("属性尻ドロップ");
+    }
+
+    bool inBoostedJumpWindow(u16 landTimer) {
+        return landTimer >= NebulaModernizedMovement::kHipDropJumpPermitBeginFrame &&
+               landTimer <= NebulaModernizedMovement::kHipDropJumpPermitEndFrame;
+    }
+
+    void fireHipDropRecoveryJump(Mario& mario, bool applyBoost) {
+        mario.tryJump();
+        if (applyBoost && mario.mMovementStates.jumping) {
+            NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(mario);
+        }
+    }
 }  // namespace
 
 void NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(Mario& mario) {
+    if (!mario.mMovementStates.jumping) {
+        return;
+    }
     if (mario.mJumpKind != 0 || mario.mInvincibleJump != 0) {
         return;
     }
@@ -183,4 +171,127 @@ void NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(Mario& mario) {
     const Vec3f boostVec = mario.getActor()->mGravityVec * -boost;
     mario.mJumpVec += boostVec;
     mario.addVelocity(boostVec);
+}
+
+void NebulaModernizedJump::resetHipDropJumpState(Mario& mario) {
+    NebulaModernizedMovement::resetHipDropJumpState(mario);
+}
+
+void NebulaModernizedJump::tickHipDropAirbornePreInput(Mario& mario) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost()) {
+        return;
+    }
+    if (mario.mModernizedHipDropPreInputBuffer > 0) {
+        mario.mModernizedHipDropPreInputBuffer--;
+    }
+    if (mario.checkTrgA()) {
+        mario.mModernizedHipDropPreInputBuffer = NebulaModernizedMovement::kHipDropJumpPreInputBufferFrames;
+    }
+}
+
+void NebulaModernizedJump::latchHipDropJumpOnTouchdown(Mario& mario) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost()) {
+        return;
+    }
+    if (mario.mModernizedHipDropPreInputBuffer > 0) {
+        mario.mModernizedHipDropBufferedJumpQueued = true;
+    }
+    mario.mModernizedHipDropPreInputBuffer = 0;
+}
+
+void NebulaModernizedJump::tickHipDropLandingPreInputLatch(Mario& mario) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost()) {
+        return;
+    }
+    if (mario.mLandTimer < NebulaModernizedMovement::kHipDropJumpPermitBeginFrame && mario.checkTrgA()) {
+        mario.mModernizedHipDropBufferedJumpQueued = true;
+    }
+}
+
+void NebulaModernizedJump::clearHipDropJumpStateIfBlocked(Mario& mario) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost()) {
+        return;
+    }
+    resetHipDropJumpState(mario);
+}
+
+void NebulaModernizedJump::onHipDropLandProcExit(Mario& mario, u16 landTimer) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost() || !mario.mMovementStates.onGround) {
+        resetHipDropJumpState(mario);
+        return;
+    }
+
+    mario.mModernizedHipDropPreInputBuffer = 0;
+    mario.mModernizedHipDropBufferedJumpQueued = false;
+
+    if (landTimer <= NebulaModernizedMovement::kHipDropJumpPermitEndFrame) {
+        const u16 remaining = NebulaModernizedMovement::kHipDropJumpPermitEndFrame - landTimer + 1u;
+        mario.mModernizedHipDropPostLandBoostTimer =
+            remaining > 0xFFu ? 0xFFu : static_cast<u8>(remaining);
+    } else {
+        mario.mModernizedHipDropPostLandBoostTimer = 0;
+    }
+}
+
+bool NebulaModernizedJump::tryFinishHipDropLanding(Mario& mario, bool spinLanding, bool& outShouldEnd) {
+    outShouldEnd = false;
+    if (!NebulaModernizedMovement::hipDropJumpBoost()) {
+        return false;
+    }
+
+    const u16 landTimer = mario.mLandTimer;
+    const u16 stickCancelLimit =
+        spinLanding ? NebulaModernizedMovement::kHipDropSpinLandCancelFrame : NebulaModernizedMovement::kHipDropLandCancelFrame;
+
+    if (landTimer > stickCancelLimit) {
+        if (mario.isStickOn()) {
+            outShouldEnd = true;
+        }
+        if (mario.mDrawStates.onSlipFloor) {
+            outShouldEnd = true;
+        }
+    }
+
+    if (landTimer > NebulaModernizedMovement::kHipDropJumpPermitEndFrame) {
+        resetHipDropJumpState(mario);
+    }
+
+    bool jumpPressed = mario.checkTrgA();
+    const bool queuedBoost = mario.mModernizedHipDropBufferedJumpQueued;
+    const bool boostWindow = inBoostedJumpWindow(landTimer);
+
+    if (boostWindow) {
+        if (landTimer == NebulaModernizedMovement::kHipDropJumpPermitBeginFrame && queuedBoost) {
+            outShouldEnd = true;
+            endHipDropLand(mario);
+            mario.mModernizedHipDropBufferedJumpQueued = false;
+            fireHipDropRecoveryJump(mario, true);
+            return true;
+        }
+        if (jumpPressed) {
+            outShouldEnd = true;
+            endHipDropLand(mario);
+            mario.mModernizedHipDropBufferedJumpQueued = false;
+            fireHipDropRecoveryJump(mario, true);
+            return true;
+        }
+        if (queuedBoost && landTimer > NebulaModernizedMovement::kHipDropJumpPermitBeginFrame) {
+            // Latch missed frame 5 only because landing animation ended early; still consume on press below.
+        }
+        return false;
+    }
+
+    if (landTimer > NebulaModernizedMovement::kHipDropJumpPermitEndFrame && jumpPressed) {
+        outShouldEnd = true;
+        endHipDropLand(mario);
+        resetHipDropJumpState(mario);
+        if (spinLanding && landTimer <= NebulaModernizedMovement::kHipDropSpinLandCancelFrame) {
+            fireHipDropRecoveryJump(mario, false);
+        } else if (!spinLanding) {
+            fireHipDropRecoveryJump(mario, false);
+        }
+        return true;
+    }
+
+    return false;
 }

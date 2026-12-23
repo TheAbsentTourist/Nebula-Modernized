@@ -4172,6 +4172,48 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
+    case NEBULA_OPTION_MOVEMENT_ORIGINAL_GALAXY:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.original_galaxy ? 1u : 0u;
+#else
+        return 0u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.hip_drop_jump ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.quick_turnaround ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_COYOTE_TIME:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.coyote_time ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_JUMP_BUFFER:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.jump_buffer ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.faster_hip_drop ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_MOVEMENT_SNAPPIER:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.snappier_movement ? 1u : 0u;
+#else
+        return 1u;
+#endif
     default:
         return 0;
     }

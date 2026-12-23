@@ -774,6 +774,11 @@ public:
     u16 mDamageAfterTimer;  // frames left after damage (decDamageAfterTimer)
     u16 mMoveLockTimer;  // frames movement is held (a throw, a recovery, a warp)
     u16 mHipDropStillTimer;  // frames a hip drop hasn't moved; at 15 it ends
+    u8 mModernizedHipDropPreInputBuffer;
+    u8 mModernizedHipDropPostLandBoostTimer;
+    u8 mModernizedCoyoteTimer;
+    u8 mModernizedJumpPreInputBuffer;
+    bool mModernizedHipDropBufferedJumpQueued;
     u16 mZeroGravityTimer;  // frames of no gravity (a tornado jump, a hip drop's start)
     u16 mTornadoBoostTimer;  // frames left of the tornado jump's boost (TornadoBoostTimer)
     u16 mAirControlInhibitTimer;  // frames of a jump with no air control and no spin

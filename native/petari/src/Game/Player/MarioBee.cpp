@@ -36,6 +36,7 @@ void MarioActor::entryWallWalkMode(const Vec3f& position, const Vec3f& normal) {
         setBlendMtxTimer(2);
         mStunTimer = 5;
         mMario->mMovementStates.jumpBuffered = false;
+        mMario->mModernizedJumpPreInputBuffer = 0;
         mCollisionShadow->mSnapDirection = true;
     }
 }

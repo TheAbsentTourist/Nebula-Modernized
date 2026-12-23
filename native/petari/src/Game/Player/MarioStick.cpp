@@ -166,6 +166,7 @@ bool MarioStick::close() {
     }
 
     getPlayer()->mMovementStates.jumpBuffered = 0;
+    getPlayer()->mModernizedJumpPreInputBuffer = 0;
     mActor->mBindOn = 1;
     playEffectTrans("ハチ花くっつき", mFlowerPos);
     return true;

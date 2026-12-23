@@ -574,6 +574,7 @@ bool MarioWall::close() {
     stopEffect("共通壁手擦り");
     getPlayer()->resetTornado();
     getPlayer()->mMovementStates.jumpBuffered = false;
+    getPlayer()->mModernizedJumpPreInputBuffer = 0;
     return true;
 }
 

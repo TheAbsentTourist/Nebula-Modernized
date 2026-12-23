@@ -487,6 +487,14 @@ enum {
     NEBULA_OPTION_ORBIT_INVERT_Y,
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
+    /* Movement (Nebula-Modernized): 1 restores vanilla Galaxy movement (overrides the toggles below). */
+    NEBULA_OPTION_MOVEMENT_ORIGINAL_GALAXY,
+    NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
+    NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,
+    NEBULA_OPTION_MOVEMENT_COYOTE_TIME,
+    NEBULA_OPTION_MOVEMENT_JUMP_BUFFER,
+    NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP,
+    NEBULA_OPTION_MOVEMENT_SNAPPIER,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */

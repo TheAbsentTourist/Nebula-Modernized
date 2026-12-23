@@ -78,6 +78,18 @@ struct OrbitCameraSettings {
     friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
 };
 
+struct ModernizedMovementSettings {
+    bool original_galaxy = false;
+    bool hip_drop_jump = true;
+    bool quick_turnaround = true;
+    bool coyote_time = true;
+    bool jump_buffer = true;
+    bool faster_hip_drop = true;
+    bool snappier_movement = true;
+
+    friend bool operator==(const ModernizedMovementSettings&, const ModernizedMovementSettings&) = default;
+};
+
 struct RuntimeSettings {
     // Auto: whatever is attached and in use.
     RuntimeInputMode input_mode = RuntimeInputMode::Auto;
@@ -98,6 +110,7 @@ struct RuntimeSettings {
     // The frame counter (runtime_settings.ini: show_fps=off|fps|fps_frame_time).
     ShowFps show_fps = ShowFps::Off;
     OrbitCameraSettings orbit_camera{};
+    ModernizedMovementSettings modernized_movement{};
 
     friend bool operator==(const RuntimeSettings&, const RuntimeSettings&) = default;
 };

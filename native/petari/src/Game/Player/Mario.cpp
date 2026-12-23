@@ -1,4 +1,6 @@
 #include "Game/Camera/NebulaOrbitCamera.hpp"
+#include "Game/Player/NebulaModernizedJump.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Player/Mario.hpp"
 #include "Game/Render/TypedDraw.hpp"
 #include "Game/Animation/XanimeCore.hpp"
@@ -91,6 +93,11 @@ Mario::Mario(MarioActor* pActor) : MarioModule(pActor) {
     mTurnSlipTimer = 0;
     mWeakTurnTimer = 0;
     mZeroGravityTimer = 0;
+    mModernizedHipDropPreInputBuffer = 0;
+    mModernizedHipDropPostLandBoostTimer = 0;
+    mModernizedCoyoteTimer = 0;
+    mModernizedJumpPreInputBuffer = 0;
+    mModernizedHipDropBufferedJumpQueued = false;
     mItemDashTimer = 0;
     mDashChanceTimer = 0;
     mAirControlInhibitTimer = 0;
@@ -1382,6 +1389,8 @@ void Mario::initAfterConst() {
     mHipDropStartAnim = getAnimationStringPointer("ヒップドロップ開始");
     mHipDropAnim = getAnimationStringPointer("ヒップドロップ");
     mHipDropLandAnim = getAnimationStringPointer("ヒップドロップ着地");
+    NebulaModernizedMovement::resetCoyoteAndJumpBuffer(*this);
+    NebulaModernizedJump::resetHipDropJumpState(*this);
 }
 
 void Mario::writeBackPhyisicalVector() {
@@ -1751,8 +1760,10 @@ void Mario::updateGroundInfo() {
     checkMap();
     if (isEnableCheckGround()) {
         bool wasInAir = !mMovementStates.jumping && !mMovementStates.onGround;
+        const bool wasOnGround = mMovementStates.onGround;
 
         mMovementStates.onGround = checkGround();
+        NebulaModernizedMovement::tickCoyoteTime(*this, wasOnGround);
 
         if (mDrawStates.edgePushBack) {
             mEdgePushTimer++;
