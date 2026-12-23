@@ -59,6 +59,7 @@ bool MarioActor::checkBeeWallStick(Vec3f& rVec) {
 
         mStunTimer = 5;
         mMario->mMovementStates.jumpBuffered = false;
+        mMario->mModernizedJumpPreInputBuffer = 0;
         mCollisionShadow->mSnapDirection = true;
 
         return true;

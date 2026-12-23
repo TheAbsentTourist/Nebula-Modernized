@@ -41,6 +41,7 @@ namespace NebulaModernizedMovement {
     bool isCoyoteEligible(const Mario& mario);
     void resetCoyoteAndJumpBuffer(Mario& mario);
     void resetHipDropJumpState(Mario& mario);
+    void tickHipDropPostLandBoostTimer(Mario& mario, bool onGround);
     void tickCoyoteTime(Mario& mario, bool wasOnGround);
     bool consumeCoyoteJump(Mario& mario, bool jumpRequested);
     void onJumpPreInputPressed(Mario& mario);

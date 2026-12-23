@@ -4208,7 +4208,7 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
-    case NEBULA_OPTION_MOVEMENT_SNAPIER:
+    case NEBULA_OPTION_MOVEMENT_SNAPPIER:
 #if defined(NEBULA_HOST_RENDERER)
         return galaxy::get_runtime_settings().modernized_movement.snappier_movement ? 1u : 0u;
 #else

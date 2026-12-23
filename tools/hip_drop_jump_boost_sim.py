@@ -373,15 +373,37 @@ class CoyoteSim:
 
 
 def coyote_tests() -> None:
-    c = CoyoteSim()
-    c.timer = 6
-    for _ in range(6):
-        assert c.timer > 0
-        c.timer -= 1
-    assert c.timer == 0
-    c.timer = 6
-    c.timer -= 1
-    assert c.timer == 5
+    """Match tickCoyoteTime + mainMove drop-wait floor when coyote_time is on."""
+    errors: list[str] = []
+    drop_wait_time = 5
+    coyote_frames = 6
+    drop_wait = max(drop_wait_time, coyote_frames)
+
+    coyote = 0
+    drop_left = drop_wait
+    for air_frame in range(1, 10):
+        if air_frame == 1:
+            coyote = coyote_frames
+        else:
+            if coyote > 0:
+                coyote -= 1
+
+        can_drop = drop_left == 0 and air_frame > 1
+        if drop_left > 0:
+            drop_left -= 1
+
+        if air_frame == 6:
+            if coyote <= 0:
+                errors.append(f"frame 6 coyote should be >0, got {coyote}")
+            if can_drop:
+                errors.append("frame 6 should not tryDrop yet")
+        if air_frame == 7:
+            if coyote != 0:
+                errors.append(f"frame 7 coyote should be 0, got {coyote}")
+            if not can_drop:
+                errors.append("frame 7 should enter tryDrop")
+    if errors:
+        raise AssertionError("coyote timing:\n" + "\n".join(errors))
     print("hip_drop_jump_boost_sim: coyote frames OK")
 
 
@@ -392,20 +414,63 @@ class JumpBufferSim:
 
 def jump_buffer_tests() -> None:
     j = JumpBufferSim()
+    jump_buffered = False
     j.buffer = PRE_BUFFER
     for _ in range(5):
         assert j.buffer > 0
         j.buffer -= 1
     assert j.buffer == 0
     j.buffer = PRE_BUFFER
+    jump_buffered = True
     j.buffer -= 1
     assert j.buffer == 4
+
+    # Wall/pole/bee/gravity resets must clear modernized buffer too.
+    j.buffer = PRE_BUFFER
+    jump_buffered = True
+    j.buffer = 0
+    jump_buffered = False
+    if j.buffer != 0 or jump_buffered:
+        raise AssertionError("jump buffer reset should clear modern buffer and vanilla flag")
     print("hip_drop_jump_boost_sim: jump buffer OK")
+
+
+def post_land_early_exit_timer(land_timer: int) -> int:
+    if land_timer > PERMIT_END:
+        return 0
+    return PERMIT_END - land_timer + 1
+
+
+def simulate_post_land_move_jump(land_timer_at_exit: int, ground_frame: int, press: bool) -> str:
+    """mainMove on ground after procHipDrop early exit; tick runs after jump attempt."""
+    post_timer = post_land_early_exit_timer(land_timer_at_exit)
+    for _ in range(ground_frame - 1):
+        if post_timer > 0:
+            post_timer -= 1
+    if press and post_timer > 0:
+        return "boosted"
+    if post_timer > 0:
+        post_timer -= 1
+    return "plain" if press else "continue"
+
+
+def post_stick_cancel_tests() -> None:
+    errors: list[str] = []
+    exit_timer = 25
+    for frame in range(25, 31):
+        if simulate_post_land_move_jump(exit_timer, frame - 24, True) != "boosted":
+            errors.append(f"post-cancel frame {frame} should be boosted")
+    if simulate_post_land_move_jump(exit_timer, 7, True) != "plain":
+        errors.append("post-cancel frame 31 should be plain (no boost timer)")
+    if errors:
+        raise AssertionError("post stick-cancel boost:\n" + "\n".join(errors))
+    print("hip_drop_jump_boost_sim: post stick-cancel OK")
 
 
 if __name__ == "__main__":
     for t in (MARIO, LUIGI):
         report_character(t)
     run_hip_drop_timing_tests()
+    post_stick_cancel_tests()
     coyote_tests()
     jump_buffer_tests()

@@ -8,6 +8,7 @@
 #include "Game/Player/MarioSkate.hpp"
 #include "Game/Player/MarioState.hpp"
 #include "Game/Camera/NebulaOrbitCamera.hpp"
+#include "Game/Player/NebulaModernizedJump.hpp"
 #include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
@@ -83,6 +84,7 @@ void Mario::mainMove() {
     if (NebulaModernizedMovement::consumeCoyoteJump(*this, isRequestJump || mMovementStates.jumpBuffered)) {
         isRequestJump = true;
         mMovementStates.jumpBuffered = false;
+        mModernizedJumpPreInputBuffer = 0;
     }
 
     if (isRequestJump || mMovementStates.jumpBuffered) {
@@ -122,7 +124,12 @@ void Mario::mainMove() {
 
     if (startJump) {
         saveLastSafetyTrans();
+        const bool hadPostLandHipDropBoost = mModernizedHipDropPostLandBoostTimer > 0;
         tryJump();
+        if (hadPostLandHipDropBoost && mMovementStates.jumping) {
+            NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(*this);
+            mModernizedHipDropPostLandBoostTimer = 0;
+        }
         beforeJumping2D();
 
         if (isAnimationRun("その場足踏み上半身")) {
@@ -134,6 +141,7 @@ void Mario::mainMove() {
     }
 
     if (!mMovementStates.onGround) {
+        NebulaModernizedMovement::tickHipDropPostLandBoostTimer(*this, false);
         if (mDropWaitTimer != 0 && !mMovementStates.slopeSlide && MR::isNearZero(mSlopeMoveVec)) {
             mDropWaitTimer--;
         } else if (!mActor->mInDemo) {
@@ -146,8 +154,17 @@ void Mario::mainMove() {
         mDropWaitTimer = 0;
     } else if (mDrawStates.atEdge) {
         mDropWaitTimer = 0;
-    } else if (mDropWaitTimer < mActor->getConst().getTable()->mDropWaitTime) {
-        mDropWaitTimer = mActor->getConst().getTable()->mDropWaitTime;
+    } else {
+        u16 dropWaitTarget = mActor->getConst().getTable()->mDropWaitTime;
+        if (NebulaModernizedMovement::coyoteTime()) {
+            if (dropWaitTarget < NebulaModernizedMovement::kCoyoteTimeFrames) {
+                dropWaitTarget = NebulaModernizedMovement::kCoyoteTimeFrames;
+            }
+        }
+        if (mDropWaitTimer < dropWaitTarget) {
+            mDropWaitTimer = dropWaitTarget;
+        }
+        NebulaModernizedMovement::tickHipDropPostLandBoostTimer(*this, true);
     }
 
     if (mMoveLockTimer != 0) {

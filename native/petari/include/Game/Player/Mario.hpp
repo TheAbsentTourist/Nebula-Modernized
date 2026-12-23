@@ -775,6 +775,7 @@ public:
     u16 mMoveLockTimer;  // frames movement is held (a throw, a recovery, a warp)
     u16 mHipDropStillTimer;  // frames a hip drop hasn't moved; at 15 it ends
     u8 mModernizedHipDropPreInputBuffer;
+    u8 mModernizedHipDropPostLandBoostTimer;
     u8 mModernizedCoyoteTimer;
     u8 mModernizedJumpPreInputBuffer;
     bool mModernizedHipDropBufferedJumpQueued;

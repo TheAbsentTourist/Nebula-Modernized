@@ -215,6 +215,24 @@ void NebulaModernizedJump::clearHipDropJumpStateIfBlocked(Mario& mario) {
     resetHipDropJumpState(mario);
 }
 
+void NebulaModernizedJump::onHipDropLandProcExit(Mario& mario, u16 landTimer) {
+    if (!NebulaModernizedMovement::hipDropJumpBoost() || !mario.mMovementStates.onGround) {
+        resetHipDropJumpState(mario);
+        return;
+    }
+
+    mario.mModernizedHipDropPreInputBuffer = 0;
+    mario.mModernizedHipDropBufferedJumpQueued = false;
+
+    if (landTimer <= NebulaModernizedMovement::kHipDropJumpPermitEndFrame) {
+        const u16 remaining = NebulaModernizedMovement::kHipDropJumpPermitEndFrame - landTimer + 1u;
+        mario.mModernizedHipDropPostLandBoostTimer =
+            remaining > 0xFFu ? 0xFFu : static_cast<u8>(remaining);
+    } else {
+        mario.mModernizedHipDropPostLandBoostTimer = 0;
+    }
+}
+
 bool NebulaModernizedJump::tryFinishHipDropLanding(Mario& mario, bool spinLanding, bool& outShouldEnd) {
     outShouldEnd = false;
     if (!NebulaModernizedMovement::hipDropJumpBoost()) {

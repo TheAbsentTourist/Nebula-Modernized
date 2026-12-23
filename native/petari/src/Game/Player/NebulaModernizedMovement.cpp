@@ -43,7 +43,7 @@ bool NebulaModernizedMovement::fasterHipDropStart() {
 }
 
 bool NebulaModernizedMovement::snappierMovement() {
-    return featureEnabled(NEBULA_OPTION_MOVEMENT_SNAPIER);
+    return featureEnabled(NEBULA_OPTION_MOVEMENT_SNAPPIER);
 }
 
 std::uint16_t NebulaModernizedMovement::hipDropZeroGrTime(const MarioConstTable& table) {
@@ -103,6 +103,21 @@ void NebulaModernizedMovement::resetCoyoteAndJumpBuffer(Mario& mario) {
 void NebulaModernizedMovement::resetHipDropJumpState(Mario& mario) {
     mario.mModernizedHipDropPreInputBuffer = 0;
     mario.mModernizedHipDropBufferedJumpQueued = false;
+    mario.mModernizedHipDropPostLandBoostTimer = 0;
+}
+
+void NebulaModernizedMovement::tickHipDropPostLandBoostTimer(Mario& mario, bool onGround) {
+    if (!hipDropJumpBoost()) {
+        mario.mModernizedHipDropPostLandBoostTimer = 0;
+        return;
+    }
+    if (!onGround) {
+        mario.mModernizedHipDropPostLandBoostTimer = 0;
+        return;
+    }
+    if (mario.mModernizedHipDropPostLandBoostTimer > 0) {
+        mario.mModernizedHipDropPostLandBoostTimer--;
+    }
 }
 
 void NebulaModernizedMovement::tickCoyoteTime(Mario& mario, bool wasOnGround) {

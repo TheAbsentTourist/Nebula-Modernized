@@ -94,6 +94,7 @@ Mario::Mario(MarioActor* pActor) : MarioModule(pActor) {
     mWeakTurnTimer = 0;
     mZeroGravityTimer = 0;
     mModernizedHipDropPreInputBuffer = 0;
+    mModernizedHipDropPostLandBoostTimer = 0;
     mModernizedCoyoteTimer = 0;
     mModernizedJumpPreInputBuffer = 0;
     mModernizedHipDropBufferedJumpQueued = false;

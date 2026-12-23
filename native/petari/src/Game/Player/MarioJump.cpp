@@ -69,6 +69,7 @@ void Mario::tryJump() {
             }
 
             mMovementStates.jumpBuffered = false;
+            mModernizedJumpPreInputBuffer = 0;
             return;
         }
 
@@ -103,6 +104,7 @@ void Mario::tryJump() {
     mMovementStates.squatLocked = true;
     mMovementStates.slipUpJumped = false;
     mMovementStates.jumpBuffered = false;
+    mModernizedJumpPreInputBuffer = 0;
     mActionStates.jumpTakeoff = true;
     mMovementStates.hipDrop = false;
     mInvincibleJump = 0;
@@ -1071,6 +1073,7 @@ void Mario::initJumpParam() {
     }
 
     mMovementStates.jumpBuffered = false;
+    mModernizedJumpPreInputBuffer = 0;
     mActionStates.rollLanding = false;
     mMovementStates.forcedLaunch = false;
     mActionStates.wallJumpHit = false;
@@ -1171,6 +1174,9 @@ void Mario::procJump(bool atStart) {
         mJumpFrame = mActor->mFrameCount;
         if (NebulaModernizedMovement::jumpPreInputBuffer()) {
             NebulaModernizedMovement::onJumpPreInputPressed(*this);
+            if (isEnableFutureJump()) {
+                mMovementStates.jumpBuffered = true;
+            }
         } else if (isEnableFutureJump()) {
             mMovementStates.jumpBuffered = true;
         }
@@ -1180,6 +1186,9 @@ void Mario::procJump(bool atStart) {
         mJumpFrame = mActor->mFrameCount;
         if (NebulaModernizedMovement::jumpPreInputBuffer()) {
             NebulaModernizedMovement::onJumpPreInputPressed(*this);
+            if (isEnableFutureJump()) {
+                mMovementStates.jumpBuffered = true;
+            }
         } else if (isEnableFutureJump()) {
             mMovementStates.jumpBuffered = true;
         }
@@ -1760,7 +1769,7 @@ void Mario::procHipDrop() {
                     mMovementStates.hipDrop = false;
                     stopAnimation(nullptr, "基本");
                     stopEffect("属性尻ドロップ");
-                    NebulaModernizedJump::resetHipDropJumpState(*this);
+                    NebulaModernizedJump::onHipDropLandProcExit(*this, mLandTimer);
                 }
             }
 

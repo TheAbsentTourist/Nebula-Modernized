@@ -494,7 +494,7 @@ enum {
     NEBULA_OPTION_MOVEMENT_COYOTE_TIME,
     NEBULA_OPTION_MOVEMENT_JUMP_BUFFER,
     NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP,
-    NEBULA_OPTION_MOVEMENT_SNAPIER,
+    NEBULA_OPTION_MOVEMENT_SNAPPIER,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */
