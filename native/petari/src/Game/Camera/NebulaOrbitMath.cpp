@@ -465,19 +465,18 @@ f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin
     return (pulled - at).length();
 }
 
-f32 softenWallPull(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 want, f32 clear) {
+f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 clear) {
     if (clear < 1.0f || want + 1.0f >= clear) {
         return want;
     }
-    const Vec3f to_hit = hit - at;
-    const Vec3f to_eye = eye - at;
-    const f32 hit_len = to_hit.length();
-    const f32 eye_len = to_eye.length();
-    if (hit_len < 1.0f || eye_len < 1.0f) {
+    const Vec3f ray = unitOrDefault(ray_dir, ray_dir);
+    Vec3f normal = hit_normal;
+    if (normal.squared() < 1.0e-8f) {
         return want;
     }
-    const f32 align = unitOrDefault(to_hit, to_hit).dot(unitOrDefault(to_eye, to_eye));
-    if (align < 0.72f && (clear - want) > clear * 0.22f) {
+    normal = unitOrDefault(normal, normal);
+    const f32 facing = fabsf(normal.dot(ray));
+    if (facing < 0.55f && (clear - want) > clear * 0.22f) {
         const f32 floor = clear * 0.74f;
         if (want < floor) {
             return floor;

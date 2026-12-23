@@ -109,7 +109,7 @@ OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bo
 OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate);
 
 f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);
-f32 softenWallPull(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 want, f32 clear);
+f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 clear);
 Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked);
 Vec3f pullIn(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);
 Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir);

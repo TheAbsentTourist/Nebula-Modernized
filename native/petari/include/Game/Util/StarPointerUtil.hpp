@@ -121,6 +121,7 @@ namespace MR {
     bool isStarPointerModeMarioLauncher();
     bool isStarPointerModeHomeButton();
     bool isStarPointerModeErrorWindow();
+    bool isStarPointerPauseMenuActive();
     void enableStarPointerShootStarPiece();
     void disableStarPointerShootStarPiece();
     bool isEnableStarPointerShootStarPiece(s32);

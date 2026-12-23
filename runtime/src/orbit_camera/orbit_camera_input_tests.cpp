@@ -146,7 +146,7 @@ void aim_uses_integrated_pointer_not_host_pin() {
     check(std::fabs(out.pointer_x) > 1e-3f, "aim pointer is not locked to host center");
 }
 
-void pause_menu_via_game_view_forces_pointer() {
+void pause_menu_forces_pointer_with_menu_active() {
     PointerContextQuery query{};
     query.holds_player = true;
     query.menu_active = true;
@@ -154,9 +154,9 @@ void pause_menu_via_game_view_forces_pointer() {
     MenuInjectState state{};
     GameControls raw{};
     raw.pointer_on = 0;
-    check(pointerMenuContext(query), "game_view menu_active treats pause as menu context");
+    check(pointerMenuContext(query), "pause menu_active is menu pointer context");
     GameControls out = injectMenuOrRaw(state, query, false, false, raw);
-    check(out.pointer_on == 1, "stale star mode still forces pointer in menu");
+    check(out.pointer_on == 1, "pause menu forces pointer on without gameplay star mode");
 }
 
 void after_dialogue_play_pointer_off() {
@@ -177,7 +177,7 @@ int main() {
         file_select_no_player_pointer_on();
         pause_menu_pointer_on_without_raw_on();
         aim_uses_integrated_pointer_not_host_pin();
-        pause_menu_via_game_view_forces_pointer();
+        pause_menu_forces_pointer_with_menu_active();
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";

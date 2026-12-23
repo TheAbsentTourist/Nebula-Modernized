@@ -137,14 +137,17 @@ int main() {
     }
 
     {
-        const Vec3f at = v3(0, 0, 0);
-        const Vec3f eye = v3(0, 50, 400);
-        const Vec3f side_hit = v3(180, 40, 120);
-        const f32 clear = (eye - at).length();
-        const f32 raw_want = pullDistance(at, eye, side_hit, 30.0f);
-        const f32 softened = softenWallPull(at, eye, side_hit, raw_want, clear);
-        expect(softened > raw_want, "side wall pull is softened versus head-on strike");
-        expect(softened > clear * 0.7f, "side wall keeps clearance");
+        const Vec3f ray = v3(0, 50, 400);
+        normalize(&ray);
+        const f32 clear = 405.0f;
+        const f32 head_want = 120.0f;
+        const Vec3f head_normal = v3(0, 0, -1);
+        expect(near(softenWallPull(ray, head_normal, head_want, clear), head_want, 0.05f),
+               "head-on strike keeps pull distance");
+        const Vec3f grazing_normal = v3(1, 0, 0);
+        const f32 soft = softenWallPull(ray, grazing_normal, head_want, clear);
+        expect(soft > head_want, "grazing side normal softens pull");
+        expect(soft > clear * 0.7f, "grazing pull keeps clearance");
     }
 
     {

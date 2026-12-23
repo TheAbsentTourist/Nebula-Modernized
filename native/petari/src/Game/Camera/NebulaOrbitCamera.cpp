@@ -118,13 +118,15 @@ Vec3f gravityUp() {
         sGravityUp = raw;
         return sGravityUp;
     }
-    const Vec3f ref = sCam.ready ? sCam.dir : raw;
-    sGravityUp = smoothGravityUp(sGravityUp, raw, ref);
+    sGravityUp = smoothGravityUp(sGravityUp, raw, sCam.dir);
     return sGravityUp;
 }
 
 bool menuActive() {
     if (NebulaSettingsMenu::isShown()) {
+        return true;
+    }
+    if (MR::isStarPointerPauseMenuActive()) {
         return true;
     }
     if (AudSystem* const audio = AudWrap::getSystem(); audio != nullptr) {
@@ -257,33 +259,42 @@ void beginGameViewBlend() {
     }
 }
 
-Vec3f cameraHit(const Vec3f& at, const Vec3f& delta) {
+struct CameraStrike {
+    Vec3f hit{};
+    Vec3f normal{0.0f, 1.0f, 0.0f};
+    bool found = false;
+};
+
+CameraStrike cameraStrike(const Vec3f& at, const Vec3f& delta) {
+    CameraStrike strike{};
+    strike.hit = delta;
     if (hasStage()) {
         const s32 count = Collision::checkStrikeLineToMap(at, delta, 0, nullptr, nullptr);
-        Vec3f best = delta;
-        bool found = false;
         for (s32 i = 0; i < count; i++) {
             if (const HitInfo* const info = Collision::getStrikeInfoMap(static_cast< u32 >(i)); info != nullptr) {
                 if (!MR::isCameraCodeThrough(&info->mParentTriangle)) {
                     const Vec3f hit = info->mHitPos;
-                    if (!found || (hit - at).length() < (best - at).length()) {
-                        best = hit;
-                        found = true;
+                    if (!strike.found || (hit - at).length() < (strike.hit - at).length()) {
+                        strike.hit = hit;
+                        if (const Vec3f* const face = info->mParentTriangle.getFaceNormal(); face != nullptr &&
+                                                                           face->squared() > 1.0e-8f) {
+                            strike.normal = *face;
+                        }
+                        strike.found = true;
                     }
                 }
             }
         }
-        if (found) {
-            return best;
-        }
-    } else {
-        Vec3f n;
-        Vec3f hit;
-        if (MR::getFirstPolyNormalOnLineToMap(&n, at, delta, &hit, nullptr)) {
-            return hit;
-        }
+        return strike;
     }
-    return delta;
+    Vec3f n;
+    Vec3f hit;
+    if (MR::getFirstPolyNormalOnLineToMap(&n, at, delta, &hit, nullptr)) {
+        strike.hit = hit;
+        strike.normal = n;
+        strike.found = true;
+    }
+    return strike;
 }
 
 Vec3f collide(const Vec3f& at, const Vec3f& eye, bool use_collision) {
@@ -295,10 +306,11 @@ Vec3f collide(const Vec3f& at, const Vec3f& eye, bool use_collision) {
     }
     f32 want = clear;
     bool blocked = false;
-    const Vec3f hit = cameraHit(at, delta);
+    const CameraStrike strike = cameraStrike(at, delta);
+    const Vec3f hit = strike.hit;
     if ((hit - at).length() + 1.0f < clear) {
         want = pullDistance(at, eye, hit, 30.0f);
-        want = softenWallPull(at, eye, hit, want, clear);
+        want = softenWallPull(delta, strike.normal, want, clear);
         blocked = want + 1.0f < clear;
     }
     sPull = pullStep(sPull, want, clear, blocked);

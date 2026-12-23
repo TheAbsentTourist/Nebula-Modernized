@@ -972,6 +972,10 @@ namespace MR {
         return ::getStarPointerOnOffController()->isMode(StarPointerMode_ErrorWindow);
     }
 
+    bool isStarPointerPauseMenuActive() {
+        return ::getStarPointerOnOffController()->isMode(StarPointerMode_PauseMenu);
+    }
+
     void enableStarPointerShootStarPiece() {
         StarPointerDirector* director = ::getStarPointerDirector();
         director->mIsAllowP1StarPieceShot = true;

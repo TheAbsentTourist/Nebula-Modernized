@@ -299,15 +299,13 @@ def smooth_gravity_up(smoothed, raw, ref_dir):
     return slerp_up(a, b, rate, adaptive_up_max_step(a, b), ref_dir)
 
 
-def soften_wall_pull(at, eye, hit, want, clear_span):
+def soften_wall_pull(ray_dir, hit_normal, want, clear_span):
     if clear_span < 1.0 or want + 1.0 >= clear_span:
         return want
-    to_hit = (hit[0] - at[0], hit[1] - at[1], hit[2] - at[2])
-    to_eye = (eye[0] - at[0], eye[1] - at[1], eye[2] - at[2])
-    if length(to_hit) < 1.0 or length(to_eye) < 1.0:
-        return want
-    align = dot(normal(to_hit), normal(to_eye))
-    if align < 0.72 and (clear_span - want) > clear_span * 0.22:
+    ray = normal(ray_dir)
+    surface = normal(hit_normal)
+    facing = abs(dot(surface, ray))
+    if facing < 0.55 and (clear_span - want) > clear_span * 0.22:
         floor = clear_span * 0.74
         if want < floor:
             return floor
@@ -740,11 +738,11 @@ class OrbitTests(unittest.TestCase):
     def test_side_wall_pull_softened(self):
         at = v3(0, 0, 0)
         eye = v3(0, 50, 400)
-        side_hit = v3(180, 40, 120)
+        ray = normal((eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]))
         clear_span = length((eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]))
-        hit_span = length((side_hit[0] - at[0], side_hit[1] - at[1], side_hit[2] - at[2]))
-        raw_want = max(40.0, hit_span - 30.0)
-        softened = soften_wall_pull(at, eye, side_hit, raw_want, clear_span)
+        raw_want = 120.0
+        self.assertAlmostEqual(soften_wall_pull(ray, (0, 0, -1), raw_want, clear_span), raw_want)
+        softened = soften_wall_pull(ray, (1, 0, 0), raw_want, clear_span)
         self.assertGreater(softened, raw_want)
         self.assertGreater(softened, clear_span * 0.7)
 

@@ -1983,7 +1983,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         query.holds_player = game.holds_player;
         query.star_pointer_mode = host.star_pointer_mode;
         query.menu_active = game.game_menu_active || host.host_menu_open ||
-                            orbit_input::pointerMenuMode(host.star_pointer_mode) || game.game_view;
+                            orbit_input::pointerMenuMode(host.star_pointer_mode);
         galaxy::orbit_camera::set_orbit_host_pointer_sample(sample->pointer[0], sample->pointer[1]);
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
         g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
