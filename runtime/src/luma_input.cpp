@@ -1188,6 +1188,12 @@ float g_look_pitch = 0.0f;  // g_look_mutex
 std::uint32_t g_look_device = 0u;  // g_look_mutex
 bool g_look_holding = false;       // g_look_mutex
 galaxy::input::LookFrame g_look_frame;  // game thread: the turn of this game frame's reads
+// A mod's injected pointer for player 1 while a look holds the controls, for the present pointer (any thread).
+std::mutex g_injected_present_mutex;
+bool g_injected_present_active = false;  // g_injected_present_mutex
+float g_injected_present_x = 0.0f;       // g_injected_present_mutex
+float g_injected_present_y = 0.0f;       // g_injected_present_mutex
+bool g_injected_present_on = false;      // g_injected_present_mutex
 // An extension's turn (script_look): 1 + its game frame (0: none) and the turn.
 std::uint64_t g_script_look = 0u;  // g_look_mutex
 float g_script_yaw = 0.0f;         // g_look_mutex
@@ -1491,6 +1497,9 @@ std::int32_t inject_end(const LumaMod* mod, LumaHandle handle) {
     if (injection == nullptr) {
         return bad_handle(mod, where);
     }
+    if (injection == &g_injections[0]) {
+        clear_injected_present_pointer();
+    }
     *injection = Injection{};
     g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
     return LUMA_OK;
@@ -1714,6 +1723,9 @@ void mod_gone(void*, const LumaMod* mod) {
     }
     for (Injection& injection : g_injections) {
         if (injection.mod == mod) {
+            if (&injection == &g_injections[0]) {
+                clear_injected_present_pointer();
+            }
             injection = Injection{};
         }
     }
@@ -1875,14 +1887,19 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             rest(*sample);
         }
         read.game = game_of(*sample, device, false);
+        if (player == 0u) {
+            clear_injected_present_pointer();
+        }
         return;
     }
     read.raw = game_of(*sample, device, false);
     Injection& injection = g_injections[player];
+    bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
         rest(*sample);  // the keyboard is the player's: the game holds still
     } else if (injection.mod != nullptr) {
         rest(*sample);
+        injected_pointer = injection.set;
         if (injection.set) {
             const LumaInputGame& state = injection.state;
             sample->buttons = state.buttons;
@@ -1898,6 +1915,20 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         rest(*sample);
     }
     read.game = game_of(*sample, device, injection.mod != nullptr);
+    if (player == 0u) {
+        // While a look holds the controls the present pointer is pinned to the middle (live_controls_engine): the star
+        // head follows the pointer the game got instead, when that is a mod's injection.
+        bool look_holding = false;
+        {
+            const std::lock_guard<std::mutex> lock(g_look_mutex);
+            look_holding = g_look_holding;
+        }
+        if (injected_pointer && look_holding) {
+            publish_injected_present_pointer(sample->pointer[0], sample->pointer[1], sample->pointer_on != 0u);
+        } else {
+            clear_injected_present_pointer();
+        }
+    }
     // A change of device is one after an earlier read: the session's first read names the device, it changes nothing.
     if (device != before && read.reads > 1u) {
         for (ModRecord* record : g_records) {
@@ -1935,6 +1966,36 @@ void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noe
         g_look_device = device;
     }
     g_look_holding = holding;
+}
+
+void publish_injected_present_pointer(float x, float y, bool on) noexcept {
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    g_injected_present_active = true;
+    g_injected_present_x = x;
+    g_injected_present_y = y;
+    g_injected_present_on = on;
+}
+
+void clear_injected_present_pointer() noexcept {
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    g_injected_present_active = false;
+}
+
+bool injected_present_pointer(InjectedPresentPointer& out) noexcept {
+    {
+        const std::lock_guard<std::mutex> lock(g_look_mutex);
+        if (!g_look_holding) {
+            return false;  // no look holds the controls: the controls' present pointer stands
+        }
+    }
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    if (!g_injected_present_active) {
+        return false;
+    }
+    out.x = g_injected_present_x;
+    out.y = g_injected_present_y;
+    out.on = g_injected_present_on;
+    return true;
 }
 
 void script_look(std::uint64_t frame, float yaw, float pitch) noexcept {
