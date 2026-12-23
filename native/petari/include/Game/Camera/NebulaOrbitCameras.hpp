@@ -71,4 +71,10 @@ inline bool orbitLookOn(bool enabled, bool has_player, bool game_view, bool mod_
     return enabled && has_player && !game_view && !mod_holds_main;
 }
 
+// Pull-star rooms (observatory domes and similar) use BlueStarGuidanceCube; vanilla keeps the IR on
+// while star_pointer_mode stays Game (25). Host input uses game_menu_active for pointer_on only.
+inline bool blueStarPullPointerScene(bool in_guidance_cube, bool guidance_disabled, bool talking) {
+    return in_guidance_cube && !guidance_disabled && !talking;
+}
+
 }  // namespace NebulaOrbit

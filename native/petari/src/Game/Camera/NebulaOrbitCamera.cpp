@@ -18,8 +18,10 @@
 #include "Game/System/LumaDrawView.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/System/NebulaMods.hpp"
+#include "Game/Util/AreaObjUtil.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/DemoUtil.hpp"
+#include "Game/Util/EventUtil.hpp"
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Util/MapUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
@@ -423,10 +425,13 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
         bridge.play_aiming = true;
     }
     bridge.menu_click_blocked = sMenuClick.blocked;
+    const bool blue_star_pull =
+        blueStarPullPointerScene(MR::isInAreaObj("BlueStarGuidanceCube", *MR::getPlayerPos()),
+                                 MR::isOnGameEventFlagOffAstroDomeGuidance(), MR::isSystemTalking());
     const bool pointer_scene =
         pointerMenuContext(host) || pointerSelectCamera(currentCameraType(director)) ||
         host.star_pointer_mode == StarPointerMode_BlueStar ||
-        host.star_pointer_mode == StarPointerMode_BlueStarReady;
+        host.star_pointer_mode == StarPointerMode_BlueStarReady || blue_star_pull;
     bridge.game_menu_active = menuActive() || pointer_scene;
     galaxy::orbit_camera::publish_orbit_game_bridge(bridge);
 }

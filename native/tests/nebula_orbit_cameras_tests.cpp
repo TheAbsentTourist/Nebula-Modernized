@@ -66,6 +66,13 @@ int main() {
     expect(!orbitLookOn(true, true, false, true), "mod holding main drops mouse look");
     expect(!orbitLookOn(false, true, false, false), "disabled orbit drops mouse look");
 
+    expect(blueStarPullPointerScene(true, false, false), "guidance cube turns pull-star pointer scene on");
+    expect(!blueStarPullPointerScene(false, false, false), "outside the cube is normal gameplay");
+    expect(!blueStarPullPointerScene(true, true, false), "dome guidance off suppresses pull-star pointer");
+    expect(!blueStarPullPointerScene(true, false, true), "talk suppresses pull-star pointer");
+    const bool pull_yield = orbitYieldsToNativeView(true, false, false, false, "CAM_TYPE_POINT_FIX");
+    expect(!pull_yield, "pull-star room keeps orbit on locked gameplay cameras");
+
     if (sFailures != 0) {
         printf("nebula_orbit_cameras_tests: %d failure(s)\n", sFailures);
         return 1;

@@ -2007,7 +2007,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
 
         galaxy::orbit_camera::GameControls out = raw;
         const bool menu_or_view_inject =
-            game.game_view || game.menu_inject || orbit_input::pointerMenuMode(host.star_pointer_mode) ||
+            game.game_view || game.menu_inject || game.game_menu_active ||
+            orbit_input::pointerMenuMode(host.star_pointer_mode) ||
             orbit_input::grabStarPointerMode(host.star_pointer_mode);
         if (menu_or_view_inject) {
             out = galaxy::orbit_camera::injectMenuOrRaw(g_native_menu_inject, query, mouse_right, mouse_left, raw);
