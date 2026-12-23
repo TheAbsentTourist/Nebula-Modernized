@@ -28,6 +28,15 @@ let up_flip_gentle_step: f32 = 0.048
 let up_flip_ramp_angle: f32 = 0.698132  // ~40 degrees
 let watch_vert_smooth: f32 = 0.20
 let watch_tangent_smooth: f32 = 0.47
+let view_blend_total: int = 27
+let idle_grace_frames: int = 240
+let idle_ramp_frames: int = 165
+let idle_drift_cap: f32 = 0.016
+let flat_up_in_rate: f32 = 0.04
+let flat_up_out_rate: f32 = 0.03
+let flat_steady_dot: f32 = 0.996
+let flat_steady_need: int = 7
+let flat_gravity_min_dot: f32 = 0.50
 
 pub struct Pull {
     ready: bool
@@ -43,8 +52,36 @@ pub struct OrbitCam {
     watch: vec3
 }
 
+pub struct ViewBlend {
+    active: bool
+    frame: int
+    from: Pose
+}
+
+pub struct FlatUpState {
+    weight: f32
+    steady_frames: int
+    steady_norm: vec3
+}
+
 pub fn pull_start() -> Pull {
     return Pull { ready: false, dist: 0.0, hit_frames: 0 }
+}
+
+pub fn view_blend_idle() -> ViewBlend {
+    return ViewBlend {
+        active: false,
+        frame: 0,
+        from: Pose { eye: vec3(0.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0) },
+    }
+}
+
+pub fn view_blend_begin(from: Pose) -> ViewBlend {
+    return ViewBlend { active: true, frame: 0, from: from }
+}
+
+pub fn flat_up_start() -> FlatUpState {
+    return FlatUpState { weight: 0.0, steady_frames: 0, steady_norm: vec3(0.0, 1.0, 0.0) }
 }
 
 pub fn cam_start() -> OrbitCam {
@@ -133,6 +170,95 @@ pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: v
 fn smoothstep01(t: f32) -> f32 {
     let x = clamp(t, 0.0, 1.0)
     return x * x * (3.0 - 2.0 * x)
+}
+
+fn lerp_vec3(a: vec3, b: vec3, t: f32) -> vec3 {
+    let u = clamp(t, 0.0, 1.0)
+    return a + (b - a) * u
+}
+
+pub fn pose_from_orbit(watch: vec3, dir: vec3, dist: f32, up: vec3) -> Pose {
+    let eye = eye_from_dir(watch, dir, dist)
+    return Pose { eye: eye, at: watch, up: picture_up(dir, up) }
+}
+
+pub fn pose_from_game(watch: vec3, eye: vec3, up: vec3) -> Pose {
+    let pair = dir_from_eye(watch, eye)
+    return Pose { eye: eye, at: watch, up: picture_up(pair.0, up) }
+}
+
+pub fn view_blend_step(blend: ViewBlend, to: Pose) -> (Pose, ViewBlend) {
+    if not blend.active {
+        return (to, blend)
+    }
+    var next = blend
+    next.frame = blend.frame + 1
+    let u = smoothstep01(next.frame as f32 / view_blend_total as f32)
+    let look_dir = normal(to.eye - to.at)
+    let up = slerp_up(blend.from.up, to.up, u, 1.0, look_dir)
+    let out = Pose {
+        eye: lerp_vec3(blend.from.eye, to.eye, u),
+        at: lerp_vec3(blend.from.at, to.at, u),
+        up: up,
+    }
+    if next.frame >= view_blend_total {
+        next.active = false
+        return (to, next)
+    }
+    return (out, next)
+}
+
+pub fn idle_drift_rate(idle_frames: int) -> f32 {
+    if idle_frames < idle_grace_frames {
+        return 0.0
+    }
+    let t = (idle_frames - idle_grace_frames) as f32 / idle_ramp_frames as f32
+    return idle_drift_cap * smoothstep01(t)
+}
+
+pub fn flat_up_step(state: FlatUpState, grounded: bool, sample: vec3?, gravity_up: vec3) -> (FlatUpState, f32) {
+    var next = state
+    if not grounded {
+        next.steady_frames = 0
+        next.weight = max(0.0, state.weight - flat_up_out_rate)
+        return (next, next.weight)
+    }
+    guard let ground = sample else {
+        next.steady_frames = 0
+        next.weight = max(0.0, state.weight - flat_up_out_rate)
+        return (next, next.weight)
+    }
+    let g = normal(gravity_up)
+    let gn = normal(ground)
+    if dot(gn, g) < flat_gravity_min_dot {
+        next.steady_frames = 0
+        next.weight = max(0.0, state.weight - flat_up_out_rate)
+        return (next, next.weight)
+    }
+    if state.steady_frames > 0 and dot(gn, state.steady_norm) < flat_steady_dot {
+        next.steady_frames = 1
+        next.steady_norm = gn
+    } else if state.steady_frames == 0 {
+        next.steady_frames = 1
+        next.steady_norm = gn
+    } else {
+        next.steady_frames = state.steady_frames + 1
+        next.steady_norm = gn
+    }
+    if next.steady_frames >= flat_steady_need {
+        next.weight = min(1.0, state.weight + flat_up_in_rate)
+    } else {
+        next.weight = max(0.0, state.weight - flat_up_out_rate)
+    }
+    return (next, next.weight)
+}
+
+pub fn blend_flat_up(gravity_up: vec3, steady_norm: vec3, weight: f32) -> vec3 {
+    if weight < 0.0001 {
+        return gravity_up
+    }
+    let w = clamp(weight, 0.0, 1.0)
+    return normal(slerp_up(gravity_up, steady_norm, w, 1.0, gravity_up))
 }
 
 pub fn adaptive_up_max_step(from_up: vec3, to_up: vec3) -> f32 {
@@ -360,7 +486,7 @@ pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam {
         return cam
     }
     var next = cam
-    next.watch = watch
+    next.watch = smooth_watch_pos(cam.watch, watch, cam.up)
     return next
 }
 
