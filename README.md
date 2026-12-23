@@ -1,12 +1,5 @@
 # Nebula-Modernized
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="installer/assets/nebula-icon-light.svg" />
-    <img src="installer/assets/nebula-icon-dark.svg" alt="Nebula icon by laihco (from upstream Nebula)" width="120" height="120" />
-  </picture>
-</p>
-
 **Nebula-Modernized** is an unofficial, modified fork of [Nebula](https://github.com/keepvaibin/nebula) by
 [keepvaibin](https://github.com/keepvaibin). Upstream Nebula aims to remain an accurate native PC port of
 **Super Mario Galaxy**; this fork keeps that foundation while modifying selected gameplay elements, starting with a
@@ -22,7 +15,7 @@ built-in native C++ orbit camera and mouse/controller camera controls. You need 
 If you want the unmodified, accurate port or official prebuilt releases, use
 [keepvaibin/nebula](https://github.com/keepvaibin/nebula) ([nebula.keepvaibin.com](https://nebula.keepvaibin.com/)).
 
-Not affiliated with or endorsed by Nintendo, keepvaibin, laihco, or SMGCommunity.
+This fork is **not affiliated with main Nebula** ([keepvaibin/nebula](https://github.com/keepvaibin/nebula)) and is not affiliated with or endorsed by keepvaibin, laihco, SMGCommunity, or Nintendo.
 
 ## Changes from upstream
 
@@ -70,7 +63,6 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
 | Linux package | An AppImage (one file that runs as it is), and a folder with `install.sh` that installs Nebula for the current user or as a portable copy. | `installer/package-linux.sh`, `installer/linux/` |
 | macOS app | `Nebula.app`. | `platform/apple/` |
 | LumaKit | The library mod that comes with the game, built from LumaLink's source. | `installer/lumakit/` |
-| Website & assets | The player site, docs and canonical icon masters. | `website/`, `installer/assets/` |
 
 [LumaLink](https://github.com/keepvaibin/lumalink) is a separate app for making, checking and converting mods.
 
@@ -78,8 +70,9 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
 
 - **Upstream Nebula:** [keepvaibin](https://github.com/keepvaibin) created and maintains
   [Nebula](https://github.com/keepvaibin/nebula), the native PC port this fork is based on.
-- **Icons, art and website:** [laihco](https://github.com/laihco) created the Nebula icons, brand artwork and website
-  retained from upstream. No AI was used to generate or create any icons or artwork in this project.
+- **Upstream Nebula branding:** [laihco](https://github.com/laihco) created upstream Nebula's original icons, brand
+  artwork, and website (no AI was used for them). Upstream Nebula's logo, icons, and brand art are not used as
+  Nebula-Modernized's branding and are being removed/replaced in this fork.
 - **Code:** AI tools were used to help write and maintain parts of upstream Nebula's host, renderer, installer, tests
   and documentation, as well as changes in this fork, directed, reviewed and tested by their respective authors.
 - **Game decompilation:** The game's own logic, including Mario's physics, comes from the
