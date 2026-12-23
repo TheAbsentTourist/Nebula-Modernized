@@ -144,6 +144,13 @@ void mod_mouse_at(float x, float y, bool over) noexcept {
     mod_mouse_over.store(over, std::memory_order_relaxed);
     mod_mouse_seen.store(true, std::memory_order_relaxed);
 }
+
+#ifndef _WIN32
+bool game_client_input_focused() noexcept {
+    return mod_mouse_over.load(std::memory_order_relaxed) || mod_mouse_seen.load(std::memory_order_relaxed);
+}
+#endif
+
 // The session's GPU is an NVIDIA RTX (RendererD3D12::initialize): DLSS can be offered.
 std::atomic<bool> rtx_adapter{false};
 

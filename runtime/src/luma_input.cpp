@@ -1992,6 +1992,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
                             orbit_input::pointerMenuMode(host.star_pointer_mode);
         galaxy::orbit_camera::set_orbit_host_pointer_sample(sample->pointer[0], sample->pointer[1]);
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
+        const bool mouse_right = (host.mouse_buttons & LUMA_INPUT_MOUSE_RIGHT) != 0u;
         g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
 
         galaxy::orbit_camera::GameControls raw{};
@@ -2005,8 +2006,11 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         raw.device = static_cast<std::uint8_t>(device);
 
         galaxy::orbit_camera::GameControls out = raw;
-        if (game.game_view || game.menu_inject) {
-            out = galaxy::orbit_camera::injectMenuOrRaw(g_native_menu_inject, query, false, mouse_left, raw);
+        const bool menu_or_view_inject =
+            game.game_view || game.menu_inject || orbit_input::pointerMenuMode(host.star_pointer_mode) ||
+            orbit_input::grabStarPointerMode(host.star_pointer_mode);
+        if (menu_or_view_inject) {
+            out = galaxy::orbit_camera::injectMenuOrRaw(g_native_menu_inject, query, mouse_right, mouse_left, raw);
         } else if (game.input_active) {
             galaxy::orbit_camera::OrbitPlayInject play{};
             play.aiming = game.play_aiming;

@@ -198,10 +198,49 @@ void inject_grab_star_uses_a() {
     galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = 25;
 
     PointerContextQuery query{};
+    query.window_focused = true;
+    query.holds_player = true;
     query.star_pointer_mode = orbit_input::kStarPointerModeBlueStarReady;
     check(pointerMenuContext(query), "BlueStarReady is a pointer select context");
     query.star_pointer_mode = orbit_input::kStarPointerModeBlueStar;
     check(pointerMenuContext(query), "BlueStar is a pointer select context");
+}
+
+void sphere_selector_pointer_when_focused() {
+    PointerContextQuery query{};
+    query.window_focused = true;
+    query.holds_player = true;
+    query.star_pointer_mode = 16;
+    check(pointerMenuContext(query), "Terrace Dome selector is menu pointer context when focused");
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 1;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "focused dome selector keeps pointer on");
+}
+
+void sphere_selector_aim_pointer_held() {
+    PointerContextQuery query{};
+    query.window_focused = true;
+    query.holds_player = true;
+    query.star_pointer_mode = 17;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    GameControls out = injectMenuOrRaw(state, query, true, false, raw);
+    check(out.pointer_on == 1, "right-click held forces pointer on menu inject path");
+}
+
+void dome_mode_unfocused_suppresses_pointer() {
+    PointerContextQuery query{};
+    query.window_focused = false;
+    query.holds_player = true;
+    query.star_pointer_mode = 16;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 1;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 0, "unfocused dome selector hides pointer");
 }
 
 void cannon_confine_encoding() {
@@ -236,6 +275,9 @@ int main() {
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         inject_grab_star_uses_a();
+        sphere_selector_pointer_when_focused();
+        sphere_selector_aim_pointer_held();
+        dome_mode_unfocused_suppresses_pointer();
         cannon_confine_encoding();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";
         return 0;
