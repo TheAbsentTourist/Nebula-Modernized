@@ -229,6 +229,8 @@ void apply_kv(RuntimeSettings& settings, const char* key, const char* value) {
         settings.modernized_movement.faster_hip_drop = value[0] != '0';
     } else if (std::strcmp(key, "movement.snappier_movement") == 0) {
         settings.modernized_movement.snappier_movement = value[0] != '0';
+    } else if (std::strcmp(key, "movement.spin_circle") == 0) {
+        settings.modernized_movement.spin_circle = value[0] != '0';
     } else if (std::strcmp(key, "language") == 0) {
         // "auto", or a language's name in any case ("english", "Portuguese"): kept as its folders spell it.
         std::string name(value);
@@ -756,6 +758,7 @@ bool save_runtime_settings_to_file() {
                  << "movement.jump_buffer=" << (settings.modernized_movement.jump_buffer ? 1 : 0) << '\n'
                  << "movement.faster_hip_drop=" << (settings.modernized_movement.faster_hip_drop ? 1 : 0) << '\n'
                  << "movement.snappier_movement=" << (settings.modernized_movement.snappier_movement ? 1 : 0) << '\n'
+                 << "movement.spin_circle=" << (settings.modernized_movement.spin_circle ? 1 : 0) << '\n'
                  << input::format_controls_settings(input::get_controls_config())
                  << input::mod_actions::format_settings();
         if (!contents) {

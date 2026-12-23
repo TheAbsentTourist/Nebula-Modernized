@@ -77,6 +77,9 @@ int main() {
         check(runtime.language == "French", "language advances among offered languages");
         row(rows, "LANGUAGE").change(render, 1);
         check(runtime.language == "Portuguese", "a language content adds is offered after the game's (P-234)");
+        check(row(rows, "CIRCLE TO SPIN").value == "ON", "circle-to-spin defaults on");
+        row(rows, "CIRCLE TO SPIN").change(render, 1);
+        check(runtime.modernized_movement.spin_circle == false, "circle-to-spin toggles off");
         check(galaxy::ui::game_language_name("Portuguese") == "PORTUGUESE" && galaxy::ui::game_language_name("German") == "DEUTSCH",
               "an added language shows its name; the game's own their own names");
         row(rows, "LANGUAGE").change(render, -1);

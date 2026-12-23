@@ -85,6 +85,7 @@ struct ModernizedMovementSettings {
     bool jump_buffer = true;
     bool faster_hip_drop = true;
     bool snappier_movement = true;
+    bool spin_circle = true;
 
     friend bool operator==(const ModernizedMovementSettings&, const ModernizedMovementSettings&) = default;
 };

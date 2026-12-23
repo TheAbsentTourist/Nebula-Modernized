@@ -779,6 +779,12 @@ public:
     u8 mModernizedCoyoteTimer;
     u8 mModernizedJumpPreInputBuffer;
     bool mModernizedHipDropBufferedJumpQueued;
+    f32 mModernizedCircleSpinAccum;
+    f32 mModernizedCircleSpinPrevSampleAngle;
+    u8 mModernizedCircleSpinWindowFrames;
+    s8 mModernizedCircleSpinWinding;
+    u8 mModernizedCircleSpinCooldown;
+    bool mModernizedCircleSpinHasPrevAngle;
     u16 mZeroGravityTimer;  // frames of no gravity (a tornado jump, a hip drop's start)
     u16 mTornadoBoostTimer;  // frames left of the tornado jump's boost (TornadoBoostTimer)
     u16 mAirControlInhibitTimer;  // frames of a jump with no air control and no spin
