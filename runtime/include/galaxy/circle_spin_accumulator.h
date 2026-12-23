@@ -17,9 +17,11 @@ inline constexpr std::uint8_t kCircleSpinMaxStallFrames = 12u;
 // Total frames from first rotation step through holds (covers slow WASD octagons).
 // Eight octants at six hold frames each (48) plus rotation steps (~8).
 inline constexpr std::uint8_t kCircleSpinMaxGestureFrames = 56u;
-// Quick-turnaround is suppressed only during a multi-step curved gesture past ~180°.
-inline constexpr float kCircleSpinQuickTurnSuppressMinRadians = 3.2f;
-inline constexpr std::uint8_t kCircleSpinQuickTurnSuppressMinSteps = 3u;
+// Quick-turnaround is suppressed during a multi-step curved gesture once the stick has swept
+// ~180° with consistent winding (W->D->S mid-spin must not fire a skid before the circle completes).
+// A single-frame ~180° snap stays eligible for intentional turnaround skid.
+inline constexpr float kCircleSpinQuickTurnSuppressMinRadians = 3.0f;
+inline constexpr std::uint8_t kCircleSpinQuickTurnSuppressMinSteps = 2u;
 
 struct CircleSpinAccumulatorState {
     float accumulatedRadians = 0.0f;

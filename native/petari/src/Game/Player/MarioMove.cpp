@@ -334,7 +334,8 @@ void Mario::mainMove() {
         }
     } else {
         const bool turnSlipArmed = mMovementStates.turnStickNeutral || directOppositeStick;
-        if (turnSlipMoveOk && turnSlipArmed && turnSlipOpposite) {
+        if (turnSlipMoveOk && turnSlipArmed && turnSlipOpposite &&
+            !NebulaModernizedMovement::isCircleSpinGestureInProgress(*this)) {
             if (mMovementStates.onSkatableFloor) {
                 keepFront = true;
             }

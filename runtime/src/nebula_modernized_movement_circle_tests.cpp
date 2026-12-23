@@ -8,6 +8,8 @@
 namespace {
 using galaxy::modernized::CircleSpinAccumulatorState;
 using galaxy::modernized::kCircleSpinPostTriggerCooldownFrames;
+using galaxy::modernized::kCircleSpinQuickTurnSuppressMinRadians;
+using galaxy::modernized::kCircleSpinQuickTurnSuppressMinSteps;
 using galaxy::modernized::kCircleSpinRequiredRadians;
 using galaxy::modernized::circle_spin_gesture_has_progress;
 using galaxy::modernized::circle_spin_suppresses_quick_turn;
@@ -115,6 +117,51 @@ bool simulate_uniform_circle(int steps, float stepRadians, float magnitude) {
     }
     return false;
 }
+
+float wasd_angle(int octantIndex) {
+    static const float dirs[8][2] = {
+        {1.0f, 0.0f},
+        {1.0f, 1.0f},
+        {0.0f, 1.0f},
+        {-1.0f, 1.0f},
+        {-1.0f, 0.0f},
+        {-1.0f, -1.0f},
+        {0.0f, -1.0f},
+        {1.0f, -1.0f},
+    };
+    const int idx = ((octantIndex % 8) + 8) % 8;
+    return std::atan2(dirs[idx][1], dirs[idx][0]);
+}
+
+bool simulate_wasd_key_swirl(const int* octantSequence, int sequenceLength, int framesPerKey, float magnitude,
+                             CircleSpinAccumulatorState* outStateAtEnd = nullptr) {
+    CircleSpinAccumulatorState state{};
+    for (int i = 0; i < sequenceLength; ++i) {
+        const float angle = wasd_angle(octantSequence[i]);
+        for (int hold = 0; hold < framesPerKey; ++hold) {
+            (void)step_circle_spin_accumulator(state, angle, magnitude, true);
+        }
+    }
+    if (outStateAtEnd != nullptr) {
+        *outStateAtEnd = state;
+    }
+    return state.accumulatedRadians >= kCircleSpinRequiredRadians;
+}
+
+bool wasd_circle_suppresses_before_spin(int framesPerStep, int windingSign, float magnitude) {
+    CircleSpinAccumulatorState state{};
+    for (int step = 0; step < 8; ++step) {
+        const int idx = windingSign > 0 ? step : (8 - step) % 8;
+        const float angle = wasd_angle(idx);
+        for (int hold = 0; hold < framesPerStep; ++hold) {
+            (void)step_circle_spin_accumulator(state, angle, magnitude, true);
+            if (step == 4 && hold == 0 && !circle_spin_suppresses_quick_turn(state)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 }  // namespace
 
 int main() {
@@ -130,7 +177,43 @@ int main() {
         for (int windingSign : {1, -1}) {
             for (int hold : {3, 4, 5, 6}) {
                 check(run_wasd_circle(hold, windingSign, magnitude), "WASD octagon circle should trigger spin");
+                check(wasd_circle_suppresses_before_spin(hold, windingSign, magnitude),
+                      "WASD circle suppresses turnaround skid before opposite octant");
             }
+        }
+
+        {
+            const int wds[] = {2, 0, 6};
+            CircleSpinAccumulatorState mid{};
+            (void)simulate_wasd_key_swirl(wds, 3, 1, magnitude, &mid);
+            check(mid.windowFrames >= kCircleSpinQuickTurnSuppressMinSteps, "W->D->S uses multiple rotation steps");
+            check(mid.accumulatedRadians >= kCircleSpinQuickTurnSuppressMinRadians,
+                  "W->D->S sweeps ~180 before opposite");
+            check(circle_spin_suppresses_quick_turn(mid), "fast W->D->S suppresses turnaround skid mid-swirl");
+            check(simulate_steps({0.0f, kPi}, magnitude) == 0, "linear WASD W then S is one reversal step");
+            CircleSpinAccumulatorState flip{};
+            check(!step_circle_spin_accumulator(flip, 0.0f, magnitude, true), "seed W");
+            check(!step_circle_spin_accumulator(flip, kPi, magnitude, true), "seed S does not spin");
+            check(!circle_spin_suppresses_quick_turn(flip), "direct W->S reversal does not suppress turnaround");
+        }
+
+        {
+            CircleSpinAccumulatorState analogHalf{};
+            float angle = 0.0f;
+            const float step = kTwoPi / 16.0f;
+            bool sawHalfTurnSuppress = false;
+            for (int i = 0; i < 17; ++i) {
+                if (i > 0) {
+                    angle = wrap_pi(angle + step);
+                }
+                (void)step_circle_spin_accumulator(analogHalf, angle, magnitude, true);
+                if (analogHalf.accumulatedRadians >= kCircleSpinQuickTurnSuppressMinRadians &&
+                    analogHalf.windowFrames >= kCircleSpinQuickTurnSuppressMinSteps) {
+                    sawHalfTurnSuppress = true;
+                    break;
+                }
+            }
+            check(sawHalfTurnSuppress, "analog swirl suppresses skid at ~180 before full circle");
         }
 
         constexpr float fastStep = kTwoPi / 16.0f;
@@ -224,15 +307,11 @@ int main() {
 
         {
             CircleSpinAccumulatorState deepState{};
-            const float octant = kPi / 4.0f;
-            float deepAngle = 0.0f;
-            for (int i = 0; i < 6; ++i) {
-                if (i > 0) {
-                    deepAngle = wrap_pi(deepAngle + octant);
-                }
-                (void)step_circle_spin_accumulator(deepState, deepAngle, magnitude, true);
+            for (int step = 0; step <= 4; ++step) {
+                (void)step_circle_spin_accumulator(deepState, wasd_angle(step), magnitude, true);
             }
-            check(circle_spin_suppresses_quick_turn(deepState), "deep multi-step curve suppresses quick turn");
+            check(circle_spin_suppresses_quick_turn(deepState),
+                  "WASD semicircle to opposite octant suppresses quick turn");
         }
 
         CircleSpinAccumulatorState state{};
