@@ -19,6 +19,9 @@ bool pointerMenuContext(const PointerContextQuery& query) noexcept {
     if (!query.window_focused) {
         return false;
     }
+    if (query.menu_inject) {
+        return true;
+    }
     if (!query.holds_player) {
         return true;
     }

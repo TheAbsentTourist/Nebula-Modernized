@@ -985,6 +985,7 @@ typedef struct NebulaOrbitGameBridge {
     uint8_t play_bits;
     uint8_t menu_click_blocked;
     uint8_t game_menu_active;
+    uint8_t holds_player;
     float look_scale;
     float pointer_x;
     float pointer_y;

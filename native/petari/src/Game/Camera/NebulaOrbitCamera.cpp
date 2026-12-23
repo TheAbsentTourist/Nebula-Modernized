@@ -304,6 +304,7 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
     bridge.look_scale = settings.look_scale;
     bridge.game_view = game_view;
     bridge.menu_inject = game_view || !hasPlayer();
+    bridge.holds_player = hasPlayer();
     if (!game_view && input_active) {
         bridge.play_aiming = sPlayAiming;
         bridge.play_bits = sPlayBits;
