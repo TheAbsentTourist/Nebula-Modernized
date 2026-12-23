@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "orbit_camera_input.hpp"
-
-#include "Game/Camera/NebulaOrbitModes.hpp"
+#include "galaxy/orbit_camera/orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_input_modes.hpp"
 #include "galaxy/native_input.h"
 
 #include <iostream>
@@ -24,11 +23,11 @@ void check(bool value, const char* message) {
 }
 
 void pointer_menu_modes() {
-    check(NebulaOrbit::pointerMenuMode(4), "mode 4 is menu pointer");
-    check(NebulaOrbit::pointerMenuMode(7), "mode 7 is menu pointer");
-    check(!NebulaOrbit::pointerMenuMode(25), "mode 25 is gameplay");
-    check(NebulaOrbit::pointerMenuMode(16), "mode 16 is menu pointer");
-    check(!NebulaOrbit::pointerMenuMode(-1), "negative mode is not menu");
+    check(orbit_input::pointerMenuMode(4), "mode 4 is menu pointer");
+    check(orbit_input::pointerMenuMode(7), "mode 7 is menu pointer");
+    check(!orbit_input::pointerMenuMode(25), "mode 25 is gameplay");
+    check(orbit_input::pointerMenuMode(16), "mode 16 is menu pointer");
+    check(!orbit_input::pointerMenuMode(-1), "negative mode is not menu");
 }
 
 void menu_click_held_into_menu() {

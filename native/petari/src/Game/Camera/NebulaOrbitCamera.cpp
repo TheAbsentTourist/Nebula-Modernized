@@ -1,5 +1,6 @@
 #include "Game/Camera/NebulaOrbitCamera.hpp"
 
+#include "Game/AudioLib/AudSystem.hpp"
 #include "Game/AudioLib/AudWrap.hpp"
 #include "Game/Camera/Camera.hpp"
 #include "Game/Camera/CameraDirector.hpp"
@@ -253,7 +254,7 @@ Vec3f cameraHit(const Vec3f& at, const Vec3f& delta) {
         bool found = false;
         for (s32 i = 0; i < count; i++) {
             if (const HitInfo* const info = Collision::getStrikeInfoMap(static_cast< u32 >(i)); info != nullptr) {
-                if (!MR::isCameraCodeThrough(info->mParentTriangle)) {
+                if (!MR::isCameraCodeThrough(&info->mParentTriangle)) {
                     const Vec3f hit = info->mHitPos;
                     if (!found || (hit - at).length() < (best - at).length()) {
                         best = hit;
@@ -343,8 +344,6 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
         bridge.pointer_x = sMode.pointer_x;
         bridge.pointer_y = sMode.pointer_y;
     }
-    bridge.menu_was = sMenuWas;
-    bridge.menu_left_was = sMenuLeftWas;
     bridge.menu_click_blocked = sMenuClick.blocked;
     bridge.game_menu_active = menuActive();
     galaxy::orbit_camera::publish_orbit_game_bridge(bridge);
@@ -514,7 +513,7 @@ void afterCalcPose(CameraDirector* director) {
     const bool game_view = gameViewActive(host);
 
     if (game_view) {
-        if (const Pose target = gameViewPose(pose); sBlend.active) {
+        if (const Pose target = gameViewPose(pose); sBlend.active && sLastDisplayedValid) {
             const ViewBlendStep stepped = viewBlendStep(sBlend, target);
             sBlend = stepped.blend;
             applyBlendedView(stepped.pose, fov);

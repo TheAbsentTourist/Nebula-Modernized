@@ -549,7 +549,8 @@ void Mario::fixHeadFrontVecByGravity() {
         rotateHeadVecSpeedByGravity = mActor->getConst().getTable()->mRotateHeadVecSpeedByGravityS;
     }
 
-    if (mCameraTurnHold && mTargetWalkSpeedIndex != 0 && (mMovementStates.onGround || !mMovementStates.jumping)) {
+    if (mCameraTurnHold && mTargetWalkSpeedIndex != 0 && (mMovementStates.onGround || !mMovementStates.jumping) &&
+        !(orbitView && stickOn)) {
         if (mDrawStates.moveDirKept) {
             Vec3f vec(mAirGravityVec);
             if (MR::normalizeOrZero(&vec)) {

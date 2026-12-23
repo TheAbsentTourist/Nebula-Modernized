@@ -1,9 +1,24 @@
-// Host ↔ game orbit camera state (atomics): menu pointer context from the host each frame; play
-// inject and look mode from the game each update. Linked in the game module and nebula_native_host.
+// Host ↔ game orbit camera state: storage in the host (orbit_host_bridge.cpp); the game module
+// forwards through NebulaHostServices (orbit_host_bridge_game.cpp).
 #pragma once
 
-#include <atomic>
 #include <cstdint>
+
+struct NebulaOrbitGameBridge;
+struct NebulaOrbitGameLook;
+struct NebulaOrbitHostFrame;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void nebula_orbit_publish_game_bridge(void* user, const NebulaOrbitGameBridge* bridge);
+void nebula_orbit_publish_game_look(void* user, const NebulaOrbitGameLook* look);
+void nebula_orbit_game_bridge(void* user, NebulaOrbitGameBridge* out);
+void nebula_orbit_host_frame(void* user, NebulaOrbitHostFrame* out);
+void nebula_orbit_game_look(void* user, NebulaOrbitGameLook* out);
+#ifdef __cplusplus
+}
+#endif
 
 namespace galaxy::orbit_camera {
 
@@ -25,8 +40,6 @@ struct OrbitGameBridge {
     float pointer_y = 0.0f;
     bool play_aiming = false;
     bool play_bits = false;
-    bool menu_was = false;
-    bool menu_left_was = false;
     bool menu_click_blocked = false;
     bool game_menu_active = false;
 };

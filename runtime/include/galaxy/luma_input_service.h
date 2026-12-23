@@ -91,7 +91,6 @@ struct InjectedPresentPointer {
 // Native orbit camera input (no galaxy.orbit.camera inject mod): game thread publishes state on the bridge;
 // the host remaps samples in game_read when native_orbit_input_active().
 void native_orbit_set_look(bool on, float scale) noexcept;
-void native_orbit_take_look(float yaw, float pitch, bool holding) noexcept;
 [[nodiscard]] bool native_orbit_input_active() noexcept;
 void native_orbit_begin_frame() noexcept;
 

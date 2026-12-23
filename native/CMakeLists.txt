@@ -212,7 +212,7 @@ set(game_runtime_sources
     math/src/nebula_math.c
     math/src/nebula_libm.c
     math/src/nebula_libc.c
-    ../runtime/src/orbit_camera/orbit_host_bridge.cpp
+    ../runtime/src/orbit_camera/orbit_host_bridge_game.cpp
     $<$<AND:$<PLATFORM_ID:Windows>,$<NOT:$<BOOL:${nebula_module_with_crt}>>>:math/src/nebula_runtime_win.c>)
 add_library(smg_game_common INTERFACE)
 add_library(smg_game SHARED ${module_sources} ${game_runtime_sources})

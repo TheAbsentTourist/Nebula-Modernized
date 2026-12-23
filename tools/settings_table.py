@@ -65,7 +65,7 @@ def engine_keys():
     render = strip_comments(read('runtime/src/render/render_config.cpp'))
     keys['config'] |= set(re.findall(r'strcmp\(key, "([a-z0-9_]+)"\)', render))
     runtime = strip_comments(read('runtime/src/runtime_settings.cpp'))
-    keys['runtime'] |= set(re.findall(r'strcmp\(key, "([a-z0-9_]+)"\)', runtime))
+    keys['runtime'] |= set(re.findall(r'strcmp\(key, "([a-z0-9_.]+)"\)', runtime))
     keys['runtime'] |= set(re.findall(r'key_text == "([a-z_]+)"', runtime))
     bindings = strip_comments(read('runtime/src/input_bindings.cpp'))
     body = bindings[bindings.index('bool apply_controls_setting('):bindings.index('ControlsConfig sanitize_controls_config(')]
@@ -143,8 +143,12 @@ def check():
         setter = SETTERS.get(row['field'])
         if setter and re.search(r'\b%s\(' % setter, game):
             continue
-        if not re.search(r'\b(?:s_settings_draft|draft|render|runtime|settings|tuning|audio)\.(?:audio\.)?%s\b' % re.escape(row['field']), game):
-            errors.append('row %s says game y: runtime/src/ui never touches %s' % (row['key'], row['field']))
+        field_pat = re.escape(row['field']).replace(r'\.', r'\.')
+        if re.search(r'\b(?:s_settings_draft|draft|s_runtime_draft|render|runtime|settings|tuning|audio)\.(?:audio\.)?%s\b' % field_pat, game):
+            continue
+        if '.' in row['field'] and re.search(r'\b%s\b' % field_pat, game):
+            continue
+        errors.append('row %s says game y: runtime/src/ui never touches %s' % (row['key'], row['field']))
 
     return errors
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 
-#include <bit>
+#include <nebula_game_api.h>
+
+#include <atomic>
+#include <cstring>
 
 namespace galaxy::orbit_camera {
 namespace {
@@ -18,8 +21,10 @@ std::atomic<bool> g_game_game_view{false};
 std::atomic<bool> g_game_menu_inject{false};
 std::atomic<std::uint32_t> g_game_pointer_x_bits{0u};
 std::atomic<std::uint32_t> g_game_pointer_y_bits{0u};
-std::atomic<std::uint32_t> g_game_play_flags{0u};
-std::atomic<std::uint32_t> g_game_menu_flags{0u};
+std::atomic<bool> g_game_play_aiming{false};
+std::atomic<bool> g_game_play_bits{false};
+std::atomic<bool> g_game_menu_click_blocked{false};
+std::atomic<bool> g_game_menu_active{false};
 
 std::atomic<bool> g_game_frame_look_on{false};
 std::atomic<std::uint32_t> g_game_frame_look_yaw_bits{0u};
@@ -42,11 +47,47 @@ void unpack_host_flags(std::uint32_t v, bool* focused, bool* menu_open) noexcept
 }
 
 std::uint32_t float_bits(float v) noexcept {
-    return std::bit_cast< std::uint32_t >(v);
+    std::uint32_t bits = 0u;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return bits;
 }
 
 float bits_float(std::uint32_t v) noexcept {
-    return std::bit_cast< float >(v);
+    float f = 0.0f;
+    std::memcpy(&f, &v, sizeof(f));
+    return f;
+}
+
+OrbitGameBridge load_game_bridge() noexcept {
+    OrbitGameBridge out{};
+    out.enabled = g_game_enabled.load(std::memory_order_acquire);
+    out.input_active = g_game_input_active.load(std::memory_order_acquire);
+    out.look_on = g_game_look_on.load(std::memory_order_acquire);
+    out.look_scale = bits_float(g_game_look_scale_bits.load(std::memory_order_acquire));
+    out.game_view = g_game_game_view.load(std::memory_order_acquire);
+    out.menu_inject = g_game_menu_inject.load(std::memory_order_acquire);
+    out.pointer_x = bits_float(g_game_pointer_x_bits.load(std::memory_order_acquire));
+    out.pointer_y = bits_float(g_game_pointer_y_bits.load(std::memory_order_acquire));
+    out.play_aiming = g_game_play_aiming.load(std::memory_order_acquire);
+    out.play_bits = g_game_play_bits.load(std::memory_order_acquire);
+    out.menu_click_blocked = g_game_menu_click_blocked.load(std::memory_order_acquire);
+    out.game_menu_active = g_game_menu_active.load(std::memory_order_acquire);
+    return out;
+}
+
+void store_game_bridge(const OrbitGameBridge& bridge) noexcept {
+    g_game_enabled.store(bridge.enabled, std::memory_order_release);
+    g_game_input_active.store(bridge.input_active, std::memory_order_release);
+    g_game_look_on.store(bridge.look_on, std::memory_order_release);
+    g_game_look_scale_bits.store(float_bits(bridge.look_scale), std::memory_order_release);
+    g_game_game_view.store(bridge.game_view, std::memory_order_release);
+    g_game_menu_inject.store(bridge.menu_inject, std::memory_order_release);
+    g_game_pointer_x_bits.store(float_bits(bridge.pointer_x), std::memory_order_release);
+    g_game_pointer_y_bits.store(float_bits(bridge.pointer_y), std::memory_order_release);
+    g_game_play_aiming.store(bridge.play_aiming, std::memory_order_release);
+    g_game_play_bits.store(bridge.play_bits, std::memory_order_release);
+    g_game_menu_click_blocked.store(bridge.menu_click_blocked, std::memory_order_release);
+    g_game_menu_active.store(bridge.game_menu_active, std::memory_order_release);
 }
 
 }  // namespace
@@ -67,53 +108,11 @@ OrbitHostFrame orbit_host_frame() noexcept {
 }
 
 void publish_orbit_game_bridge(const OrbitGameBridge& bridge) noexcept {
-    g_game_enabled.store(bridge.enabled, std::memory_order_release);
-    g_game_input_active.store(bridge.input_active, std::memory_order_release);
-    g_game_look_on.store(bridge.look_on, std::memory_order_release);
-    g_game_look_scale_bits.store(float_bits(bridge.look_scale), std::memory_order_release);
-    g_game_game_view.store(bridge.game_view, std::memory_order_release);
-    g_game_menu_inject.store(bridge.menu_inject, std::memory_order_release);
-    g_game_pointer_x_bits.store(float_bits(bridge.pointer_x), std::memory_order_release);
-    g_game_pointer_y_bits.store(float_bits(bridge.pointer_y), std::memory_order_release);
-    std::uint32_t play = 0u;
-    if (bridge.play_aiming) {
-        play |= 1u;
-    }
-    if (bridge.play_bits) {
-        play |= 2u;
-    }
-    g_game_play_flags.store(play, std::memory_order_release);
-    std::uint32_t menu = 0u;
-    if (bridge.menu_was) {
-        menu |= 1u;
-    }
-    if (bridge.menu_left_was) {
-        menu |= 2u;
-    }
-    if (bridge.menu_click_blocked) {
-        menu |= 4u;
-    }
-    g_game_menu_flags.store(menu, std::memory_order_release);
+    store_game_bridge(bridge);
 }
 
 OrbitGameBridge orbit_game_bridge() noexcept {
-    OrbitGameBridge out{};
-    out.enabled = g_game_enabled.load(std::memory_order_acquire);
-    out.input_active = g_game_input_active.load(std::memory_order_acquire);
-    out.look_on = g_game_look_on.load(std::memory_order_acquire);
-    out.look_scale = bits_float(g_game_look_scale_bits.load(std::memory_order_acquire));
-    out.game_view = g_game_game_view.load(std::memory_order_acquire);
-    out.menu_inject = g_game_menu_inject.load(std::memory_order_acquire);
-    out.pointer_x = bits_float(g_game_pointer_x_bits.load(std::memory_order_acquire));
-    out.pointer_y = bits_float(g_game_pointer_y_bits.load(std::memory_order_acquire));
-    const std::uint32_t play = g_game_play_flags.load(std::memory_order_acquire);
-    out.play_aiming = (play & 1u) != 0u;
-    out.play_bits = (play & 2u) != 0u;
-    const std::uint32_t menu = g_game_menu_flags.load(std::memory_order_acquire);
-    out.menu_was = (menu & 1u) != 0u;
-    out.menu_left_was = (menu & 2u) != 0u;
-    out.menu_click_blocked = (menu & 4u) != 0u;
-    return out;
+    return load_game_bridge();
 }
 
 void publish_orbit_game_look(const OrbitGameLook& look) noexcept {
@@ -128,6 +127,83 @@ OrbitGameLook orbit_game_look() noexcept {
     out.yaw = bits_float(g_game_frame_look_yaw_bits.load(std::memory_order_acquire));
     out.pitch = bits_float(g_game_frame_look_pitch_bits.load(std::memory_order_acquire));
     return out;
+}
+
+extern "C" void nebula_orbit_publish_game_bridge(void* user, const NebulaOrbitGameBridge* bridge) {
+    static_cast<void>(user);
+    if (bridge == nullptr) {
+        return;
+    }
+    OrbitGameBridge out{};
+    out.enabled = bridge->enabled != 0u;
+    out.input_active = bridge->input_active != 0u;
+    out.look_on = bridge->look_on != 0u;
+    out.game_view = bridge->game_view != 0u;
+    out.menu_inject = bridge->menu_inject != 0u;
+    out.play_aiming = bridge->play_aiming != 0u;
+    out.play_bits = bridge->play_bits != 0u;
+    out.menu_click_blocked = bridge->menu_click_blocked != 0u;
+    out.game_menu_active = bridge->game_menu_active != 0u;
+    out.look_scale = bridge->look_scale;
+    out.pointer_x = bridge->pointer_x;
+    out.pointer_y = bridge->pointer_y;
+    publish_orbit_game_bridge(out);
+}
+
+extern "C" void nebula_orbit_publish_game_look(void* user, const NebulaOrbitGameLook* look) {
+    static_cast<void>(user);
+    if (look == nullptr) {
+        return;
+    }
+    OrbitGameLook out{};
+    out.on = look->on != 0u;
+    out.yaw = look->yaw;
+    out.pitch = look->pitch;
+    publish_orbit_game_look(out);
+}
+
+extern "C" void nebula_orbit_game_bridge(void* user, NebulaOrbitGameBridge* out) {
+    static_cast<void>(user);
+    if (out == nullptr) {
+        return;
+    }
+    const OrbitGameBridge bridge = orbit_game_bridge();
+    out->enabled = bridge.enabled ? 1u : 0u;
+    out->input_active = bridge.input_active ? 1u : 0u;
+    out->look_on = bridge.look_on ? 1u : 0u;
+    out->game_view = bridge.game_view ? 1u : 0u;
+    out->menu_inject = bridge.menu_inject ? 1u : 0u;
+    out->play_aiming = bridge.play_aiming ? 1u : 0u;
+    out->play_bits = bridge.play_bits ? 1u : 0u;
+    out->menu_click_blocked = bridge.menu_click_blocked ? 1u : 0u;
+    out->game_menu_active = bridge.game_menu_active ? 1u : 0u;
+    out->look_scale = bridge.look_scale;
+    out->pointer_x = bridge.pointer_x;
+    out->pointer_y = bridge.pointer_y;
+}
+
+extern "C" void nebula_orbit_host_frame(void* user, NebulaOrbitHostFrame* out) {
+    static_cast<void>(user);
+    if (out == nullptr) {
+        return;
+    }
+    const OrbitHostFrame frame = orbit_host_frame();
+    out->window_focused = frame.window_focused ? 1u : 0u;
+    out->host_menu_open = frame.host_menu_open ? 1u : 0u;
+    out->star_pointer_mode = frame.star_pointer_mode;
+    out->mouse_buttons = frame.mouse_buttons;
+}
+
+extern "C" void nebula_orbit_game_look(void* user, NebulaOrbitGameLook* out) {
+    static_cast<void>(user);
+    if (out == nullptr) {
+        return;
+    }
+    const OrbitGameLook look = orbit_game_look();
+    out->on = look.on ? 1u : 0u;
+    out->reserved[0] = out->reserved[1] = out->reserved[2] = 0u;
+    out->yaw = look.yaw;
+    out->pitch = look.pitch;
 }
 
 }  // namespace galaxy::orbit_camera

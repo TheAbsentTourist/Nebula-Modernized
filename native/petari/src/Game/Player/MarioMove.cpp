@@ -389,8 +389,6 @@ void Mario::mainMove() {
     const bool orbitShown = NebulaOrbitCamera::orbitViewActive();
     const bool stickOn = !MR::isNearZero(mStickPos.z);
     const bool orbitSteer = orbitShown && stickOn && !mMovementStates.mode2D;
-    const bool orbitCamTurned =
-        orbitShown && MR::diffAngleAbs(mActor->mPrevCamDirZ, mActor->mCamDirZ) > 0.001f;
 
     bool checkTurnBack;
 
@@ -453,7 +451,6 @@ void Mario::mainMove() {
         mPrevStickDir = stick;
 
         const s32 weakTurnTime = mActor->getConst().getTable()->mWeakTurnTime;
-        const f32 turnAngSpdBefore = turnAngleSpeed;
 
         if (mMovementStates.turning) {
             Vec3f cross3(mFrontOnShadow.cross((mMoveDirOnShadow)));
@@ -514,16 +511,12 @@ void Mario::mainMove() {
 
         Vec3f vec2;
 
-        const f32 turnAngSpdAfter = turnAngleSpeed;
-        const char* steerBranch = "blend";
-
         if (turnControl) {
             if (mMovementStates.mode2D) {
                 mMoveDirRetainTimer = 0;
                 mDrawStates.moveDirKept = false;
                 mActionStates.uTurn = false;
                 vec2 = mMoveDirOnShadow;
-                steerBranch = "2d";
             } else if (mActionStates.uTurn) {
                 f32 angle = 0.12f;
                 if (mTurnLeft == 0) {
@@ -533,20 +526,15 @@ void Mario::mainMove() {
                 Mtx mtx;
                 NebulaMtxRotAxisRad(mtx, &mHeadVec, angle);
                 NebulaMtxMultVecSR(mtx, &mFrontOnShadow, &vec2);
-                steerBranch = "uTurn";
             } else if (MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow) < 0.1f) {
                 if (mPrevStickAngle == mStickAngle) {
                     vec2 = mMoveDirOnShadow;
-                    steerBranch = "snapEq";
                 } else if (orbitSteer) {
                     vec2 = mMoveDirOnShadow;
-                    steerBranch = "snapHold";
                 } else {
                     vec2 = mFrontVec;
-                    steerBranch = "snapHold";
                 }
             } else {
-                steerBranch = "blend";
                 f32 diffAngleAbs = MR::diffAngleAbs(mFrontVec, mMoveDirOnShadow);
 
                 if (diffAngleAbs > 0.0f) {

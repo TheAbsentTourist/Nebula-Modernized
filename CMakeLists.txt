@@ -224,6 +224,8 @@ add_library(galaxy_native_host STATIC
     runtime/src/luma_audio.cpp
     runtime/src/luma_capture.cpp
     runtime/src/luma_input.cpp
+    runtime/src/orbit_camera/orbit_host_bridge.cpp
+    runtime/src/orbit_camera/orbit_camera_input.cpp
     runtime/src/mod_plugins.cpp
     runtime/src/game_module.cpp
     native/host/luma_guard.cpp

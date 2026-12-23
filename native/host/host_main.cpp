@@ -7802,6 +7802,11 @@ int main(int argc, char** argv) {
     services.texture_hd = svc_texture_hd;
     services.texture_hd_lost = svc_texture_hd_lost;
     services.mod_action_keys = svc_mod_action_keys;
+    services.orbit_publish_game_bridge = nebula_orbit_publish_game_bridge;
+    services.orbit_publish_game_look = nebula_orbit_publish_game_look;
+    services.orbit_game_bridge = nebula_orbit_game_bridge;
+    services.orbit_host_frame = nebula_orbit_host_frame;
+    services.orbit_game_look = nebula_orbit_game_look;
     services.model_register = svc_model_register;
     services.model_free = svc_model_free;
     services.mesh_register = svc_mesh_register;

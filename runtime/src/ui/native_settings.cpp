@@ -745,7 +745,7 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     const RuntimeSettings& d = s_runtime_draft;
     const RuntimeSettings& b = s_runtime_base;
     // A setting added to RuntimeSettings is drafted here too: these bindings stop compiling until it is.
-    [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps] = d;
+    [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps, orbit_camera] = d;
     [[maybe_unused]] const auto& [master, music, sfx, voice, ambience, cutscene, wiimote_speaker, speakers] = d.audio;
     RuntimeSettings scratch{};
     RuntimeSettings& out = live != nullptr ? *live : scratch;
@@ -6275,11 +6275,11 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
                       static_cast<double>(s_runtime_draft.orbit_camera.look_scale));
         return text;
     case ControlsRow::OrbitInvertYaw:
-        return std::string("INVERT YAW: ") + on_off(s_runtime_draft.orbit_camera.invert_x);
+        return std::string("ORBIT INVERT YAW: ") + on_off(s_runtime_draft.orbit_camera.invert_x);
     case ControlsRow::OrbitInvertPitch:
-        return std::string("INVERT PITCH: ") + on_off(s_runtime_draft.orbit_camera.invert_y);
+        return std::string("ORBIT INVERT PITCH: ") + on_off(s_runtime_draft.orbit_camera.invert_y);
     case ControlsRow::OrbitWallPull:
-        return std::string("WALL PULL: ") + on_off(s_runtime_draft.orbit_camera.collision);
+        return std::string("ORBIT WALL PULL: ") + on_off(s_runtime_draft.orbit_camera.collision);
     case ControlsRow::PointerSpeed:
         std::snprintf(text, sizeof(text), "POINTER SPEED: %.1f", static_cast<double>(tuning.pointer_speed));
         return text;

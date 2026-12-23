@@ -97,7 +97,6 @@ std::atomic<bool> g_native_orbit_input_active{false};
 std::atomic<bool> g_native_orbit_look_on{false};
 std::atomic<float> g_native_orbit_look_scale{0.4f};
 galaxy::orbit_camera::MenuInjectState g_native_menu_inject{};
-bool g_native_menu_left_was = false;
 
 // ---- Calling rules (services/registry.md 4)
 // ---------------------------------------------------------------------------
@@ -1983,11 +1982,8 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         query.holds_player = true;
         query.star_pointer_mode = host.star_pointer_mode;
         query.menu_active = game.game_menu_active || host.host_menu_open;
-        const bool mouse_right = (host.mouse_buttons & LUMA_INPUT_MOUSE_RIGHT) != 0u;
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
-        g_native_menu_left_was = mouse_left;
         g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
-        g_native_menu_inject.menu_was = game.menu_was;
 
         galaxy::orbit_camera::GameControls raw{};
         raw.buttons = sample->buttons;
@@ -2068,19 +2064,24 @@ void native_orbit_set_look(bool on, float scale) noexcept {
     }
 }
 
-void native_orbit_take_look(float yaw, float pitch, bool holding) noexcept {
-    look_sample(yaw, pitch, LUMA_INPUT_DEVICE_PAD, holding);
-}
-
 bool native_orbit_input_active() noexcept {
     return g_native_orbit_input_active.load(std::memory_order_acquire);
 }
 
 void native_orbit_begin_frame() noexcept {
     const galaxy::orbit_camera::OrbitGameBridge game = galaxy::orbit_camera::orbit_game_bridge();
-    g_native_orbit_input_active.store(game.input_active, std::memory_order_release);
-    if (game.input_active || game.look_on) {
+    if (!game.enabled) {
+        g_native_orbit_input_active.store(false, std::memory_order_release);
+        g_native_orbit_look_on.store(false, std::memory_order_release);
+        return;
+    }
+    const bool remap = game.input_active || game.game_view;
+    g_native_orbit_input_active.store(remap, std::memory_order_release);
+    if (remap || game.look_on) {
         g_active.store(true, std::memory_order_release);
+    }
+    if (!game.look_on) {
+        g_native_orbit_look_on.store(false, std::memory_order_release);
     }
 }
 

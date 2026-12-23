@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_camera_input.hpp"
 
 #include "galaxy/native_input.h"
 
@@ -25,7 +25,7 @@ bool pointerMenuContext(const PointerContextQuery& query) noexcept {
     if (query.menu_active) {
         return true;
     }
-    if (NebulaOrbit::pointerMenuMode(query.star_pointer_mode)) {
+    if (orbit_input::pointerMenuMode(query.star_pointer_mode)) {
         return true;
     }
     return false;
@@ -47,12 +47,12 @@ GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& 
     const bool left_pressed = left_down && !state.menu_left_was;
     state.menu_left_was = left_down;
     const bool entered = in_menu && !state.menu_was;
-    state.menu_click = NebulaOrbit::menuClickStep(state.menu_click, in_menu, left_down, entered);
+    state.menu_click = orbit_input::menuClickStep(state.menu_click, in_menu, left_down, entered);
     state.menu_was = in_menu;
 
     GameControls out = raw;
-    if (NebulaOrbit::menuSelect(state.menu_click, in_menu, left_down) ||
-        NebulaOrbit::menuSelectPressed(state.menu_click, in_menu, left_pressed)) {
+    if (orbit_input::menuSelect(state.menu_click, in_menu, left_down) ||
+        orbit_input::menuSelectPressed(state.menu_click, in_menu, left_pressed)) {
         out.buttons |= galaxy::input::kButtonA;
     }
 
