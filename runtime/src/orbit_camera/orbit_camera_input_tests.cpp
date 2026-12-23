@@ -243,6 +243,35 @@ void dome_mode_unfocused_suppresses_pointer() {
     check(out.pointer_on == 0, "unfocused dome selector hides pointer");
 }
 
+void blue_star_pull_room_default_pointer() {
+    PointerContextQuery query{};
+    query.window_focused = true;
+    query.holds_player = true;
+    query.star_pointer_mode = 25;
+    query.menu_active = true;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "BlueStarGuidanceCube host flag forces pointer on while mode is Game");
+    out = injectMenuOrRaw(state, query, false, false, raw);
+    out = injectMenuOrRaw(state, query, false, true, raw);
+    check((out.buttons & galaxy::input::kButtonA) != 0, "left click still selects in pull-star pointer scene");
+}
+
+void blue_star_pull_client_confine() {
+    galaxy::orbit_camera::OrbitGameBridge bridge{};
+    galaxy::orbit_camera::OrbitHostFrame host{};
+    bridge.enabled = true;
+    bridge.game_view = true;
+    bridge.play_aiming = true;
+    bridge.look_on = false;
+    host.window_focused = true;
+    host.host_menu_open = false;
+    check(galaxy::orbit_camera::cannon_cursor_confine(bridge, host),
+          "pull-star room encodes full-client cursor confine like cannon aim");
+}
+
 void cannon_confine_encoding() {
     galaxy::orbit_camera::OrbitGameBridge bridge{};
     galaxy::orbit_camera::OrbitHostFrame host{};
@@ -278,6 +307,8 @@ int main() {
         sphere_selector_pointer_when_focused();
         sphere_selector_aim_pointer_held();
         dome_mode_unfocused_suppresses_pointer();
+        blue_star_pull_room_default_pointer();
+        blue_star_pull_client_confine();
         cannon_confine_encoding();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";
         return 0;

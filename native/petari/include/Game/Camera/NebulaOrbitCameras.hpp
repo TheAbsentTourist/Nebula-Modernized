@@ -71,4 +71,23 @@ inline bool orbitLookOn(bool enabled, bool has_player, bool game_view, bool mod_
     return enabled && has_player && !game_view && !mod_holds_main;
 }
 
+// Pull-star rooms (observatory domes and similar) use BlueStarGuidanceCube; vanilla keeps the IR on
+// while star_pointer_mode stays Game (25). Host input uses game_menu_active for pointer_on only.
+inline bool blueStarPullPointerScene(bool in_guidance_cube, bool guidance_disabled, bool talking) {
+    return in_guidance_cube && !guidance_disabled && !talking;
+}
+
+inline bool blueStarPullGameView(bool has_player, bool in_guidance_cube, bool guidance_disabled, bool talking) {
+    return has_player && blueStarPullPointerScene(in_guidance_cube, guidance_disabled, talking);
+}
+
+// Locked gameplay cameras (PR #37) keep orbit unless pull-star guidance is active.
+inline bool orbitGameView(bool has_player, bool pointer_menu, bool yielding, bool event_camera, const char* kind,
+                          bool in_guidance_cube, bool guidance_disabled, bool talking) {
+    if (orbitYieldsToNativeView(has_player, pointer_menu, yielding, event_camera, kind)) {
+        return true;
+    }
+    return blueStarPullGameView(has_player, in_guidance_cube, guidance_disabled, talking);
+}
+
 }  // namespace NebulaOrbit
