@@ -280,33 +280,6 @@ void maybe_hide_os_cursor() {
     SetCursor(nullptr);
 }
 
-void refresh_os_cursor_for_settings_overlay() noexcept {
-    const HWND hwnd = reinterpret_cast<HWND>(
-        host_window::pointer_hwnd.load(std::memory_order_relaxed));
-    if (hwnd == nullptr) {
-        return;
-    }
-    maybe_hide_os_cursor();
-    // WM_SETCURSOR is not sent when the overlay opens from the keyboard alone; force the client-area handler.
-    POINT point{};
-    if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point)) {
-        point = {0, 0};
-    }
-    RECT client{};
-    if (!GetClientRect(hwnd, &client)) {
-        return;
-    }
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    const bool inside =
-        point.x >= 0 && point.y >= 0 && point.x < width && point.y < height;
-    const LPARAM hit = MAKELPARAM(inside ? HTCLIENT : HTNOWHERE, 0);
-    (void)SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), hit);
-    if (galaxy::host::native_mouse_look_wanted()) {
-        (void)PostMessageW(hwnd, galaxy::host::kNativeMouseLookMessage, 0, 0);
-    }
-}
-
 galaxy::host::HostPointerCoordinates cached_pointer_coordinates(
     bool inside_override) noexcept {
     const galaxy::host::HostPointerSnapshot snapshot =
@@ -2050,6 +2023,33 @@ void quit_game() noexcept {
         PostMessageW(window, WM_CLOSE, 0, 0);
     } else {
         quit_request.store(true, std::memory_order_release);
+    }
+}
+
+void refresh_os_cursor_for_settings_overlay() noexcept {
+    const HWND hwnd = reinterpret_cast<HWND>(
+        host_window::pointer_hwnd.load(std::memory_order_relaxed));
+    if (hwnd == nullptr) {
+        return;
+    }
+    maybe_hide_os_cursor();
+    // WM_SETCURSOR is not sent when the overlay opens from the keyboard alone; force the client-area handler.
+    POINT point{};
+    if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point)) {
+        point = {0, 0};
+    }
+    RECT client{};
+    if (!GetClientRect(hwnd, &client)) {
+        return;
+    }
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    const bool inside =
+        point.x >= 0 && point.y >= 0 && point.x < width && point.y < height;
+    const LPARAM hit = MAKELPARAM(inside ? HTCLIENT : HTNOWHERE, 0);
+    (void)SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), hit);
+    if (galaxy::host::native_mouse_look_wanted()) {
+        (void)PostMessageW(hwnd, galaxy::host::kNativeMouseLookMessage, 0, 0);
     }
 }
 
