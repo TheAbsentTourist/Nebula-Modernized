@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 182u
+#define NEBULA_GAME_API_VERSION 183u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -487,13 +487,14 @@ enum {
     NEBULA_OPTION_ORBIT_INVERT_Y,
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
-    /* Movement (Nebula-Modernized): 1 restores vanilla Galaxy movement (overrides the toggles below). */
+    /* Movement (Nebula-Modernized Odyssey-style tweaks): 1 on, 0 off. */
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,
     NEBULA_OPTION_MOVEMENT_COYOTE_TIME,
     NEBULA_OPTION_MOVEMENT_JUMP_BUFFER,
     NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP,
     NEBULA_OPTION_MOVEMENT_SNAPPIER,
+    NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */

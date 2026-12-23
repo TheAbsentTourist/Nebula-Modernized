@@ -4208,6 +4208,12 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
+    case NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_settings().modernized_movement.spin_circle ? 1u : 0u;
+#else
+        return 1u;
+#endif
     default:
         return 0;
     }

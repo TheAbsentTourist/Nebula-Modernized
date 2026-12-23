@@ -2,7 +2,9 @@
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Player/MarioConst.hpp"
 #include "Game/Player/NebulaModernizedMovement.hpp"
+#include "Game/Player/MarioState.hpp"
 #include "Game/System/NebulaHost.hpp"
+#include "Game/Util/MathUtil.hpp"
 
 #include <algorithm>
 
@@ -12,6 +14,20 @@ namespace {
     }
 
     bool featureEnabled(u32 what) { return optionOn(what); }
+
+    void loadCircleSpinState(const Mario& mario, CircleSpinAccumulatorState& state) {
+        state.accumulatedRadians = mario.mModernizedCircleSpinAccum;
+        state.windowFrames = mario.mModernizedCircleSpinWindowFrames;
+        state.windingSign = mario.mModernizedCircleSpinWinding;
+        state.cooldownFrames = mario.mModernizedCircleSpinCooldown;
+    }
+
+    void storeCircleSpinState(Mario& mario, const CircleSpinAccumulatorState& state) {
+        mario.mModernizedCircleSpinAccum = state.accumulatedRadians;
+        mario.mModernizedCircleSpinWindowFrames = state.windowFrames;
+        mario.mModernizedCircleSpinWinding = state.windingSign;
+        mario.mModernizedCircleSpinCooldown = state.cooldownFrames;
+    }
 }  // namespace
 
 bool NebulaModernizedMovement::hipDropJumpBoost() {
@@ -36,6 +52,10 @@ bool NebulaModernizedMovement::fasterHipDropStart() {
 
 bool NebulaModernizedMovement::snappierMovement() {
     return featureEnabled(NEBULA_OPTION_MOVEMENT_SNAPPIER);
+}
+
+bool NebulaModernizedMovement::spinCircle() {
+    return featureEnabled(NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE);
 }
 
 std::uint16_t NebulaModernizedMovement::hipDropZeroGrTime(const MarioConstTable& table) {
@@ -90,6 +110,79 @@ bool NebulaModernizedMovement::isCoyoteEligible(const Mario& mario) {
 void NebulaModernizedMovement::resetCoyoteAndJumpBuffer(Mario& mario) {
     mario.mModernizedCoyoteTimer = 0;
     mario.mModernizedJumpPreInputBuffer = 0;
+}
+
+void NebulaModernizedMovement::resetCircleSpinState(Mario& mario) {
+    CircleSpinAccumulatorState state{};
+    resetCircleSpinAccumulator(state);
+    storeCircleSpinState(mario, state);
+    mario.mModernizedCircleSpinPrevSampleAngle = 0.0f;
+}
+
+bool NebulaModernizedMovement::isCircleSpinMovementActive(const Mario& mario) {
+    const Mario::MovementStates& move = mario.mMovementStates;
+    if (move.slopeSlide || move.tornado || move.damaged || move.blown || move.fainted || move.hipDrop) {
+        return false;
+    }
+
+    if (!move.jumping && !move.onGround) {
+        return false;
+    }
+
+    if (move.jumping || mario.mStickPos.z >= kCircleSpinMinStickMagnitude || mario.mWalkSpeed >= 0.12f) {
+        return true;
+    }
+
+    return false;
+}
+
+void NebulaModernizedMovement::syncCircleSpinMovementContext(Mario& mario) {
+    if (!spinCircle()) {
+        resetCircleSpinState(mario);
+        return;
+    }
+
+    if (!isCircleSpinMovementActive(mario)) {
+        resetCircleSpinState(mario);
+    }
+}
+
+void NebulaModernizedMovement::updateCircleSpinBeforeSwing(Mario& mario, MarioActor& actor) {
+    if (!spinCircle()) {
+        resetCircleSpinState(mario);
+        return;
+    }
+
+    const bool movementActive = isCircleSpinMovementActive(mario);
+    if (!movementActive) {
+        resetCircleSpinState(mario);
+        return;
+    }
+
+    if (!actor.mSwingPermission || actor.mSpinIntervalTimer != 0 || mario.mMovementStates.spinBlocked || actor.mStunTimer != 0 ||
+        actor.mInDemo || actor.mRemoteDemo || actor.mRushJustEnded || !mario.isEnableRush() || mario.isSwimming() ||
+        mario.isStatusActive(MarioStatus_Foo) || mario.isStatusActive(MarioStatus_RecoveryOrWarp) ||
+        mario.isStatusActive(MarioStatus_Damage) || actor.mTakeCount != 0 || actor.mPlayerMode == 9) {
+        resetCircleSpinState(mario);
+        return;
+    }
+
+    f32 stickX = 0.0f;
+    f32 stickY = 0.0f;
+    actor.getStickValue(&stickX, &stickY);
+    const f32 stickMagnitude = MR::clamp(MR::sqrt(stickX * stickX + stickY * stickY), 0.0f, 1.0f);
+    const f32 sampleAngle = MR::atan2(stickY, stickX);
+
+    CircleSpinAccumulatorState state{};
+    loadCircleSpinState(mario, state);
+    const bool triggered =
+        stepCircleSpinAccumulator(state, mario.mModernizedCircleSpinPrevSampleAngle, sampleAngle, stickMagnitude, movementActive);
+    storeCircleSpinState(mario, state);
+    mario.mModernizedCircleSpinPrevSampleAngle = sampleAngle;
+
+    if (triggered) {
+        actor.mMainSpinTrigger = true;
+    }
 }
 
 void NebulaModernizedMovement::resetHipDropJumpState(Mario& mario) {

@@ -270,6 +270,8 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         movement_toggle(&ModernizedMovementSettings::faster_hip_drop), {}});
         rows.push_back({"SNAPPIER MOVEMENT", m.snappier_movement ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::snappier_movement), {}});
+        rows.push_back({"CIRCLE TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::spin_circle), {}});
     }
     {
         rows.push_back({"MIIS", {}, nullptr, {}, true});

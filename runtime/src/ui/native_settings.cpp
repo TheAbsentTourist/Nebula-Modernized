@@ -785,6 +785,7 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.modernized_movement.jump_buffer, b.modernized_movement.jump_buffer, out.modernized_movement.jump_buffer);
     take(d.modernized_movement.faster_hip_drop, b.modernized_movement.faster_hip_drop, out.modernized_movement.faster_hip_drop);
     take(d.modernized_movement.snappier_movement, b.modernized_movement.snappier_movement, out.modernized_movement.snappier_movement);
+    take(d.modernized_movement.spin_circle, b.modernized_movement.spin_circle, out.modernized_movement.spin_circle);
     return changes;
 }
 

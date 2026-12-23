@@ -16,6 +16,8 @@
 #include <nebula_module.h>
 
 void Mario::mainMove() {
+    NebulaModernizedMovement::syncCircleSpinMovementContext(*this);
+
     Vec3f moveDir;
     MR::setNan(moveDir);
 

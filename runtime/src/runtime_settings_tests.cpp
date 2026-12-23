@@ -170,6 +170,12 @@ int main() {
                          std::string(galaxy::show_fps_key(galaxy::ShowFps::Rate)) == "fps" &&
                          std::string(galaxy::show_fps_key(galaxy::ShowFps::RateAndTime)) == "fps_frame_time",
                      "show_fps keys");
+    write_text(settings_path, "movement.spin_circle=0\ncontrols_version=2\n");
+    galaxy::load_runtime_settings_from_file();
+    passed &= expect(!galaxy::get_runtime_settings().modernized_movement.spin_circle, "movement.spin_circle=0 loads");
+    write_text(settings_path, "movement.spin_circle=1\ncontrols_version=2\n");
+    galaxy::load_runtime_settings_from_file();
+    passed &= expect(galaxy::get_runtime_settings().modernized_movement.spin_circle, "movement.spin_circle=1 loads");
     galaxy::set_background_muted(true);
     passed &= expect(galaxy::background_muted(), "background mute set");
     galaxy::set_background_muted(false);

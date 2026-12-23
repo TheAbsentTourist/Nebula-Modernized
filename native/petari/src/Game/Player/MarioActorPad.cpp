@@ -1,4 +1,5 @@
 #include "Game/Player/MarioActor.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 #include <nebula_module.h>
@@ -297,6 +298,7 @@ void MarioActor::updateControllerSwing() {
         mMainSpinBlock = 8;
     }
 
+    NebulaModernizedMovement::updateCircleSpinBeforeSwing(*mMario, *this);
 }
 
 void MarioActor::updateControllerSwingLeft() {

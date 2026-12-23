@@ -102,4 +102,5 @@ movement.coyote_time	runtime	modernized_movement.coyote_time	bool	0|1	1	General	
 movement.jump_buffer	runtime	modernized_movement.jump_buffer	bool	0|1	1	General	-	y	y	-	Jump buffer
 movement.faster_hip_drop	runtime	modernized_movement.faster_hip_drop	bool	0|1	1	General	-	y	y	-	Faster ground pound
 movement.snappier_movement	runtime	modernized_movement.snappier_movement	bool	0|1	1	General	-	y	y	-	Snappier movement
+movement.spin_circle	runtime	modernized_movement.spin_circle	bool	0|1	1	General	-	y	y	-	Circle movement to spin
 
