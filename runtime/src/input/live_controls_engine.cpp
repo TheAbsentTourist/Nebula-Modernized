@@ -3,6 +3,7 @@
 #include "galaxy/input/mod_actions.h"
 #include "galaxy/luma_input_service.h"
 #include "galaxy/input/host_input.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render/present_pointer.h"
 #include "nebula_frame_list.h"
 #include <algorithm>
@@ -521,7 +522,11 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                             frame.script.look_y * kRadiansPerDegree);
         }
     }
-    result.mouse_look = look_holding && use_keyboard && allow_absolute_pointer;
+    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
+    const galaxy::orbit_camera::OrbitHostFrame orbit_host = galaxy::orbit_camera::orbit_host_frame();
+    const bool cannon_confine = galaxy::orbit_camera::cannon_cursor_confine(orbit_bridge, orbit_host) && window_focused &&
+                                !frame.host_menu;
+    result.mouse_look = (look_holding && use_keyboard && allow_absolute_pointer) || (cannon_confine && use_keyboard);
     const float gyro_motion = std::sqrt(gyro_x * gyro_x + gyro_y * gyro_y);
     galaxy::input::PointerActivity activity{};
     activity.mouse = mouse_moved;

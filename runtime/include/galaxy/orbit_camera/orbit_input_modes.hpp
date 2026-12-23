@@ -6,6 +6,13 @@
 
 namespace orbit_input {
 
+inline constexpr std::int32_t kStarPointerModeBlueStar = 20;
+inline constexpr std::int32_t kStarPointerModeBlueStarReady = 21;
+
+inline bool grabStarPointerMode(std::int32_t mode) noexcept {
+    return mode == kStarPointerModeBlueStar || mode == kStarPointerModeBlueStarReady;
+}
+
 inline bool pointerMenuMode(std::int32_t mode) noexcept {
     if (mode < 0) {
         return false;

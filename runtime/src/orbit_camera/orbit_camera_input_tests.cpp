@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/orbit_camera/orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/orbit_camera/orbit_input_modes.hpp"
 #include "galaxy/native_input.h"
 
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+
+namespace galaxy::orbit_camera {
+OrbitHostFrame g_test_host_frame{};
+OrbitHostFrame orbit_host_frame() noexcept {
+    return g_test_host_frame;
+}
+}  // namespace galaxy::orbit_camera
 
 namespace {
 using galaxy::orbit_camera::GameControls;
@@ -165,6 +173,53 @@ void after_dialogue_play_pointer_off() {
     OrbitPlayInject play{};
     check(injectGame(raw, play).pointer_on == 0, "no aim after dialogue keeps pointer off");
 }
+
+void inject_grab_star_uses_a() {
+    GameControls raw{};
+    raw.buttons = galaxy::input::kButtonA;
+    OrbitPlayInject bits{};
+    bits.bits = true;
+    bits.grab = true;
+    GameControls grabbed = injectGame(raw, bits);
+    check((grabbed.buttons & galaxy::input::kButtonA) != 0, "grab target left click holds A");
+    check((grabbed.buttons & galaxy::input::kButtonB) == 0, "grab target left click does not shoot bits");
+    check(grabbed.pointer_on == 1, "grab target keeps pointer on");
+
+    galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = orbit_input::kStarPointerModeBlueStarReady;
+    bits.grab = false;
+    grabbed = injectGame(raw, bits);
+    check((grabbed.buttons & galaxy::input::kButtonA) != 0, "BlueStarReady host mode maps left click to A");
+    check((grabbed.buttons & galaxy::input::kButtonB) == 0, "BlueStarReady host mode does not shoot bits");
+
+    galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = orbit_input::kStarPointerModeBlueStar;
+    grabbed = injectGame(raw, bits);
+    check((grabbed.buttons & galaxy::input::kButtonA) != 0, "BlueStar host mode keeps left click on A");
+    check((grabbed.buttons & galaxy::input::kButtonB) == 0, "BlueStar host mode does not switch to bits");
+    galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = 25;
+
+    PointerContextQuery query{};
+    query.star_pointer_mode = orbit_input::kStarPointerModeBlueStarReady;
+    check(pointerMenuContext(query), "BlueStarReady is a pointer select context");
+    query.star_pointer_mode = orbit_input::kStarPointerModeBlueStar;
+    check(pointerMenuContext(query), "BlueStar is a pointer select context");
+}
+
+void cannon_confine_encoding() {
+    galaxy::orbit_camera::OrbitGameBridge bridge{};
+    galaxy::orbit_camera::OrbitHostFrame host{};
+    bridge.enabled = true;
+    bridge.game_view = true;
+    bridge.play_aiming = true;
+    bridge.look_on = false;
+    host.window_focused = true;
+    host.host_menu_open = false;
+    check(galaxy::orbit_camera::cannon_cursor_confine(bridge, host), "cannon view encodes cursor confine");
+    host.host_menu_open = true;
+    check(!galaxy::orbit_camera::cannon_cursor_confine(bridge, host), "settings overlay releases cannon confine");
+    host.host_menu_open = false;
+    host.window_focused = false;
+    check(!galaxy::orbit_camera::cannon_cursor_confine(bridge, host), "focus loss releases cannon confine");
+}
 }  // namespace
 
 int main() {
@@ -180,6 +235,8 @@ int main() {
         pause_menu_forces_pointer_with_menu_active();
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
+        inject_grab_star_uses_a();
+        cannon_confine_encoding();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";
         return 0;
     } catch (const std::exception& ex) {

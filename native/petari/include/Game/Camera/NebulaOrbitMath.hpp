@@ -9,6 +9,7 @@ namespace NebulaOrbit {
 
 constexpr f32 kPi = 3.14159265f;
 constexpr f32 kPitchLimit = 1.22173048f;  // 70 degrees from the local horizon
+constexpr f32 kCamStepDt = 1.0f / 60.0f;  // orbit camera updates once per 60 Hz game tick
 
 constexpr s32 kPullGrace = 3;
 constexpr f32 kPullInRate = 0.62f;
@@ -24,6 +25,11 @@ constexpr f32 kUpFlipGentleStep = 0.048f;
 constexpr f32 kUpFlipRampAngle = 0.698132f;  // ~40 degrees
 constexpr f32 kWatchVertSmooth = 0.20f;
 constexpr f32 kWatchTangentSmooth = 0.47f;
+constexpr f32 kWatchSmoothTime = 0.12f;
+constexpr f32 kPullSmoothTime = 0.10f;
+constexpr f32 kPitchSettleStep = 0.08f;
+constexpr f32 kBasisTwistRate = 0.28f;
+constexpr f32 kBasisTwistMaxStep = 0.12f;
 constexpr s32 kViewBlendTotal = 27;
 constexpr s32 kIdleGraceFrames = 240;
 constexpr s32 kIdleRampFrames = 165;
@@ -38,12 +44,16 @@ struct Pose {
     Vec3f eye{};
     Vec3f at{};
     Vec3f up{};
+    f32 fov = 45.0f;
 };
 
 struct Pull {
     bool ready = false;
     f32 dist = 0.0f;
     s32 hit_frames = 0;
+    f32 vel = 0.0f;
+    f32 last_want = 0.0f;
+    bool last_blocked = false;
 };
 
 struct OrbitCam {
@@ -52,6 +62,11 @@ struct OrbitCam {
     f32 dist = 400.0f;
     Vec3f up{};
     Vec3f watch{};
+    Vec3f watch_vel{};
+    Vec3f pic_up{};
+    Vec3f right{};
+    Vec3f twist_axis{};
+    bool basis_ready = false;
 };
 
 struct ViewBlend {
@@ -75,6 +90,7 @@ Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle);
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir);
 
 Pose poseFromOrbit(const Vec3f& watch, const Vec3f& dir, f32 dist, const Vec3f& up);
+Pose poseFromOrbitCam(const OrbitCam& cam);
 Pose poseFromGame(const Vec3f& watch, const Vec3f& eye, const Vec3f& up);
 
 struct ViewBlendStep {
@@ -86,8 +102,10 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to);
 f32 idleDriftRate(s32 idle_frames);
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
+Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir);
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up);
+Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up, const Vec3f& prev_axis);
 
 DirAndDist dirFromEye(const Vec3f& watch, const Vec3f& eye);
 Vec3f eyeFromDir(const Vec3f& watch, const Vec3f& dir, f32 dist);
@@ -95,7 +113,10 @@ bool watchTeleported(const Vec3f& prev, const Vec3f& next);
 OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up);
 Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch);
 Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up);
+Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up);
+Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& prev_up, const Vec3f& prev_right);
+OrbitCam stabilizeCamBasis(const OrbitCam& cam);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t);
 f32 stepDist(f32 now, f32 target, f32 rate);
 

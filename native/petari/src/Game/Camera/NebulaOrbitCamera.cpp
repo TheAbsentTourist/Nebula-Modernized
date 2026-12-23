@@ -24,6 +24,7 @@
 #include "Game/Util/MapUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
+#include "Game/System/StarPointerOnOffController.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 
 #include <galaxy/orbit_camera/orbit_host_bridge.h>
@@ -156,6 +157,12 @@ bool pointerMenuContext(const galaxy::orbit_camera::OrbitHostFrame& host) {
     return false;
 }
 
+bool lockedCamera(CameraDirector* director);
+
+bool cannonView() {
+    return MR::isActiveLauncherCamera() || MR::isActiveLauncherFlightCamera();
+}
+
 bool yielding() {
     if (MR::isDemoActive()) {
         return true;
@@ -166,13 +173,13 @@ bool yielding() {
     if (MR::isPlayerInRush()) {
         return true;
     }
-    if (MR::isActiveLauncherCamera() || MR::isActiveLauncherFlightCamera()) {
+    if (cannonView()) {
         return true;
     }
     return false;
 }
 
-bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host) {
+bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
     if (!hasPlayer()) {
         return true;
     }
@@ -180,6 +187,12 @@ bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host) {
         return true;
     }
     if (yielding()) {
+        return true;
+    }
+    if (director != nullptr && director->isEventCameraActive()) {
+        return true;
+    }
+    if (lockedCamera(director)) {
         return true;
     }
     return false;
@@ -229,33 +242,63 @@ bool lockedCamera(CameraDirector* director) {
     return angleLocked(kind, round_left, round_right);
 }
 
+Pose displayedOr(const Pose& fallback) {
+    if (sLastDisplayedValid && (sLastDisplayed.at - sLastDisplayed.eye).length() >= 1.0f) {
+        Pose shown = sLastDisplayed;
+        shown.fov = sLastFov;
+        return shown;
+    }
+    return fallback;
+}
+
 Pose gameViewPose(CameraPoseParam* pose) {
     if (pose == nullptr) {
         return Pose{};
     }
-    return poseFromGame(pose->mWatchPos, pose->mPos, gravityUp());
+    Vec3f up = pose->mUpVec;
+    if (up.squared() < 1.0e-8f) {
+        up = MR::getCamYdir();
+    }
+    if (up.squared() < 1.0e-8f) {
+        up = pose->mWatchUpVec;
+    }
+    Pose out = poseFromGame(pose->mWatchPos, pose->mPos, up);
+    out.up = up;
+    Vec3f look = pose->mWatchPos - pose->mPos;
+    if (look.squared() > 1.0e-8f) {
+        look = look * (1.0f / look.length());
+        Vec3f projected = up - look * up.dot(look);
+        if (projected.squared() > 1.0e-8f) {
+            projected = projected * (1.0f / projected.length());
+            out.up = projected;
+        }
+    }
+    out.fov = pose->mFovy;
+    if (out.fov < 2.0f || out.fov > 178.0f) {
+        out.fov = 45.0f;
+    }
+    return out;
 }
 
 Pose modViewPose() {
     if (!sCam.ready) {
         return Pose{};
     }
-    Pose pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
+    Pose pose = poseFromOrbitCam(sCam);
     if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
         const f32 len = sCam.dir.length();
         if (len > 1.0e-6f) {
             pose.eye = sCam.watch + sCam.dir * (sPull.dist / len);
         }
     }
+    pose.fov = sLastFov;
     return pose;
 }
 
 void beginGameViewBlend() {
-    const Pose shown = modViewPose();
+    const Pose shown = displayedOr(modViewPose());
     if ((shown.at - shown.eye).length() >= 1.0f) {
         sBlend = viewBlendBegin(shown);
-    } else if (sLastDisplayedValid) {
-        sBlend = viewBlendBegin(sLastDisplayed);
     }
 }
 
@@ -347,15 +390,16 @@ void applyBlendedView(const Pose& p, f32 fov) {
     if ((p.at - p.eye).length() < 1.0f) {
         return;
     }
-    luma::draw::view::nativeSetMainEye(p.eye, p.at, p.up, fov);
+    const f32 use_fov = p.fov > 1.0f ? p.fov : fov;
+    luma::draw::view::nativeSetMainEye(p.eye, p.at, p.up, use_fov);
     sHolding = true;
     sLastDisplayed = p;
-    sLastFov = fov;
+    sLastFov = use_fov;
     sLastDisplayedValid = true;
 }
 
-void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHostFrame& host, bool game_view,
-                   bool input_active) {
+void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director,
+                   bool game_view, bool input_active) {
     galaxy::orbit_camera::OrbitGameBridge bridge{};
     bridge.enabled = settings.enabled;
     bridge.input_active = input_active;
@@ -369,9 +413,16 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
         bridge.play_bits = sPlayBits;
         bridge.pointer_x = sMode.pointer_x;
         bridge.pointer_y = sMode.pointer_y;
+    } else if (cannonView() && host.window_focused && !host.host_menu_open) {
+        // Host cursor confine reads game_view && play_aiming && !look_on (ABI frozen at 183).
+        bridge.play_aiming = true;
     }
     bridge.menu_click_blocked = sMenuClick.blocked;
-    bridge.game_menu_active = menuActive();
+    const bool pointer_scene =
+        pointerMenuContext(host) || pointerSelectCamera(currentCameraType(director)) ||
+        host.star_pointer_mode == StarPointerMode_BlueStar ||
+        host.star_pointer_mode == StarPointerMode_BlueStarReady;
+    bridge.game_menu_active = menuActive() || pointer_scene;
     galaxy::orbit_camera::publish_orbit_game_bridge(bridge);
 }
 
@@ -439,11 +490,11 @@ void update(CameraDirector* director) {
     if (!settings.enabled || luma::draw::view::modHoldsMain() || !hasPlayer()) {
         releaseCamera();
         sWasGameView = false;
-        publishBridge(settings, host, true, false);
+        publishBridge(settings, host, director, true, false);
         return;
     }
 
-    const bool game_view = gameViewActive(host);
+    const bool game_view = gameViewActive(host, director);
     const bool input_active = !game_view;
 
     if (game_view) {
@@ -460,7 +511,7 @@ void update(CameraDirector* director) {
             beginGameViewBlend();
         }
         sWasGameView = true;
-        publishBridge(settings, host, true, false);
+        publishBridge(settings, host, director, true, false);
         return;
     }
 
@@ -470,7 +521,7 @@ void update(CameraDirector* director) {
         sMenuLeftWas = false;
         if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
             const Vec3f up = gravityUp();
-            const Pose from = gameViewPose(pose);
+            const Pose from = displayedOr(gameViewPose(pose));
             const bool same_area =
                 sSavedPlayCamValid && !watchTeleported(sSavedPlayCam.watch, pose->mWatchPos);
             if (same_area) {
@@ -501,7 +552,7 @@ void update(CameraDirector* director) {
 
     const galaxy::orbit_camera::OrbitGameLook look = galaxy::orbit_camera::orbit_game_look();
     readControls(settings, look, host, director);
-    publishBridge(settings, host, false, input_active);
+    publishBridge(settings, host, director, false, input_active);
 }
 
 }  // namespace
@@ -545,7 +596,7 @@ void afterCalcPose(CameraDirector* director) {
     }
 
     const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
-    const bool game_view = gameViewActive(host);
+    const bool game_view = gameViewActive(host, director);
 
     if (game_view) {
         const Pose target = gameViewPose(pose);
@@ -573,7 +624,9 @@ void afterCalcPose(CameraDirector* director) {
             return;
         }
         releaseView();
-        sLastDisplayedValid = false;
+        sLastDisplayed = target;
+        sLastFov = target.fov > 1.0f ? target.fov : fov;
+        sLastDisplayedValid = (target.at - target.eye).length() >= 1.0f;
         return;
     }
     sLastGameViewTargetValid = false;
@@ -589,7 +642,8 @@ void afterCalcPose(CameraDirector* director) {
     sCam = smoothCamUp(sCam, gravity_target, sCam.dir);
     const Vec3f up = sCam.up;
     sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
-    Pose orbit_pose = poseFromOrbit(sCam.watch, sCam.dir, sCam.dist, sCam.up);
+    Pose orbit_pose = poseFromOrbitCam(sCam);
+    orbit_pose.fov = fov;
 
     if (sBlend.active) {
         const Vec3f shown_eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
@@ -606,11 +660,11 @@ void afterCalcPose(CameraDirector* director) {
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
     }
-  orbit_pose.eye = eye;
+    orbit_pose.eye = eye;
     luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov);
     sHolding = true;
     sCam.ready = true;
-    sLastDisplayed = Pose{eye, sCam.watch, pic};
+    sLastDisplayed = Pose{eye, sCam.watch, pic, fov};
     sLastFov = fov;
     sLastDisplayedValid = true;
 }
