@@ -259,6 +259,19 @@ void blue_star_pull_room_default_pointer() {
     check((out.buttons & galaxy::input::kButtonA) != 0, "left click still selects in pull-star pointer scene");
 }
 
+void blue_star_pull_client_confine() {
+    galaxy::orbit_camera::OrbitGameBridge bridge{};
+    galaxy::orbit_camera::OrbitHostFrame host{};
+    bridge.enabled = true;
+    bridge.game_view = true;
+    bridge.play_aiming = true;
+    bridge.look_on = false;
+    host.window_focused = true;
+    host.host_menu_open = false;
+    check(galaxy::orbit_camera::cannon_cursor_confine(bridge, host),
+          "pull-star room encodes full-client cursor confine like cannon aim");
+}
+
 void cannon_confine_encoding() {
     galaxy::orbit_camera::OrbitGameBridge bridge{};
     galaxy::orbit_camera::OrbitHostFrame host{};
@@ -295,6 +308,7 @@ int main() {
         sphere_selector_aim_pointer_held();
         dome_mode_unfocused_suppresses_pointer();
         blue_star_pull_room_default_pointer();
+        blue_star_pull_client_confine();
         cannon_confine_encoding();
         std::cout << "galaxy_orbit_camera_input_tests: pass\n";
         return 0;

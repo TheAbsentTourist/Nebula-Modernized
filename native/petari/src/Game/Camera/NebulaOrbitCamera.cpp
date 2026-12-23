@@ -18,7 +18,6 @@
 #include "Game/System/LumaDrawView.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/System/NebulaMods.hpp"
-#include "Game/Util/AreaObjUtil.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/DemoUtil.hpp"
 #include "Game/Util/EventUtil.hpp"
@@ -197,10 +196,20 @@ bool yielding() {
     return false;
 }
 
+bool blueStarPullActive() {
+    if (!hasPlayer()) {
+        return false;
+    }
+    return blueStarPullPointerScene(MR::isPlayerInAreaObj("BlueStarGuidanceCube"),
+                                    MR::isOnGameEventFlagOffAstroDomeGuidance(), MR::isSystemTalking());
+}
+
 bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
-    return orbitYieldsToNativeView(hasPlayer(), pointerMenuContext(host), yielding(),
-                                   director != nullptr && director->isEventCameraActive(),
-                                   currentCameraType(director));
+    if (orbitYieldsToNativeView(hasPlayer(), pointerMenuContext(host), yielding(),
+                                director != nullptr && director->isEventCameraActive(), currentCameraType(director))) {
+        return true;
+    }
+    return blueStarPullActive();
 }
 
 CameraPoseParam* currentPose(CameraDirector* director) {
@@ -420,14 +429,12 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
         bridge.play_bits = sPlayBits;
         bridge.pointer_x = sMode.pointer_x;
         bridge.pointer_y = sMode.pointer_y;
-    } else if (cannonView() && host.window_focused && !host.host_menu_open) {
+    } else if ((blueStarPullActive() || cannonView()) && host.window_focused && !host.host_menu_open) {
         // Host cursor confine reads game_view && play_aiming && !look_on (ABI frozen at 183).
         bridge.play_aiming = true;
     }
     bridge.menu_click_blocked = sMenuClick.blocked;
-    const bool blue_star_pull =
-        blueStarPullPointerScene(MR::isInAreaObj("BlueStarGuidanceCube", *MR::getPlayerPos()),
-                                 MR::isOnGameEventFlagOffAstroDomeGuidance(), MR::isSystemTalking());
+    const bool blue_star_pull = blueStarPullActive();
     const bool pointer_scene =
         pointerMenuContext(host) || pointerSelectCamera(currentCameraType(director)) ||
         host.star_pointer_mode == StarPointerMode_BlueStar ||
