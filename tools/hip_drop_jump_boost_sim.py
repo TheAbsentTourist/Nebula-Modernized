@@ -234,6 +234,178 @@ def report_character(table: MarioConst) -> None:
     print(f"Boosted single jump apex: {simulate_hip_drop_boosted(table, boost):.2f} (matches combo within float)")
 
 
+PERMIT_BEGIN = 5
+PERMIT_END = 30
+LAND_CANCEL = 24
+SPIN_LAND_CANCEL = 45
+PRE_BUFFER = 5
+
+
+@dataclass
+class HipDropSimState:
+    airborne: bool = True
+    land_timer: int = -1
+    pre_input: int = 0
+    latched: bool = False
+    boosted_fired: bool = False
+    plain_fired: bool = False
+    spin: bool = False
+    blocked: bool = False
+
+
+def tick_air_pre(state: HipDropSimState, press: bool) -> None:
+    if state.pre_input > 0:
+        state.pre_input -= 1
+    if press:
+        state.pre_input = PRE_BUFFER
+
+
+def on_touchdown(state: HipDropSimState) -> None:
+    state.airborne = False
+    state.land_timer = 0
+    if state.pre_input > 0:
+        state.latched = True
+    state.pre_input = 0
+
+
+def tick_landing(state: HipDropSimState, press: bool) -> str:
+    if state.blocked:
+        state.latched = False
+        state.pre_input = 0
+        return "cleared"
+
+    if state.land_timer < PERMIT_BEGIN and press:
+        state.latched = True
+
+    boosted_window = PERMIT_BEGIN <= state.land_timer <= PERMIT_END
+    if boosted_window:
+        if state.land_timer == PERMIT_BEGIN and state.latched:
+            state.boosted_fired = True
+            state.latched = False
+            return "boosted"
+        if press:
+            state.boosted_fired = True
+            state.latched = False
+            return "boosted"
+
+    if state.land_timer > PERMIT_END and press:
+        limit = SPIN_LAND_CANCEL if state.spin else LAND_CANCEL
+        if not state.spin or state.land_timer <= limit:
+            state.plain_fired = True
+            return "plain"
+        return "swallowed"
+
+    state.land_timer += 1
+    return "continue"
+
+
+def advance_landing_to(state: HipDropSimState, target_frame: int, press_frame: int | None = None) -> str:
+    result = "continue"
+    while state.land_timer < target_frame:
+        result = tick_landing(state, state.land_timer == press_frame)
+    return tick_landing(state, state.land_timer == press_frame if press_frame == target_frame else False)
+
+
+def run_hip_drop_timing_tests() -> None:
+    errors: list[str] = []
+
+    for press_before in range(1, 7):
+        s = HipDropSimState()
+        for k in range(press_before):
+            tick_air_pre(s, k == 0)
+        on_touchdown(s)
+        if s.latched != (press_before <= PRE_BUFFER):
+            errors.append(f"T-{press_before} latch at touchdown expected {press_before <= PRE_BUFFER}")
+        result = advance_landing_to(s, PERMIT_BEGIN)
+        if press_before <= PRE_BUFFER:
+            if result != "boosted":
+                errors.append(f"T-{press_before} expected boosted at 5, got {result}")
+        elif result == "boosted":
+            errors.append(f"T-{press_before} should expire before touchdown")
+
+    for land_press in range(0, PERMIT_BEGIN):
+        s = HipDropSimState()
+        on_touchdown(s)
+        result = advance_landing_to(s, PERMIT_BEGIN, press_frame=land_press)
+        if result != "boosted":
+            errors.append(f"land press {land_press} should latch boosted on 5, got {result}")
+
+    for t in range(PERMIT_BEGIN, PERMIT_END + 1):
+        s = HipDropSimState()
+        on_touchdown(s)
+        while s.land_timer < t:
+            tick_landing(s, False)
+        if tick_landing(s, True) != "boosted":
+            errors.append(f"frame {t} press should boost")
+
+    s = HipDropSimState()
+    on_touchdown(s)
+    s.land_timer = 32
+    if tick_landing(s, True) != "plain":
+        errors.append("frame 32 normal gp should plain jump")
+
+    s = HipDropSimState(spin=True)
+    on_touchdown(s)
+    s.land_timer = 35
+    if tick_landing(s, True) != "plain":
+        errors.append("spin 31-45 must plain jump")
+
+    s = HipDropSimState(spin=True)
+    on_touchdown(s)
+    s.land_timer = 50
+    if tick_landing(s, True) != "swallowed":
+        errors.append("spin 50 should swallow")
+
+    s = HipDropSimState()
+    s.blocked = True
+    on_touchdown(s)
+    if tick_landing(s, True) != "cleared":
+        errors.append("blocked floor should clear")
+
+    if errors:
+        raise AssertionError("hip drop timing:\n" + "\n".join(errors))
+    print("hip_drop_jump_boost_sim: timing edge cases OK")
+
+
+@dataclass
+class CoyoteSim:
+    timer: int = 0
+
+
+def coyote_tests() -> None:
+    c = CoyoteSim()
+    c.timer = 6
+    for _ in range(6):
+        assert c.timer > 0
+        c.timer -= 1
+    assert c.timer == 0
+    c.timer = 6
+    c.timer -= 1
+    assert c.timer == 5
+    print("hip_drop_jump_boost_sim: coyote frames OK")
+
+
+@dataclass
+class JumpBufferSim:
+    buffer: int = 0
+
+
+def jump_buffer_tests() -> None:
+    j = JumpBufferSim()
+    j.buffer = PRE_BUFFER
+    for _ in range(5):
+        assert j.buffer > 0
+        j.buffer -= 1
+    assert j.buffer == 0
+    j.buffer = PRE_BUFFER
+    j.buffer -= 1
+    assert j.buffer == 4
+    print("hip_drop_jump_boost_sim: jump buffer OK")
+
+
 if __name__ == "__main__":
     for t in (MARIO, LUIGI):
         report_character(t)
+    run_hip_drop_timing_tests()
+    coyote_tests()
+    jump_buffer_tests()

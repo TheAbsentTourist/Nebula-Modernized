@@ -19,6 +19,7 @@
 #include "Game/Util/SoundUtil.hpp"
 #include "Game/System/NebulaAchievements.hpp"
 #include "Game/Player/NebulaModernizedJump.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 
 namespace {
     f32 cDropFrontSpeed = 2.0f;
@@ -1164,16 +1165,22 @@ void Mario::procJump(bool atStart) {
         mMovementStates.jumpHeld = false;
     }
 
+    NebulaModernizedMovement::tickJumpPreInputBuffer(*this);
+
     if (checkTrgA()) {
         mJumpFrame = mActor->mFrameCount;
-        if (isEnableFutureJump()) {
+        if (NebulaModernizedMovement::jumpPreInputBuffer()) {
+            NebulaModernizedMovement::onJumpPreInputPressed(*this);
+        } else if (isEnableFutureJump()) {
             mMovementStates.jumpBuffered = true;
         }
     }
 
     if (mActor->isRequestJump2P()) {
         mJumpFrame = mActor->mFrameCount;
-        if (isEnableFutureJump()) {
+        if (NebulaModernizedMovement::jumpPreInputBuffer()) {
+            NebulaModernizedMovement::onJumpPreInputPressed(*this);
+        } else if (isEnableFutureJump()) {
             mMovementStates.jumpBuffered = true;
         }
     }
@@ -1645,7 +1652,7 @@ bool Mario::jumpToHipDrop() {
         playSound("声尻ドロップ");
     }
 
-    mZeroGravityTimer = mActor->getConst().getTable()->mHipDropZeroGrTime;
+    mZeroGravityTimer = NebulaModernizedMovement::hipDropZeroGrTime(*mActor->getConst().getTable());
     mRabbit->forceJump();
     mMovementStates.launchKind = 0;
     return true;
@@ -1673,6 +1680,8 @@ void Mario::procHipDrop() {
     }
 
     if (mActor->mStunTimer != 0) {
+        NebulaModernizedJump::clearHipDropJumpStateIfBlocked(*this);
+        NebulaModernizedMovement::resetCoyoteAndJumpBuffer(*this);
         return;
     }
 
@@ -1701,38 +1710,57 @@ void Mario::procHipDrop() {
             } else if ((mMovementStates.onGround) == 0 && mAirTimer > 3 && mVerticalSpeed > 10.0f) {
                 changeAnimation(mHipDropAnim);
                 mJumpVec = mHipDropJumpVec;
+                NebulaModernizedJump::clearHipDropJumpStateIfBlocked(*this);
                 goto PROC_HIP_DROP_MOVE;
             }
 
-            u16 endLimit = 0xF;
-            if (isAnimationRun("スピンヒップドロップ着地")) {
-                endLimit = 0x2D;
-            }
+            const bool spinLanding = isAnimationRun("スピンヒップドロップ着地");
 
-            if (mLandTimer > endLimit) {
-                if (isStickOn()) {
-                    shouldEnd = true;
-                }
-
-                if (mDrawStates.onSlipFloor) {
-                    shouldEnd = true;
-                }
-            }
-
-            if (mLandTimer > 5 && checkTrgA()) {
-                shouldEnd = true;
-            }
-
-            if (isAnimationTerminate(nullptr) || shouldEnd) {
-                mMovementStates.jumping = false;
-                mMovementStates.hipDrop = false;
-                stopAnimation(nullptr, "基本");
-                stopEffect("属性尻ドロップ");
-
-                if (checkTrgA()) {
-                    tryJump();
-                    NebulaModernizedJump::applyHipDropRecoveryPlainJumpBoost(*this);
+            if (NebulaModernizedMovement::hipDropJumpBoost()) {
+                NebulaModernizedJump::tickHipDropLandingPreInputLatch(*this);
+                if (NebulaModernizedJump::tryFinishHipDropLanding(*this, spinLanding, shouldEnd)) {
                     return;
+                }
+            } else {
+                u16 endLimit = 0xF;
+                if (spinLanding) {
+                    endLimit = 0x2D;
+                }
+
+                if (mLandTimer > endLimit) {
+                    if (isStickOn()) {
+                        shouldEnd = true;
+                    }
+
+                    if (mDrawStates.onSlipFloor) {
+                        shouldEnd = true;
+                    }
+                }
+
+                if (mLandTimer > 5 && checkTrgA()) {
+                    shouldEnd = true;
+                }
+
+                if (isAnimationTerminate(nullptr) || shouldEnd) {
+                    mMovementStates.jumping = false;
+                    mMovementStates.hipDrop = false;
+                    stopAnimation(nullptr, "基本");
+                    stopEffect("属性尻ドロップ");
+
+                    if (checkTrgA()) {
+                        tryJump();
+                        return;
+                    }
+                }
+            }
+
+            if (NebulaModernizedMovement::hipDropJumpBoost()) {
+                if (isAnimationTerminate(nullptr) || shouldEnd) {
+                    mMovementStates.jumping = false;
+                    mMovementStates.hipDrop = false;
+                    stopAnimation(nullptr, "基本");
+                    stopEffect("属性尻ドロップ");
+                    NebulaModernizedJump::resetHipDropJumpState(*this);
                 }
             }
 
@@ -1743,6 +1771,7 @@ void Mario::procHipDrop() {
             mBrakeFirstTimer = 0;
 
             if (isCurrentFloorSand()) {
+                NebulaModernizedJump::clearHipDropJumpStateIfBlocked(*this);
                 changeStatus(mBury);
                 return;
             }
@@ -1751,6 +1780,7 @@ void Mario::procHipDrop() {
                 mMovementStates.jumping = false;
                 mMovementStates.hipDrop = false;
                 stopAnimation(nullptr, "基本");
+                NebulaModernizedJump::clearHipDropJumpStateIfBlocked(*this);
                 mSinkTimer = 200;
                 return;
             }
@@ -1767,10 +1797,12 @@ void Mario::procHipDrop() {
                 mMovementStates.jumping = false;
                 mMovementStates.hipDrop = false;
                 stopAnimation(nullptr, "基本");
+                NebulaModernizedJump::clearHipDropJumpStateIfBlocked(*this);
                 return;
             }
 
             changeAnimationWithAttr(mHipDropLandAnim, 1);
+            NebulaModernizedJump::latchHipDropJumpOnTouchdown(*this);
             mHipDropJumpVec = mJumpVec;
             clearSlope();
 
@@ -1783,6 +1815,7 @@ void Mario::procHipDrop() {
         mJumpVec.zero();
     } else {
         mAirTimer++;
+        NebulaModernizedJump::tickHipDropAirbornePreInput(*this);
 
         if (MR::isNearZero(mActor->getLastMove())) {
             mHipDropStillTimer++;

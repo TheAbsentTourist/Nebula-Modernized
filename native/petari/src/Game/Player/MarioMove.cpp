@@ -8,6 +8,7 @@
 #include "Game/Player/MarioSkate.hpp"
 #include "Game/Player/MarioState.hpp"
 #include "Game/Camera/NebulaOrbitCamera.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
 #include <nebula_math.h>
@@ -73,6 +74,15 @@ void Mario::mainMove() {
     } else if (mJump2PDelayTimer != 0) {
         mHitStates.jump2PRequest = true;
         mJump2PDelayTimer = 0;
+    }
+
+    if (NebulaModernizedMovement::consumeJumpPreInputBuffer(*this)) {
+        isRequestJump = true;
+    }
+
+    if (NebulaModernizedMovement::consumeCoyoteJump(*this, isRequestJump || mMovementStates.jumpBuffered)) {
+        isRequestJump = true;
+        mMovementStates.jumpBuffered = false;
     }
 
     if (isRequestJump || mMovementStates.jumpBuffered) {
@@ -277,7 +287,7 @@ void Mario::mainMove() {
                                 isEnableTurn();
 
     u16 turnReadyPhase = mTurnReadyTimer;
-    if (directOppositeStick && turnSlipOpposite && turnSlipMoveOk) {
+    if (NebulaModernizedMovement::quickTurnaround() && directOppositeStick && turnSlipOpposite && turnSlipMoveOk) {
         turnReadyPhase = 0;
         mTurnReadyTimer = 0;
         if (!mMovementStates.turnStickNeutral) {
@@ -385,6 +395,9 @@ void Mario::mainMove() {
     }
 
     f32 turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeed;
+    if (mMovementStates.onGround) {
+        turnAngleSpeed = NebulaModernizedMovement::scaleGroundTurnAngleSpeed(turnAngleSpeed);
+    }
 
     if (mWalkSpeed > mActor->getConst().getTable()->mFastTurnSpeed) {
         turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeed2;
@@ -490,6 +503,9 @@ void Mario::mainMove() {
 
             if (mWeakTurnTimer < weakTurnTime && mTargetWalkSpeedIndex > 4) {
                 weakTurnRatio = static_cast< f32 >(mWeakTurnTimer) / static_cast< f32 >(weakTurnTime);
+            }
+            if (mMovementStates.jumping) {
+                weakTurnRatio = NebulaModernizedMovement::scaleAirWeakTurnRatio(weakTurnRatio);
             }
 
             if (orbitSteer) {
@@ -826,8 +842,11 @@ f32 Mario::decideInertia(f32 speed) {
         return decideInertiaOnSlip(speed);
     }
 
-    f32 inertia =
-        (1.0f - mWalkSpeed) * mActor->getConst().getTable()->mInertiaStandardStop + mWalkSpeed * mActor->getConst().getTable()->mInertiaStandardMax;
+    f32 inertiaStandardMax = mActor->getConst().getTable()->mInertiaStandardMax;
+    if (speed != 0.0f) {
+        inertiaStandardMax = NebulaModernizedMovement::scaleGroundWalkAccel(inertiaStandardMax);
+    }
+    f32 inertia = (1.0f - mWalkSpeed) * mActor->getConst().getTable()->mInertiaStandardStop + mWalkSpeed * inertiaStandardMax;
     inertia = (1.0f - mSpinInertiaBlend) * inertia + mSpinInertiaBlend * mActor->getConst().getTable()->mInertiaStartSpin;
     if (speed == 0.0f) {
         inertia = mActor->getConst().getTable()->mInertiaStop;
@@ -839,7 +858,7 @@ f32 Mario::decideInertia(f32 speed) {
             inertia = mActor->getConst().getTable()->mInertiaTurning;
         }
 
-        if (mLandTimer < 30) {
+        if (mLandTimer < NebulaModernizedMovement::landingRecoveryLandTimerMax()) {
             inertia = mActor->getConst().getTable()->mInertiaJumpFinish;
         }
 
