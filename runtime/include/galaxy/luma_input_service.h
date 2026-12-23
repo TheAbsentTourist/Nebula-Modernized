@@ -69,6 +69,22 @@ void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noe
 // controls or not, and the mod's scale is not applied: the view turns by what the step says.
 void script_look(std::uint64_t frame, float yaw, float pitch) noexcept;
 
+// A mod's injection of player 1's pointer (input.inject) while a look holds the controls: the live controls keep the
+// host pointer at the picture's middle then, and the present pointer (the star head's draw, G2.6) would stay there
+// while the game reads the injected one. game_read publishes what the game got; the present pointer's reader takes it.
+void publish_injected_present_pointer(float x, float y, bool on) noexcept;
+// The injection no longer gives player 1 its pointer (none, not set, no look holding): the present pointer is the
+// controls' again.
+void clear_injected_present_pointer() noexcept;
+// For the present pointer's reader: the injected pointer while one is published and a look holds the controls (any
+// thread). False: none, the controls' present pointer stands.
+struct InjectedPresentPointer {
+    float x = 0.0f;  // -1..1 across the picture, right
+    float y = 0.0f;  // -1..1 down the picture, down
+    bool on = false;
+};
+[[nodiscard]] bool injected_present_pointer(InjectedPresentPointer& out) noexcept;
+
 // Text entry. The host that has it says so once (a window host at its window's creation); without it text_request
 // answers LUMA_E_ABSENT. The rest from the window's thread (any thread): text_open while a request is open, then each
 // typed code point (the input method's results included) and each editing key; a lost keyboard focus cancels.

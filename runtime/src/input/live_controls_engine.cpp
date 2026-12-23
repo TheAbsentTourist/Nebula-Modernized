@@ -67,6 +67,21 @@ bool read_present(std::uint32_t source, galaxy::render::PresentPointer& out) noe
         out.sampled_ns = steady_ns();
         return true;
     }
+    if (source != NEBULA_MOVE_FINGER) {
+        // A mod's injection of player 1's pointer while a look holds the controls (input.inject): the controls keep the
+        // host pointer at the middle then, so the star head follows the pointer the game got.
+        galaxy::luma_input::InjectedPresentPointer injected;
+        if (galaxy::luma_input::injected_present_pointer(injected)) {
+            if (!injected.on) {
+                return false;
+            }
+            out.x = injected.x;
+            out.y = injected.y;
+            out.sampled_ns = steady_ns();
+            out.sequence = state.sequence;
+            return true;
+        }
+    }
     if (!state.on) {
         return false;
     }
