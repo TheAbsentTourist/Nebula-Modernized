@@ -1,0 +1,47 @@
+// Which camera types keep a locked angle. Auto-follow cameras hold the player's orbit.
+// D-pad rounding is not the test: CameraFollow and CameraTower can refuse rounding and still follow.
+// Hold: FOLLOW, TOWER, WATER_FOLLOW, SLIDER, RAIL_FOLLOW, INNER_CYLINDER, and the other cameras that track Mario.
+// Drift: fixed eye or watch point, side views, rail watch, talk, death, pointer, animation, and demo cameras.
+// An event camera drifts when its own type is one of those locked types.
+
+pub fn angle_locked(kind: text, round_left: bool, round_right: bool) -> bool {
+    if kind == "CAM_TYPE_POINT_FIX" or kind == "CAM_TYPE_EYEPOS_FIX" or kind == "CAM_TYPE_EYEPOS_FIX_THERE" {
+        return true
+    }
+    if kind == "CAM_TYPE_CHARMED_FIX" or kind == "CAM_TYPE_2D_SLIDE" or kind == "CAM_TYPE_OBJ_PARALLEL" {
+        return true
+    }
+    if kind == "CAM_TYPE_MTXREG_PARALLEL" or kind == "CAM_TYPE_FRONT_AND_BACK" or kind == "CAM_TYPE_RAIL_WATCH" {
+        return true
+    }
+    if kind == "CAM_TYPE_RAIL_DEMO" or kind == "CAM_TYPE_ANIM" or kind == "CAM_TYPE_SPIRAL_DEMO" {
+        return true
+    }
+    if kind == "CAM_TYPE_DEAD" or kind == "CAM_TYPE_TALK" or kind == "CAM_TYPE_DPD" {
+        return true
+    }
+    // Parallel is a side view. It drifts only when the zone does not allow rounding.
+    if kind == "CAM_TYPE_XZ_PARA" {
+        return not round_left and not round_right
+    }
+    return false
+}
+
+test "follow cameras do not drift" {
+    expect not angle_locked("CAM_TYPE_FOLLOW", false, false)
+    expect not angle_locked("CAM_TYPE_TOWER", false, false)
+    expect not angle_locked("CAM_TYPE_WATER_FOLLOW", false, false)
+    expect not angle_locked("CAM_TYPE_SLIDER", false, false)
+}
+
+test "fixed and side cameras drift" {
+    expect angle_locked("CAM_TYPE_POINT_FIX", false, false)
+    expect angle_locked("CAM_TYPE_EYEPOS_FIX", false, false)
+    expect angle_locked("CAM_TYPE_2D_SLIDE", false, false)
+    expect angle_locked("CAM_TYPE_CHARMED_FIX", true, true)
+}
+
+test "parallel drifts only when rounding is off" {
+    expect angle_locked("CAM_TYPE_XZ_PARA", false, false)
+    expect not angle_locked("CAM_TYPE_XZ_PARA", true, false)
+}

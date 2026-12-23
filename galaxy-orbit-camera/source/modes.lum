@@ -1,0 +1,139 @@
+// Camera mode orbits. Pointer mode moves the stored pointer from look deltas.
+// Switching modes keeps the stored pointer, so the cursor does not jump.
+
+pub enum Mode { Camera, Pointer }
+
+pub struct ModeState {
+    mode: Mode
+    pointer_x: f32
+    pointer_y: f32
+}
+
+pub fn mode_start() -> ModeState {
+    return ModeState { mode: Mode.Camera, pointer_x: 0.0, pointer_y: 0.0 }
+}
+
+pub fn mode_step(now: ModeState, pointer_held: bool, look_yaw: f32, look_pitch: f32, pointer_gain: f32) -> ModeState {
+    var next = now
+    if pointer_held {
+        next.mode = Mode.Pointer
+        next.pointer_x = clamp(now.pointer_x + look_yaw * pointer_gain, -1.0, 1.0)
+        // Look pitch is up-positive. Pointer y is down-positive.
+        next.pointer_y = clamp(now.pointer_y - look_pitch * pointer_gain, -1.0, 1.0)
+    } else {
+        next.mode = Mode.Camera
+    }
+    return next
+}
+
+// Matches galaxy/input/pointer_control.cpp play_context_from_star_pointer_mode (menu screens).
+pub fn pointer_menu_mode(mode: i32) -> bool {
+    if mode < 0 {
+        return false
+    }
+    let m = mode as u32
+    if m <= 9 {
+        return true
+    }
+    if m == 16 or m == 17 {
+        return true
+    }
+    return false
+}
+
+pub fn orbit_look(now: ModeState, look_yaw: f32, look_pitch: f32) -> (f32, f32) {
+    if now.mode == Mode.Pointer {
+        return (0.0, 0.0)
+    }
+    return (look_yaw, look_pitch)
+}
+
+// A left click already held when a menu opens does not count as a select until it is released.
+pub struct MenuClick {
+    blocked: bool
+}
+
+pub fn menu_click_start() -> MenuClick {
+    return MenuClick { blocked: false }
+}
+
+pub fn menu_click_step(now: MenuClick, in_menu: bool, left_down: bool, entered: bool) -> MenuClick {
+    var next = now
+    if not in_menu {
+        next.blocked = false
+        return next
+    }
+    if entered and left_down {
+        next.blocked = true
+    }
+    if not left_down {
+        next.blocked = false
+    }
+    return next
+}
+
+pub fn menu_select(now: MenuClick, in_menu: bool, left_down: bool) -> bool {
+    return in_menu and left_down and not now.blocked
+}
+
+// MR::testPointerMenuPadDecideTrigger uses a rising edge on A; pulse select on press, not hold.
+pub fn menu_select_pressed(now: MenuClick, in_menu: bool, left_pressed: bool) -> bool {
+    return in_menu and left_pressed and not now.blocked
+}
+
+test "pointer mode keeps the cursor when look is still" {
+    var now = mode_start()
+    now.pointer_x = 0.25
+    now.pointer_y = -0.4
+    let entered = mode_step(now, true, 0.0, 0.0, 1.0)
+    expect entered.mode == Mode.Pointer
+    expect abs(entered.pointer_x - 0.25) < 0.0001
+    expect abs(entered.pointer_y + 0.4) < 0.0001
+    let left = mode_step(entered, false, 0.0, 0.0, 1.0)
+    expect left.mode == Mode.Camera
+    expect abs(left.pointer_x - 0.25) < 0.0001
+    expect abs(left.pointer_y + 0.4) < 0.0001
+}
+
+test "pointer mode moves from look and camera mode does not" {
+    var now = mode_start()
+    now = mode_step(now, true, 0.2, 0.1, 1.0)
+    expect abs(now.pointer_x - 0.2) < 0.0001
+    expect abs(now.pointer_y + 0.1) < 0.0001
+    let look = orbit_look(now, 0.5, 0.5)
+    expect abs(look.0) < 0.0001
+    now = mode_step(now, false, 0.5, 0.5, 1.0)
+    let orbit = orbit_look(now, 0.5, -0.25)
+    expect abs(orbit.0 - 0.5) < 0.0001
+    expect abs(orbit.1 + 0.25) < 0.0001
+    expect abs(now.pointer_x - 0.2) < 0.0001
+}
+
+test "a click held into a menu does not select until released" {
+    var click = menu_click_start()
+    click = menu_click_step(click, true, true, true)
+    expect not menu_select(click, true, true)
+    expect not menu_select_pressed(click, true, true)
+    click = menu_click_step(click, true, false, false)
+    click = menu_click_step(click, true, true, false)
+    expect menu_select(click, true, true)
+    expect menu_select_pressed(click, true, true)
+    click = menu_click_step(click, false, true, false)
+    expect not menu_select(click, false, true)
+}
+
+test "pointer menu mode matches Nebula menu screens" {
+    expect pointer_menu_mode(4)
+    expect pointer_menu_mode(5)
+    expect pointer_menu_mode(7)
+    expect pointer_menu_mode(25) == false
+    expect pointer_menu_mode(16)
+    expect pointer_menu_mode(-1) == false
+}
+
+test "pointer stays inside the picture" {
+    var now = mode_start()
+    now.pointer_x = 0.95
+    now = mode_step(now, true, 0.4, 0.0, 1.0)
+    expect abs(now.pointer_x - 1.0) < 0.0001
+}

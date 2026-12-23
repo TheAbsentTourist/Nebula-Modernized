@@ -1,0 +1,80 @@
+// galaxy.orbit.camera 0.4.0: what it gives other mods. Declarations only;
+// written by LumaLink's build of galaxy.orbit.camera. A mod reads it through `use galaxy.orbit.camera.<module>` with galaxy.orbit.camera in its needs.
+// runtime layout 4
+
+module cameras
+pub fn angle_locked(kind: text, round_left: bool, round_right: bool) -> bool  // lumi1:28585fc0687813cf
+
+module main
+use svc.draw.view
+use svc.events
+use svc.input
+use svc.input.inject
+use svc.system
+use ./orbit
+use ./modes
+use ./cameras
+
+module modes
+pub enum Mode { Camera, Pointer }
+pub struct ModeState {
+    mode: Mode
+    pointer_x: f32
+    pointer_y: f32
+}
+pub fn mode_start() -> ModeState  // lumi1:c35000d0bcc40d26
+pub fn mode_step(now: ModeState, pointer_held: bool, look_yaw: f32, look_pitch: f32, pointer_gain: f32) -> ModeState  // lumi1:f04de295ea249588
+// A left click already held when a menu opens does not count as a select until it is released.
+pub struct MenuClick {
+    blocked: bool
+}
+pub fn menu_click_start() -> MenuClick  // lumi1:dfbdc8d20da5d3da
+pub fn menu_click_step(now: MenuClick, in_menu: bool, left_down: bool, entered: bool) -> MenuClick  // lumi1:bc2df3de821b284a
+pub fn menu_select(now: MenuClick, in_menu: bool, left_down: bool) -> bool  // lumi1:80b4cb41a0e916b9
+pub fn orbit_look(now: ModeState, look_yaw: f32, look_pitch: f32) -> (f32, f32)  // lumi1:d59b00b40556a57c
+
+module orbit
+pub struct Offset {
+    yaw: f32
+    pitch: f32
+}
+pub struct Pose {
+    eye: vec3
+    at: vec3
+    up: vec3
+}
+pub fn local_up(gravity: vec3) -> vec3  // lumi1:53323d98fb949795
+pub fn rotate_around(v: vec3, axis: vec3, angle: f32) -> vec3  // lumi1:3a7f15da181f700d
+// Keep the eye off the poles of the local up so the look never flips.
+pub fn clamp_pitch(offset: vec3, up: vec3) -> vec3  // lumi1:8de1d86757648625
+// Yaw turns around local up. Pitch turns around the camera's right, then the pitch clamp runs.
+pub fn apply_orbit(eye: vec3, at: vec3, up: vec3, yaw: f32, pitch: f32) -> Pose  // lumi1:299a7afc59bee8b8
+// Look yaw is right-positive. The orbit yaw that turns the view right is the opposite sign.
+pub fn camera_yaw(look_yaw: f32, invert_x: bool) -> f32  // lumi1:f8529462f656391e
+pub fn add_look(offset: Offset, yaw: f32, pitch: f32, invert_y: bool) -> Offset  // lumi1:3d5a3e333cf09c21
+// Move each angle toward 0 by at most `step` radians. A step under 30 degrees keeps a reset inside the game's cut threshold if a view ever counted as one.
+pub fn reset_step(offset: Offset, step: f32) -> Offset  // lumi1:ff0069543af2d011
+pub fn reset_done(offset: Offset) -> bool  // lumi1:00238793433d1558
+// In a locked camera, idle look drifts the player's offset back to the game pose.
+pub fn idle_drift(offset: Offset, locked: bool, idle: bool, rate: f32) -> Offset  // lumi1:4d7f805c302346ca
+pub struct Pull {
+    ready: bool
+    dist: f32
+    hit_frames: int
+}
+pub struct BaseDamp {
+    ready: bool
+    offset: vec3
+    watch: vec3
+}
+pub fn pull_start() -> Pull  // lumi1:2b4c881860c94693
+pub fn damp_start() -> BaseDamp  // lumi1:8aea9c4ec141fa68
+// Distance from the watch point to the pulled-in eye. The full span when the hit does not shorten it.
+pub fn pull_distance(at: vec3, eye: vec3, hit: vec3, margin: f32) -> f32  // lumi1:a9efbc7e430697a1
+// Fast pull-in, slow ease-out. A brief thin hit waits out the grace unless it is already close or large.
+pub fn pull_step(now: Pull, want: f32, clear: f32, blocked: bool) -> Pull  // lumi1:55fd870bb90fa9e7
+// Damp the game camera's offset around the watch point. A hard cut snaps. Player orbit is applied later.
+pub fn damp_base(now: BaseDamp, eye: vec3, watch: vec3, follow: f32) -> BaseDamp  // lumi1:1a2820a3494edc73
+pub fn damp_follow() -> f32  // lumi1:dfa9f4b0adcd58b4
+// Pull the eye back along the line from the watch point when the map is hit before the eye.
+pub fn pull_in(at: vec3, eye: vec3, hit: vec3, margin: f32) -> vec3  // lumi1:3f05346f886c620c
