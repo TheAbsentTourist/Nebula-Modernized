@@ -957,9 +957,9 @@ void MarioActor::controlMain() {
         mRushSensorCount = 0;
     }
 
-    updateActionTrigger();
     updateControllerSwing();
     updateControllerSwingLeft();
+    updateActionTrigger();
     update2D();
     if (mPreWipeOn) {
         mPreWipeTimer++;
@@ -1293,6 +1293,9 @@ void MarioActor::updateSwingAction() {
     switch (action) {
     case 1: {
         NebulaAchievements::countStat(NebulaStat_Spins, 1);
+        mMario->mMovementStates.turnBrake = false;
+        mMario->mTurnSlipTimer = 0;
+        mMario->mTurnReadyTimer = 0;
         bool didSpinPunch = true;
         if (!mMario->mMovementStates.tornado && isJumping() && !mMario->isDamaging() && !mMario->mMovementStates.spinBlocked) {
             bool subSpin = false;

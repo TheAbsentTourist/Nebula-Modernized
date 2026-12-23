@@ -122,6 +122,14 @@ void NebulaModernizedMovement::resetCircleSpinState(Mario& mario) {
     storeCircleSpinState(mario, state);
 }
 
+bool NebulaModernizedMovement::isCircleSpinGestureInProgress(const Mario& mario) {
+    if (!spinCircle()) {
+        return false;
+    }
+
+    return mario.mModernizedCircleSpinWindowFrames > 0u && mario.mModernizedCircleSpinAccum >= kCircleSpinMinStepRadians;
+}
+
 bool NebulaModernizedMovement::isCircleSpinMovementActive(const Mario& mario) {
     const Mario::MovementStates& move = mario.mMovementStates;
     if (move.slopeSlide || move.tornado || move.damaged || move.blown || move.fainted || move.hipDrop) {

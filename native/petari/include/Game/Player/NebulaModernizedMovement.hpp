@@ -68,6 +68,7 @@ namespace NebulaModernizedMovement {
     bool consumeJumpPreInputBuffer(Mario& mario);
 
     bool isCircleSpinMovementActive(const Mario& mario);
+    bool isCircleSpinGestureInProgress(const Mario& mario);
     void syncCircleSpinMovementContext(Mario& mario);
     void updateCircleSpinBeforeSwing(Mario& mario, MarioActor& actor);
 }  // namespace NebulaModernizedMovement

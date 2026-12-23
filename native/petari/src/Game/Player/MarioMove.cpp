@@ -306,7 +306,8 @@ void Mario::mainMove() {
                                 isEnableTurn();
 
     u16 turnReadyPhase = mTurnReadyTimer;
-    if (NebulaModernizedMovement::quickTurnaround() && directOppositeStick && turnSlipOpposite && turnSlipMoveOk) {
+    if (NebulaModernizedMovement::quickTurnaround() && directOppositeStick && turnSlipOpposite && turnSlipMoveOk &&
+        !NebulaModernizedMovement::isCircleSpinGestureInProgress(*this)) {
         turnReadyPhase = 0;
         mTurnReadyTimer = 0;
         if (!mMovementStates.turnStickNeutral) {

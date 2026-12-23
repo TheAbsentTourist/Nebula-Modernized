@@ -5,8 +5,10 @@
 
 namespace galaxy::modernized {
 
-inline constexpr std::uint8_t kCircleSpinWindowFrames = 18u;
-inline constexpr float kCircleSpinRequiredRadians = 5.85f;
+// Active rotation steps must finish within this many frames (analog ~0.6s at 60 Hz).
+inline constexpr std::uint8_t kCircleSpinWindowFrames = 36u;
+// ~300° — just under a full revolution so a clean circle fires without sloppy drift.
+inline constexpr float kCircleSpinRequiredRadians = 5.24f;
 inline constexpr float kCircleSpinMinStickMagnitude = 0.38f;
 inline constexpr float kCircleSpinMinStepRadians = 0.07f;
 inline constexpr std::uint8_t kCircleSpinPostTriggerCooldownFrames = 20u;
@@ -54,13 +56,9 @@ inline bool step_circle_spin_accumulator(CircleSpinAccumulatorState& state, floa
         delta += kTwoPi;
     }
 
+    // Holding a fixed stick/keyboard direction: do not advance the step window (WASD holds were
+    // consuming the old 18-frame budget before the gesture could reach kCircleSpinRequiredRadians).
     if (std::fabs(delta) < kCircleSpinMinStepRadians) {
-        if (state.windowFrames > 0u) {
-            state.windowFrames++;
-            if (state.windowFrames > kCircleSpinWindowFrames) {
-                reset_circle_spin_accumulator(state);
-            }
-        }
         return false;
     }
 
