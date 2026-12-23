@@ -301,8 +301,10 @@ GameGate sample(bool host_menu, bool keyboard, const KeyboardMouseLevels& levels
             }
         }
         // With no binding of the player's the action has its game-control default too (every scheme reaches the game's
-        // controls): down while every control of its chord is held.
-        if (!any_bound && action.declared.chord != 0u) {
+        // controls): down while every control of its chord is held. A pad chord default does not gate keyboard keys when
+        // the action has a keyboard or mouse default (e.g. pointer: pad z vs keyboard Z for crouch).
+        if (!any_bound && action.declared.chord != 0u &&
+            !(keyboard && !action.declared.key.empty())) {
             if ((game_held & action.declared.chord) == action.declared.chord) value = 1.0f;
             members |= action.declared.chord;
             if (chord_count < chords.size()) chords[chord_count++] = action.declared.chord;

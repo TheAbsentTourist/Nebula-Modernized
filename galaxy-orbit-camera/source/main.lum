@@ -311,7 +311,7 @@ fn release_camera() {
     release_view()
     hold_look(false)
     resetting = false
-    cam = orbit.cam_start()
+    cam.ready = false
 }
 
 fn read_controls(look: input.Look) {
@@ -340,8 +340,6 @@ fn read_controls(look: input.Look) {
     }
     let turned = modes.orbit_look(mode, look.yaw, look.pitch)
     let idle = abs(turned.0) < look_idle and abs(turned.1) < look_idle
-    let gravity_up = player_up()
-    cam = orbit.smooth_cam_up(cam, gravity_up, cam.dir)
     let up = cam.up
     if resetting {
         if let pose = current_pose() {
@@ -497,6 +495,13 @@ hook after CameraDirector::calcPose() {
     }
     guard let pose = self.mPoseParam1 else { return }
     let gravity_up = player_up()
+    if not cam.ready {
+        let pair = orbit.dir_from_eye(pose.mWatchPos, pose.mPos)
+        cam.dir = pair.0
+        cam.dist = pair.1
+        cam.up = gravity_up
+        cam.watch = pose.mWatchPos
+    }
     cam = orbit.smooth_cam_up(cam, gravity_up, cam.dir)
     let up = cam.up
     if locked_camera() {

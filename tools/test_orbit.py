@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for orbit camera math (mirrors source/orbit.lum and modes.lum)."""
+"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.0)."""
 import math
 import unittest
 
@@ -52,31 +52,47 @@ def rotate_around(v, axis, angle):
     )
 
 
-def flip_axis(from_up, ref_dir):
-    axis = cross(from_up, normal(ref_dir))
+def flip_axis_near_180(from_up, view_dir):
+    axis = cross(from_up, normal(view_dir))
     if length(axis) < 1e-6:
         axis = cross(from_up, (0.0, 0.0, 1.0))
+        if length(axis) < 1e-6 or abs(dot(normal(axis), normal(view_dir))) > 0.98:
+            axis = cross(from_up, (1.0, 0.0, 0.0))
     if length(axis) < 1e-6:
-        axis = cross(from_up, (1.0, 0.0, 0.0))
+        axis = cross(from_up, (0.0, 0.0, 1.0))
     return normal(axis)
 
 
-def slerp_up(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, ref_dir=(0.0, 0.0, 1.0)):
+def slerp_up_step(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, view_dir=(0.0, 0.0, 1.0)):
     a, b = normal(from_up), normal(to_up)
     d = max(-1.0, min(1.0, dot(a, b)))
     if d > 0.9999:
-        return b
+        return b, (0.0, 1.0, 0.0), 0.0
     axis = cross(a, b)
     if length(axis) < 1e-6 or d < -0.999:
-        axis = flip_axis(a, ref_dir)
+        axis = flip_axis_near_180(a, view_dir)
     if length(axis) < 1e-6:
-        return b
+        return b, (0.0, 1.0, 0.0), 0.0
     axis = normal(axis)
     total = math.acos(d)
     step = total * max(0.0, min(1.0, rate))
     if max_step > 1e-6:
         step = min(step, max_step)
-    return normal(rotate_around(a, axis, step))
+    next_up = normal(rotate_around(a, axis, step))
+    return next_up, axis, step
+
+
+def slerp_up(from_up, to_up, rate=UP_SMOOTH_RATE, max_step=UP_SMOOTH_MAX, ref_dir=(0.0, 0.0, 1.0)):
+    return slerp_up_step(from_up, to_up, rate, max_step, ref_dir)[0]
+
+
+def smooth_cam_up(cam, target_up, ref_dir):
+    stepped = slerp_up_step(cam["up"], target_up, UP_SMOOTH_RATE, UP_SMOOTH_MAX, ref_dir)
+    nxt = dict(cam)
+    nxt["up"] = stepped[0]
+    if stepped[2] > 1e-5 and length(stepped[1]) > 1e-5:
+        nxt["dir"] = normal(rotate_around(cam["dir"], stepped[1], stepped[2]))
+    return nxt
 
 
 def parallel_transport_dir(d, from_up, to_up):
@@ -84,11 +100,54 @@ def parallel_transport_dir(d, from_up, to_up):
     dd = max(-1.0, min(1.0, dot(a, b)))
     axis = cross(a, b)
     if length(axis) < 1e-6 or dd < -0.999:
-        axis = flip_axis(a, d)
+        axis = flip_axis_near_180(a, d)
     if length(axis) < 1e-6:
         return d
     ang = math.acos(dd)
     return normal(rotate_around(d, axis, ang))
+
+
+def signed_elevation(offset, up):
+    span = length(offset)
+    if span < 1e-6:
+        return 0.0
+    s = max(-1.0, min(1.0, dot(normal(offset), normal(up))))
+    flat = (offset[0] - up[0] * dot(offset, up), offset[1] - up[1] * dot(offset, up), offset[2] - up[2] * dot(offset, up))
+    horiz = max(length(flat), 1e-6)
+    return math.atan2(s * span, horiz)
+
+
+def clamp_dir_pitch(offset, up):
+    span = length(offset)
+    if span < 1e-6:
+        return (0.0, 0.0, 1.0)
+    elev = signed_elevation(offset, up)
+    want = max(-PITCH_LIMIT, min(PITCH_LIMIT, elev))
+    if abs(want - elev) < 1e-5:
+        return normal(offset)
+    flat = (offset[0] - up[0] * dot(offset, up), offset[1] - up[1] * dot(offset, up), offset[2] - up[2] * dot(offset, up))
+    if length(flat) < 1e-6:
+        flat = cross(up, (0.0, 0.0, 1.0))
+    flat_dir = normal(flat)
+    new_off = (
+        (flat_dir[0] * math.cos(want) + up[0] * math.sin(want)) * span,
+        (flat_dir[1] * math.cos(want) + up[1] * math.sin(want)) * span,
+        (flat_dir[2] * math.cos(want) + up[2] * math.sin(want)) * span,
+    )
+    return normal(new_off)
+
+
+def picture_up(d, up):
+    axis = normal(up)
+    look = normal(d)
+    look = (-look[0], -look[1], -look[2])
+    right = cross(look, axis)
+    if length(right) < 1e-6:
+        right = cross(axis, (0.0, 0.0, 1.0))
+    picture = axis
+    if abs(dot(look, picture)) > 0.98:
+        picture = normal(cross(right, look))
+    return picture
 
 
 def dir_from_eye(watch, eye):
@@ -110,7 +169,8 @@ def watch_teleported(prev, nxt):
 
 def snap(watch, eye, up):
     d, dist = dir_from_eye(watch, eye)
-    return {"ready": True, "dir": d, "dist": dist, "up": up, "watch": watch}
+    clamped = clamp_dir_pitch((d[0] * dist, d[1] * dist, d[2] * dist), up)
+    return {"ready": True, "dir": clamped, "dist": dist, "up": up, "watch": watch}
 
 
 def step_dist(now, target, rate=0.14):
@@ -123,7 +183,7 @@ def update_free(cam, watch, game_eye, up):
         return snap(watch, game_eye, up)
     if watch_teleported(cam["watch"], watch):
         return snap(watch, game_eye, up)
-    d = parallel_transport_dir(cam["dir"], cam["up"], up)
+    d = clamp_dir_pitch((cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"]), up)
     dist = step_dist(cam["dist"], target_dist)
     return {"ready": True, "dir": d, "dist": dist, "up": up, "watch": watch}
 
@@ -131,12 +191,20 @@ def update_free(cam, watch, game_eye, up):
 def camera_change(cam, watch, up):
     if not cam["ready"] or watch_teleported(cam["watch"], watch):
         return cam
-    return {
-        **cam,
-        "watch": watch,
-        "up": up,
-        "dir": parallel_transport_dir(cam["dir"], cam["up"], up),
-    }
+    return {**cam, "watch": watch}
+
+
+def calc_pose_frame(cam, watch, game_eye, gravity_up):
+    """One calcPose frame: smooth up+dir once, then update_free_cam (0.7.0 main.lum sequence)."""
+    cam = smooth_cam_up(cam, gravity_up, cam["dir"])
+    up = cam["up"]
+    return update_free(cam, watch, game_eye, up)
+
+
+def sphere_up_at(elevation_deg, azimuth_deg):
+    el = math.radians(elevation_deg)
+    az = math.radians(azimuth_deg)
+    return normal((math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)))
 
 
 def pointer_menu_mode(mode: int) -> bool:
@@ -210,7 +278,6 @@ class DeviceRouting(unittest.TestCase):
     def test_pad_uses_actions(self):
         using_pad = True
         z_action = True
-        shake_action = False
         mouse_right = False
         self.assertTrue((z_action if using_pad else mouse_right))
 
@@ -222,7 +289,7 @@ class OrbitTests(unittest.TestCase):
         up = v3(0, 1, 0)
         cam = snap(watch, eye, up)
         cam = camera_change(cam, watch, up)
-        cam = update_free(cam, watch, v3(10, 40, 398), up)
+        cam = calc_pose_frame(cam, watch, v3(10, 40, 398), up)
         before = normal((eye[0] - watch[0], eye[1] - watch[1], eye[2] - watch[2]))
         rendered = eye_from_dir(watch, cam["dir"], cam["dist"])
         after = normal((rendered[0] - watch[0], rendered[1] - watch[1], rendered[2] - watch[2]))
@@ -230,9 +297,76 @@ class OrbitTests(unittest.TestCase):
 
     def test_free_heading_stable_under_spin(self):
         cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
-        d1 = update_free(cam, v3(0, 0, 0), v3(40, 0, 398), v3(0, 1, 0))["dir"]
-        cam2 = update_free(cam, v3(0, 0, 0), v3(400, 0, 0), v3(0, 1, 0))
+        d1 = calc_pose_frame(cam, v3(0, 0, 0), v3(40, 0, 398), v3(0, 1, 0))["dir"]
+        cam2 = calc_pose_frame(cam, v3(0, 0, 0), v3(400, 0, 0), v3(0, 1, 0))
         self.assertGreater(dot(d1, cam2["dir"]), 0.99)
+
+    def test_sphere_walk_90_keeps_elevation(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        up0 = v3(0, 1, 0)
+        cam = snap(watch, eye, up0)
+        elev0 = signed_elevation((cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"]), up0)
+        for az in range(10, 91, 20):
+            g_up = sphere_up_at(0, az)
+            cam = calc_pose_frame(cam, watch, eye, g_up)
+            off = (cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"])
+            elev = signed_elevation(off, cam["up"])
+            self.assertAlmostEqual(elev, elev0, delta=0.08)
+            self.assertLess(abs(dot(cam["dir"], cam["up"])), 0.95)
+
+    def test_sphere_walk_180(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        cam = snap(watch, eye, v3(0, 1, 0))
+        for az in (45, 90, 135, 180):
+            g_up = sphere_up_at(0, az)
+            cam = calc_pose_frame(cam, watch, eye, g_up)
+            self.assertLess(abs(dot(cam["dir"], cam["up"])), 0.92)
+            self.assertGreater(dot(cam["dir"], (0, 0, 1)), 0.75)
+
+    def test_wake_seeds_player_up_not_world(self):
+        watch = v3(0, 0, 0)
+        game_eye = v3(0, 0, -400)
+        player_up = v3(0, -1, 0)
+        cam = {"ready": False, "dir": (0, 0, 1), "dist": 400, "up": (0, 1, 0), "watch": watch}
+        pair = dir_from_eye(watch, game_eye)
+        cam["dir"] = pair[0]
+        cam["dist"] = pair[1]
+        cam["up"] = player_up
+        cam = calc_pose_frame(cam, watch, game_eye, player_up)
+        self.assertGreater(dot(cam["up"], player_up), 0.99)
+        self.assertLess(abs(dot(cam["dir"], cam["up"])), 0.9)
+
+    def test_gravity_flip_180_frames_and_no_gimbal(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        cam = snap(watch, eye, v3(0, 1, 0))
+        target = v3(0, -1, 0)
+        frames = 0
+        max_dir_up = 0.0
+        while dot(cam["up"], target) < 0.995 and frames < 120:
+            cam = calc_pose_frame(cam, watch, eye, target)
+            max_dir_up = max(max_dir_up, abs(dot(cam["dir"], cam["up"])))
+            pic = picture_up(cam["dir"], cam["up"])
+            self.assertLess(abs(dot(normal((-cam["dir"][0], -cam["dir"][1], -cam["dir"][2])), pic)), 0.98)
+            frames += 1
+        self.assertGreater(frames, 8)
+        self.assertLess(frames, 45)
+        self.assertLess(max_dir_up, 0.92)
+
+    def test_gravity_flip_179_similar(self):
+        watch = v3(0, 0, 0)
+        eye = v3(0, 0, 400)
+        cam = snap(watch, eye, v3(0, 1, 0))
+        target = normal((0.0, -1.0, 0.017))  # ~179°
+        frames = 0
+        while dot(cam["up"], target) < 0.99 and frames < 120:
+            cam = calc_pose_frame(cam, watch, eye, target)
+            self.assertLess(abs(dot(cam["dir"], cam["up"])), 0.95)
+            frames += 1
+        self.assertGreater(frames, 5)
+        self.assertLess(frames, 50)
 
     def test_teleport_snaps(self):
         cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
@@ -284,6 +418,17 @@ class OrbitTests(unittest.TestCase):
         out = parallel_transport_dir(d, (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
         self.assertGreater(length(out), 0.99)
         self.assertLess(dot(out, d), -0.9)
+
+    def test_smooth_cam_rotates_dir_with_up(self):
+        cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
+        tilt = normal((0.15, 1.0, 0.0))
+        before_elev = signed_elevation((0, 0, 400), cam["up"])
+        cam = smooth_cam_up(cam, tilt, cam["dir"])
+        off = (cam["dir"][0] * cam["dist"], cam["dir"][1] * cam["dist"], cam["dir"][2] * cam["dist"])
+        after_elev = signed_elevation(off, cam["up"])
+        self.assertAlmostEqual(before_elev, after_elev, delta=0.05)
+        stale = parallel_transport_dir(cam["dir"], tilt, tilt)
+        self.assertGreater(dot(cam["dir"], stale), 0.99)
 
 
 if __name__ == "__main__":

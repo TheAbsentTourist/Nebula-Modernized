@@ -70,10 +70,26 @@ void modifier_chords() {
     expect(game_gets(minus) == minus && game_gets(0u) == 0u, "with the action bound, Minus is the game's as it is pressed");
     expect(actions::bind(ControlScheme::Keyboard, "lumakit.dev", "warper", TargetBindings{}), "unbound");
 }
+
+// Keyboard Z is crouch, not the orbit mod's pad pointer chord (mouse:right is the keyboard default).
+void keyboard_pad_chord_split() {
+    actions::declare({}, nullptr);
+    actions::Declared pointer{"galaxy.orbit.camera", "pointer", "Pointer"};
+    pointer.key = *actions::parse_key_default("mouse:right");
+    pointer.chord = actions::parse_chord("z", &pointer.follows, &pointer.chord_order);
+    actions::declare({pointer}, nullptr);
+    const std::uint32_t z = game_input_bit(GameInput::Z);
+    expect((game_gets(z) & z) == z, "keyboard Z passes through when pointer declares pad z and mouse:right default");
+    const std::int32_t index = actions::find("galaxy.orbit.camera", "pointer");
+    KeyboardMouseLevels right;
+    right.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
+    expect(step(index, right, 0u).down, "mouse right still triggers pointer on keyboard");
+}
 }  // namespace
 
 int main() {
     modifier_chords();
+    keyboard_pad_chord_split();
     // The keyboard's names in luma.json, as the validator takes them.
     expect(is(actions::parse_key_default("key:f5"), SourceKind::Key, VK_F5), "key:f5 is F5");
     expect(is(actions::parse_key_default("key:f12"), SourceKind::Key, VK_F1 + 11), "key:f12 is F12");

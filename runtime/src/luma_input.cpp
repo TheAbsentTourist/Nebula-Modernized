@@ -241,6 +241,7 @@ struct Injection {
     const LumaMod* mod = nullptr;  // null: none
     LumaHandle handle = 0;
     bool set = false;              // set since the last read
+    bool hold = false;             // re-apply state each game read until the next inject.set
     LumaInputGame state{};
 };
 Injection g_injections[LUMA_INPUT_PLAYERS];  // game thread
@@ -1437,6 +1438,7 @@ std::int32_t inject_begin(const LumaMod* mod, std::uint32_t player, LumaHandle* 
     injection.mod = mod;
     injection.handle = new_handle();
     injection.set = false;
+    injection.hold = false;
     injection.state = LumaInputGame{};
     (void)luma_value_out(mod_kernel(), mod, out, injection.handle);
     g_active.store(true, std::memory_order_release);
@@ -1486,6 +1488,7 @@ std::int32_t inject_set(const LumaMod* mod, LumaHandle handle, const LumaInputGa
     }
     injection->state = taken;
     injection->set = true;
+    injection->hold = true;
     return LUMA_OK;
 }
 
@@ -1903,8 +1906,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         // g_mouse.menu_open: Settings or the HOME menu is open (from mouse_frame). Not the render functions:
         // runtime test programs link galaxy_native_host without the renderer.
         rest(*sample);
-        injected_pointer = injection.set;
-        if (injection.set) {
+        if (injection.hold) {
             const LumaInputGame& state = injection.state;
             sample->buttons = state.buttons;
             sample->stick[0] = state.stick_x;
@@ -1913,8 +1915,11 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             sample->pointer[0] = state.pointer_x;
             sample->pointer[1] = state.pointer_y;
             sample->spin_presses = state.shake;
+            injected_pointer = true;
         }
-        injection.set = false;  // the next read is at rest unless the mod sets it again
+        if (injection.set) {
+            injection.set = false;
+        }
     } else if (captured) {
         rest(*sample);
     }
