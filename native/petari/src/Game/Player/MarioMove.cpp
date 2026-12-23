@@ -266,8 +266,27 @@ void Mario::mainMove() {
         mMovementStates.turnStickNeutral = false;
     }
 
-    if (mTurnReadyTimer != 0) {
-        if (mStickPos.z < mActor->getConst().getTable()->mTurnSlipNeutral) {
+    const MarioConstTable* turnTable = mActor->getConst().getTable();
+    const f32 turnSlipAngleCos = MR::cos(turnTable->mTurnSlipAngle);
+    const bool turnSlipOpposite = dot2 < turnSlipAngleCos;
+    const bool directOppositeStick =
+        mStickPos.z >= turnTable->mTurnSlipNeutral && static_cast< u32 >(checkStickFrontBack()) == 2u &&
+        mWalkSpeed > turnTable->mSlipSpeed && !mActionStates.heavySteeringTurn;
+    const bool turnSlipMoveOk = !mMovementStates.onIce && !mMovementStates.squat && !mMovementStates.tornado &&
+                                !mMovementStates.slopeSlide && !isStatusActive(MarioStatus_Skate) && !mMovementStates.turnBrake &&
+                                isEnableTurn();
+
+    u16 turnReadyPhase = mTurnReadyTimer;
+    if (directOppositeStick && turnSlipOpposite && turnSlipMoveOk) {
+        turnReadyPhase = 0;
+        mTurnReadyTimer = 0;
+        if (!mMovementStates.turnStickNeutral) {
+            mTurnSlipFrontVec = mFrontVec;
+        }
+    }
+
+    if (turnReadyPhase != 0) {
+        if (mStickPos.z < turnTable->mTurnSlipNeutral) {
             mMovementStates.turnStickNeutral = true;
         }
 
@@ -284,8 +303,8 @@ void Mario::mainMove() {
             keepFront = true;
         }
     } else {
-        if (!mMovementStates.onIce && !mMovementStates.squat && mMovementStates.turnStickNeutral == true && !mMovementStates.tornado && !mMovementStates.slopeSlide &&
-            !isStatusActive(MarioStatus_Skate) && dot2 < MR::cos(mActor->getConst().getTable()->mTurnSlipAngle) && !mMovementStates.turnBrake) {
+        const bool turnSlipArmed = mMovementStates.turnStickNeutral || directOppositeStick;
+        if (turnSlipMoveOk && turnSlipArmed && turnSlipOpposite) {
             if (mMovementStates.onSkatableFloor) {
                 keepFront = true;
             }
