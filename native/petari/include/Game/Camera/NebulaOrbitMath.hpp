@@ -9,6 +9,7 @@ namespace NebulaOrbit {
 
 constexpr f32 kPi = 3.14159265f;
 constexpr f32 kPitchLimit = 1.22173048f;  // 70 degrees from the local horizon
+constexpr f32 kCamStepDt = 1.0f / 60.0f;  // orbit camera updates once per 60 Hz game tick
 
 constexpr s32 kPullGrace = 3;
 constexpr f32 kPullInRate = 0.62f;

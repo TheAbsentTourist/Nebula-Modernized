@@ -29,7 +29,7 @@ bool pointerMenuContext(const PointerContextQuery& query) noexcept {
     if (orbit_input::pointerMenuMode(query.star_pointer_mode)) {
         return true;
     }
-    if (query.star_pointer_mode == orbit_input::kStarPointerModeBlueStarReady) {
+    if (orbit_input::grabStarPointerMode(query.star_pointer_mode)) {
         return true;
     }
     return false;
@@ -77,7 +77,7 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
         buttons = withoutButton(buttons, galaxy::input::kButtonB);
     }
     std::uint8_t shake = raw.shake;
-    const bool grab = play.grab || orbit_host_frame().star_pointer_mode == orbit_input::kStarPointerModeBlueStarReady;
+    const bool grab = play.grab || orbit_input::grabStarPointerMode(orbit_host_frame().star_pointer_mode);
     if (play.bits) {
         if (grab) {
             buttons |= galaxy::input::kButtonA;

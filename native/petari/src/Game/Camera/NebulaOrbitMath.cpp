@@ -160,10 +160,11 @@ bool severePull(f32 want, f32 clear) {
 f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
     const f32 time = maxOf(0.0001f, smooth_time);
     const f32 omega = 2.0f / time;
-    const f32 x = omega;
+    const f32 dt = kCamStepDt;
+    const f32 x = omega * dt;
     const f32 exp = 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
     const f32 change = current - target;
-    const f32 temp = (*vel + omega * change);
+    const f32 temp = (*vel + omega * change) * dt;
     *vel = (*vel - omega * temp) * exp;
     return target + (change + temp) * exp;
 }
@@ -356,13 +357,13 @@ Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, 
         }
         return smoothed;
     }
-    const Vec3f axis_up = unitOrDefault(up, Vec3f(0.0f, 1.0f, 0.0f));
-    Vec3f next = smoothed;
     if (vel == nullptr) {
+        const Vec3f axis_up = unitOrDefault(up, Vec3f(0.0f, 1.0f, 0.0f));
         const Vec3f vert = axis_up * delta.dot(axis_up);
         const Vec3f tangent = delta - vert;
         return smoothed + vert * kWatchVertSmooth + tangent * kWatchTangentSmooth;
     }
+    Vec3f next = smoothed;
     f32 vx = vel->x;
     f32 vy = vel->y;
     f32 vz = vel->z;
@@ -370,10 +371,8 @@ Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, 
     next.y = smoothDamp(smoothed.y, raw.y, &vy, kWatchSmoothTime);
     next.z = smoothDamp(smoothed.z, raw.z, &vz, kWatchSmoothTime);
     vel->set(vx, vy, vz);
-    const Vec3f moved = next - smoothed;
-    const Vec3f vert = axis_up * moved.dot(axis_up);
-    const Vec3f tangent = moved - vert;
-    return smoothed + vert * 0.85f + tangent;
+    (void)up;
+    return next;
 }
 
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir) {
@@ -705,11 +704,9 @@ Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
         }
     } else {
         next.hit_frames = 0;
-        if (now.last_blocked && now.ready && now.dist + 4.0f < clear) {
+        // Hold the pulled distance for the first unblocked tick so a one-frame graze cannot pump in and out.
+        if (now.last_blocked && now.hit_frames > 0 && now.ready && now.dist + 4.0f < clear) {
             target = now.dist;
-            if (now.hit_frames == 0 && !blocked) {
-                target = clear;
-            }
         }
     }
     next.last_want = want;
@@ -728,7 +725,7 @@ Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
     }
     if (blocked && dist > now.dist && target < now.dist) {
         dist = now.dist + (target - now.dist) * kPullInRate;
-        vel = dist - now.dist;
+        vel = (dist - now.dist) / kCamStepDt;
     }
     if (!blocked) {
         f32 step = (target - now.dist) * kPullOutRate;
@@ -738,10 +735,11 @@ Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {
         const f32 eased = now.dist + step;
         if (eased < dist) {
             dist = eased;
+            vel = (dist - now.dist) / kCamStepDt;
         }
     }
-    next.vel = vel;
     next.dist = dist;
+    next.vel = vel;
     if (next.dist > clear) {
         next.dist = clear;
         next.vel = 0.0f;

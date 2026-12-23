@@ -189,11 +189,19 @@ void inject_grab_star_uses_a() {
     bits.grab = false;
     grabbed = injectGame(raw, bits);
     check((grabbed.buttons & galaxy::input::kButtonA) != 0, "BlueStarReady host mode maps left click to A");
+    check((grabbed.buttons & galaxy::input::kButtonB) == 0, "BlueStarReady host mode does not shoot bits");
+
+    galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = orbit_input::kStarPointerModeBlueStar;
+    grabbed = injectGame(raw, bits);
+    check((grabbed.buttons & galaxy::input::kButtonA) != 0, "BlueStar host mode keeps left click on A");
+    check((grabbed.buttons & galaxy::input::kButtonB) == 0, "BlueStar host mode does not switch to bits");
     galaxy::orbit_camera::g_test_host_frame.star_pointer_mode = 25;
 
     PointerContextQuery query{};
     query.star_pointer_mode = orbit_input::kStarPointerModeBlueStarReady;
     check(pointerMenuContext(query), "BlueStarReady is a pointer select context");
+    query.star_pointer_mode = orbit_input::kStarPointerModeBlueStar;
+    check(pointerMenuContext(query), "BlueStar is a pointer select context");
 }
 
 void cannon_confine_encoding() {

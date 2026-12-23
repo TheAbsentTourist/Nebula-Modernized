@@ -420,6 +420,7 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
     bridge.menu_click_blocked = sMenuClick.blocked;
     const bool pointer_scene =
         pointerMenuContext(host) || pointerSelectCamera(currentCameraType(director)) ||
+        host.star_pointer_mode == StarPointerMode_BlueStar ||
         host.star_pointer_mode == StarPointerMode_BlueStarReady;
     bridge.game_menu_active = menuActive() || pointer_scene;
     galaxy::orbit_camera::publish_orbit_game_bridge(bridge);

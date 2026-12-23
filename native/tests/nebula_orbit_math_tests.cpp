@@ -311,6 +311,41 @@ int main() {
         expect(max_step < 12.0f, "watch smoothing bounds frame-to-frame position delta");
     }
 
+    {
+        Vec3f watch = v3(0, 0, 0);
+        Vec3f vel{};
+        const Vec3f raw = v3(100.0f, 0.0f, 0.0f);
+        watch = smoothWatchPosDamped(watch, raw, &vel, v3(0, 1, 0));
+        expect(watch.x > 0.0f && watch.x < 50.0f, "watch damp frame 1 moves well under half the step");
+        f32 prev = watch.x;
+        for (s32 i = 0; i < 45; i++) {
+            watch = smoothWatchPosDamped(watch, raw, &vel, v3(0, 1, 0));
+            expect(watch.x + 0.001f >= prev, "watch damp does not reverse while approaching");
+            expect(watch.x <= raw.x + 0.05f, "watch damp does not overshoot");
+            prev = watch.x;
+        }
+        expect(watch.x > 90.0f, "watch damp converges toward the target");
+        expect(watch.x < 99.5f || near(watch.x, raw.x, 0.02f), "watch damp stays smooth rather than snapping");
+    }
+
+    {
+        Pull pull = pullStart();
+        pull = pullStep(pull, 400.0f, 400.0f, false);
+        expect(near(pull.dist, 400.0f, 0.05f), "pull starts at clear distance");
+        pull = pullStep(pull, 120.0f, 400.0f, true);
+        const f32 first = pull.dist;
+        expect(first < 400.0f, "severe pull starts moving in");
+        expect((400.0f - first) < 140.0f, "pull frame 1 moves well under half the step");
+        f32 prev = first;
+        for (s32 i = 0; i < 40; i++) {
+            pull = pullStep(pull, 120.0f, 400.0f, true);
+            expect(pull.dist <= prev + 0.05f, "pull-in does not reverse while approaching");
+            expect(pull.dist + 0.05f >= 120.0f, "pull-in does not overshoot the wall distance");
+            prev = pull.dist;
+        }
+        expect(pull.dist < 160.0f, "pull converges toward the blocked distance");
+    }
+
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
     expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
     expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");
