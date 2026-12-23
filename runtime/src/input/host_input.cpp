@@ -1196,7 +1196,9 @@ galaxy::input::PlayerInput build_live_input(
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused);
     auto result = engine.sample(frame, host);
-    hold_mouse_for_look(focused_window, result.mouse_look && window_focused);
+    hold_mouse_for_look(focused_window,
+                        result.mouse_look && window_focused &&
+                            !galaxy::render::native_settings_overlay_visible());
     g_rumble_host = {};
     g_rumble_host.focused = result.rumble.focused;
     g_rumble_host.strength = result.rumble.strength;
