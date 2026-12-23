@@ -76,18 +76,23 @@ fn acos_of(x: f32) -> f32 {
     return atan2(sqrt(max(0.0, 1.0 - c * c)), c)
 }
 
-fn flip_axis(from_up: vec3, ref_dir: vec3) -> vec3 {
-    var axis = cross(from_up, normal(ref_dir))
+// Near a 180° up flip, rotate around the camera right (perpendicular to up and view) so the sweep does not cut through the view axis.
+fn flip_axis_near_180(from_up: vec3, view_dir: vec3) -> vec3 {
+    var axis = cross(from_up, normal(view_dir))
     if length(axis) < 0.0001 {
         axis = cross(from_up, vec3(0.0, 0.0, 1.0))
+        if length(axis) < 0.0001 or abs(dot(normal(axis), normal(view_dir))) > 0.98 {
+            axis = cross(from_up, vec3(1.0, 0.0, 0.0))
+        }
     }
     if length(axis) < 0.0001 {
-        axis = cross(from_up, vec3(1.0, 0.0, 0.0))
+        axis = cross(from_up, vec3(0.0, 0.0, 1.0))
     }
     return normal(axis)
 }
 
-pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3 {
+// Returns the smoothed up, the axis turned, and the angle applied (radians).
+fn slerp_up_step(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, view_dir: vec3) -> (vec3, vec3, f32) {
     var a = from_up
     var b = to_up
     if length(a) < 0.0001 {
@@ -100,14 +105,14 @@ pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: v
     b = normal(b)
     let d = clamp(dot(a, b), -1.0, 1.0)
     if d > 0.9999 {
-        return b
+        return (b, vec3(0.0, 1.0, 0.0), 0.0)
     }
     var axis = cross(a, b)
     if length(axis) < 0.0001 or d < -0.999 {
-        axis = flip_axis(a, ref_dir)
+        axis = flip_axis_near_180(a, view_dir)
     }
     if length(axis) < 0.0001 {
-        return b
+        return (b, vec3(0.0, 1.0, 0.0), 0.0)
     }
     axis = normal(axis)
     let total = acos_of(d)
@@ -115,12 +120,22 @@ pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: v
     if max_step > 0.0001 and step > max_step {
         step = max_step
     }
-    return normal(rotate_around(a, axis, step))
+    let next_up = normal(rotate_around(a, axis, step))
+    return (next_up, axis, step)
+}
+
+pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3 {
+    let stepped = slerp_up_step(from_up, to_up, rate, max_step, ref_dir)
+    return stepped.0
 }
 
 pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam {
+    let stepped = slerp_up_step(cam.up, target_up, up_smooth_rate, up_smooth_max_step, ref_dir)
     var next = cam
-    next.up = slerp_up(cam.up, target_up, up_smooth_rate, up_smooth_max_step, ref_dir)
+    next.up = stepped.0
+    if stepped.2 > 0.00001 and length(stepped.1) > 0.0001 {
+        next.dir = normal(rotate_around(cam.dir, stepped.1, stepped.2))
+    }
     return next
 }
 
@@ -138,7 +153,7 @@ pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3 {
     let d = clamp(dot(a, b), -1.0, 1.0)
     var axis = cross(a, b)
     if length(axis) < 0.0001 or d < -0.999 {
-        axis = flip_axis(a, dir)
+        axis = flip_axis_near_180(a, dir)
     }
     if length(axis) < 0.0001 {
         return dir
@@ -167,7 +182,8 @@ pub fn watch_teleported(prev: vec3, next: vec3) -> bool {
 
 pub fn snap_cam_to_pose(watch: vec3, eye: vec3, up: vec3) -> OrbitCam {
     let pair = dir_from_eye(watch, eye)
-    return OrbitCam { ready: true, dir: pair.0, dist: pair.1, up: up, watch: watch }
+    let clamped = clamp_dir_pitch(pair.0 * pair.1, up)
+    return OrbitCam { ready: true, dir: clamped, dist: pair.1, up: up, watch: watch }
 }
 
 pub fn turn_dir(dir: vec3, up: vec3, yaw: f32, pitch: f32) -> vec3 {
@@ -280,8 +296,7 @@ pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> 
     if watch_teleported(cam.watch, watch) {
         return snap_cam_to_pose(watch, game_eye, up)
     }
-    next.dir = parallel_transport_dir(cam.dir, cam.up, up)
-    next.dir = clamp_dir_pitch(next.dir * next.dist, up)
+    next.dir = clamp_dir_pitch(cam.dir * next.dist, up)
     next.up = up
     next.dist = step_dist(cam.dist, target_dist, dist_smooth)
     next.ready = true
