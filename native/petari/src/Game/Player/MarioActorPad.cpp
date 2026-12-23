@@ -297,7 +297,8 @@ void MarioActor::updateControllerSwing() {
         mMainSpinBlock = 8;
     }
 
-    if (mMainSpinTrigger) {
+    // Log once per fresh spin press (rising edge), even when mMainSpinBlock swallowed the trigger.
+    if (isMainSpin && F20 == 0) {
         nebula_log(
             "orbit spin_gate perm=%u block=%u trig=%u interval=%u inhibit=%u rush_btn=%u spin_btn=%u input_off=%u "
             "main_spin=%u\n",

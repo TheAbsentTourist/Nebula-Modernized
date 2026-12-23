@@ -11,6 +11,7 @@
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/MtxUtil.hpp"
 #include <nebula_math.h>
+#include <nebula_module.h>
 
 void Mario::mainMove() {
     Vec3f moveDir;
@@ -443,13 +444,22 @@ void Mario::mainMove() {
             }
         } while (false);
 
-        if (luma::draw::view::mainWatchPos() != nullptr && !MR::isNearZero(mStickPos.z)) {
-            if (mActor->getCameraTurn() > 0.001f) {
-                mMovementStates.turning = true;
-            }
+        const bool orbitShown = luma::draw::view::mainWatchPos() != nullptr;
+        const bool stickOn = !MR::isNearZero(mStickPos.z);
+        const bool orbitCamTurned =
+            orbitShown && MR::diffAngleAbs(mActor->mPrevCamDirZ, mActor->mCamDirZ) > 0.001f;
+        static bool sOrbitCamTurnedPrev = false;
+        if (orbitCamTurned && !sOrbitCamTurnedPrev && stickOn) {
+            nebula_log("orbit steer orbitCamTurned=%u turning=%u weakTurn=%u turnAngSpd=%g alignGap=%g\n",
+                static_cast< unsigned >(orbitCamTurned), static_cast< unsigned >(mMovementStates.turning),
+                static_cast< unsigned >(mWeakTurnTimer), static_cast< double >(turnAngleSpeed),
+                static_cast< double >(MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow)));
         }
+        sOrbitCamTurnedPrev = orbitCamTurned;
 
         mPrevStickDir = stick;
+
+        const s32 weakTurnTime = mActor->getConst().getTable()->mWeakTurnTime;
 
         if (mMovementStates.turning) {
             Vec3f cross3(mFrontOnShadow.cross((mMoveDirOnShadow)));
@@ -468,8 +478,13 @@ void Mario::mainMove() {
 
             f32 weakTurnRatio = 1.0f;
 
-            if (mWeakTurnTimer < mActor->getConst().getTable()->mWeakTurnTime && mTargetWalkSpeedIndex > 4) {
-                weakTurnRatio = static_cast< f32 >(mWeakTurnTimer) / static_cast< f32 >(mActor->getConst().getTable()->mWeakTurnTime);
+            if (mWeakTurnTimer < weakTurnTime && mTargetWalkSpeedIndex > 4) {
+                weakTurnRatio = static_cast< f32 >(mWeakTurnTimer) / static_cast< f32 >(weakTurnTime);
+            }
+
+            if (orbitShown && orbitCamTurned && stickOn) {
+                weakTurnRatio = 1.0f;
+                mWeakTurnTimer = weakTurnTime;
             }
 
             turnAngleSpeed *= MR::sqrt(weakTurnRatio);
@@ -479,19 +494,15 @@ void Mario::mainMove() {
             }
 
             if (mWeakTurnTimer == 0) {
-                bool weakThrottle = true;
-                if (luma::draw::view::mainWatchPos() != nullptr) {
-                    if (mActor->getCameraTurn() > 0.001f
-                        || MR::diffAngleAbs(mFrontOnShadow, mMoveDirOnShadow) > 0.001f) {
-                        weakThrottle = false;
-                        mWeakTurnTimer = 1;
-                    }
-                }
-                if (weakThrottle) {
+                if (orbitShown && orbitCamTurned && stickOn) {
+                    mWeakTurnTimer = weakTurnTime;
+                } else {
                     turnAngleSpeed *= 0.01f;
                     mPrevTurnCross.zero();
                     NebulaVecCrossProduct(&mFrontOnShadow, &mMoveDirOnShadow, &mTurnCross);
                 }
+            } else if (orbitShown && orbitCamTurned && stickOn) {
+                mWeakTurnTimer = weakTurnTime;
             }
 
             mPrevMoveDirOnShadow = mMoveDirOnShadow;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.2)."""
+"""Unit tests for orbit camera math (mirrors source/orbit.lum and main.lum 0.7.3)."""
 import math
 import unittest
 
@@ -15,6 +15,15 @@ UP_FLIP_GENTLE = 0.048
 UP_FLIP_RAMP = 0.698132
 WATCH_VERT_SMOOTH = 0.20
 WATCH_TANGENT_SMOOTH = 0.47
+VIEW_BLEND_TOTAL = 27
+IDLE_GRACE = 240
+IDLE_RAMP = 165
+IDLE_DRIFT_CAP = 0.016
+FLAT_UP_IN = 0.04
+FLAT_UP_OUT = 0.03
+FLAT_STEADY_DOT = 0.996
+FLAT_STEADY_NEED = 7
+FLAT_GRAVITY_MIN_DOT = 0.50
 
 
 def v3(x, y, z):
@@ -227,7 +236,101 @@ def update_free(cam, watch, game_eye, up):
 def camera_change(cam, watch, up):
     if not cam["ready"] or watch_teleported(cam["watch"], watch):
         return cam
-    return {**cam, "watch": watch}
+    return {**cam, "watch": smooth_watch_pos(cam["watch"], watch, cam["up"])}
+
+
+def lerp_vec3(a, b, t):
+    u = max(0.0, min(1.0, t))
+    return (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u)
+
+
+def pose_from_orbit(watch, d, dist, up):
+    eye = eye_from_dir(watch, d, dist)
+    return {"eye": eye, "at": watch, "up": picture_up(d, up)}
+
+
+def pose_from_game(watch, eye, up):
+    pair = dir_from_eye(watch, eye)
+    return {"eye": eye, "at": watch, "up": picture_up(pair[0], up)}
+
+
+def view_blend_step(blend, to_pose):
+    if not blend["active"]:
+        return to_pose, blend
+    nxt = dict(blend)
+    nxt["frame"] = blend["frame"] + 1
+    u = smoothstep01(nxt["frame"] / VIEW_BLEND_TOTAL)
+    look = normal((to_pose["eye"][0] - to_pose["at"][0], to_pose["eye"][1] - to_pose["at"][1], to_pose["eye"][2] - to_pose["at"][2]))
+    up = slerp_up(blend["from"]["up"], to_pose["up"], u, 1.0, look)
+    out = {
+        "eye": lerp_vec3(blend["from"]["eye"], to_pose["eye"], u),
+        "at": lerp_vec3(blend["from"]["at"], to_pose["at"], u),
+        "up": up,
+    }
+    if nxt["frame"] >= VIEW_BLEND_TOTAL:
+        nxt["active"] = False
+        return to_pose, nxt
+    return out, nxt
+
+
+def idle_drift_rate(idle_frames):
+    if idle_frames < IDLE_GRACE:
+        return 0.0
+    t = (idle_frames - IDLE_GRACE) / IDLE_RAMP
+    return IDLE_DRIFT_CAP * smoothstep01(t)
+
+
+def flat_up_start():
+    return {"weight": 0.0, "steady_frames": 0, "steady_norm": (0.0, 1.0, 0.0)}
+
+
+def flat_up_step(state, grounded, sample, gravity_up):
+    if not grounded:
+        w = max(0.0, state["weight"] - FLAT_UP_OUT)
+        return {**state, "weight": w, "steady_frames": 0}, w
+    if sample is None:
+        w = max(0.0, state["weight"] - FLAT_UP_OUT)
+        return {**state, "weight": w, "steady_frames": 0}, w
+    g = normal(gravity_up)
+    gn = normal(sample)
+    if dot(gn, g) < FLAT_GRAVITY_MIN_DOT:
+        w = max(0.0, state["weight"] - FLAT_UP_OUT)
+        return {**state, "weight": w, "steady_frames": 0}, w
+    sf = state["steady_frames"]
+    if sf > 0 and dot(gn, state["steady_norm"]) < FLAT_STEADY_DOT:
+        sf = 1
+    elif sf == 0:
+        sf = 1
+    else:
+        sf = sf + 1
+    if sf >= FLAT_STEADY_NEED:
+        w = min(1.0, state["weight"] + FLAT_UP_IN)
+    else:
+        w = max(0.0, state["weight"] - FLAT_UP_OUT)
+    return {"weight": w, "steady_frames": sf, "steady_norm": gn}, w
+
+
+def blend_flat_up(gravity_up, steady_norm, weight):
+    if weight < 1e-4:
+        return gravity_up
+    w = max(0.0, min(1.0, weight))
+    return normal(slerp_up(gravity_up, steady_norm, w, 1.0, gravity_up))
+
+
+def idle_drift_dir(cam, target_dir, locked, idle, rate):
+    if not locked or not idle or rate < 1e-6:
+        return cam
+    keep = 1.0 - max(0.0, min(1.0, rate))
+    d = normal(cam["dir"])
+    t = normal(target_dir)
+    blended = normal((d[0] * keep + t[0] * rate, d[1] * keep + t[1] * rate, d[2] * keep + t[2] * rate))
+    return {**cam, "dir": blended}
+
+
+def pointer_play_context(in_menu, launcher, hungry, mouse_right_aim):
+    if in_menu or launcher or hungry:
+        return True
+    return mouse_right_aim
 
 
 def calc_pose_frame(cam, watch, game_eye, gravity_up):
@@ -541,6 +644,96 @@ class OrbitTests(unittest.TestCase):
             frames += 1
         self.assertGreater(frames, 38)
         self.assertLess(frames, 65)
+
+    def test_locked_idle_drift_grace_and_ramp(self):
+        self.assertEqual(idle_drift_rate(0), 0.0)
+        self.assertEqual(idle_drift_rate(IDLE_GRACE - 1), 0.0)
+        self.assertGreater(idle_drift_rate(IDLE_GRACE + 1), 0.0)
+        self.assertLess(idle_drift_rate(IDLE_GRACE + IDLE_RAMP // 2), IDLE_DRIFT_CAP)
+        self.assertAlmostEqual(idle_drift_rate(IDLE_GRACE + IDLE_RAMP), IDLE_DRIFT_CAP, delta=0.002)
+
+    def test_locked_idle_drift_zero_while_looking(self):
+        cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
+        d0 = cam["dir"]
+        cam = idle_drift_dir(cam, (1.0, 0.0, 0.0), True, False, idle_drift_rate(300))
+        self.assertEqual(cam["dir"], d0)
+
+    def test_locked_idle_drift_resets_after_look(self):
+        rate = idle_drift_rate(400)
+        cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
+        cam = idle_drift_dir(cam, (1.0, 0.0, 0.0), True, True, rate)
+        cam2 = idle_drift_dir(cam, (1.0, 0.0, 0.0), True, True, 0.0)
+        self.assertEqual(cam2["dir"], cam["dir"])
+
+    def test_view_blend_no_instant_snap(self):
+        watch = v3(0, 0, 0)
+        mod = pose_from_orbit(watch, (0, 0, 1), 400, v3(0, 1, 0))
+        game_eye = v3(300, 0, 300)
+        game = pose_from_game(watch, game_eye, v3(0, 1, 0))
+        blend = {"active": True, "frame": 0, "from": mod}
+        mid, _ = view_blend_step(blend, game)
+        self.assertLess(length((mid["eye"][0] - game["eye"][0], mid["eye"][1] - game["eye"][1], mid["eye"][2] - game["eye"][2])), length((mod["eye"][0] - game["eye"][0], mod["eye"][1] - game["eye"][1], mod["eye"][2] - game["eye"][2])))
+        self.assertGreater(length((mid["eye"][0] - mod["eye"][0], mid["eye"][1] - mod["eye"][1], mid["eye"][2] - mod["eye"][2])), 0.0)
+
+    def test_view_blend_finishes_at_target(self):
+        watch = v3(0, 0, 0)
+        mod = pose_from_orbit(watch, (0, 0, 1), 400, v3(0, 1, 0))
+        game = pose_from_game(watch, v3(200, 0, 350), v3(0, 1, 0))
+        blend = {"active": True, "frame": 0, "from": mod}
+        out, blend = view_blend_step(blend, game)
+        for _ in range(VIEW_BLEND_TOTAL):
+            out, blend = view_blend_step(blend, game)
+        self.assertFalse(blend["active"])
+        self.assertAlmostEqual(out["eye"][0], game["eye"][0], delta=0.5)
+
+    def test_camera_change_smooths_watch(self):
+        cam = snap(v3(0, 0, 0), v3(0, 0, 400), v3(0, 1, 0))
+        moved = v3(40, 0, 0)
+        cam = camera_change(cam, moved, v3(0, 1, 0))
+        self.assertLess(cam["watch"][0], moved[0])
+
+    def test_flat_up_steady_surface(self):
+        grav = v3(0, 1, 0)
+        flat = v3(0, 1, 0)
+        state = flat_up_start()
+        for _ in range(20):
+            state, w = flat_up_step(state, True, flat, grav)
+        self.assertGreater(w, 0.3)
+        up = blend_flat_up(grav, state["steady_norm"], w)
+        self.assertGreater(dot(up, flat), 0.99)
+
+    def test_flat_up_rejects_bumpy_normal(self):
+        grav = v3(0, 1, 0)
+        state = flat_up_start()
+        norms = (v3(0.2, 1, 0), v3(-0.15, 1, 0), v3(0.18, 1, 0))
+        w = 0.0
+        for n in norms:
+            state, w = flat_up_step(state, True, n, grav)
+        self.assertLess(w, 0.05)
+
+    def test_flat_up_airborne_fades(self):
+        grav = v3(0, 1, 0)
+        state = flat_up_start()
+        for _ in range(12):
+            state, w = flat_up_step(state, True, grav, grav)
+        self.assertGreater(w, 0.2)
+        state, w2 = flat_up_step(state, False, None, grav)
+        self.assertLess(w2, w)
+
+    def test_flat_up_rejects_steep_wall(self):
+        grav = v3(0, 1, 0)
+        wall = normal((1, 0, 0))
+        state, w = flat_up_step(flat_up_start(), True, wall, grav)
+        self.assertEqual(w, 0.0)
+
+    def test_pointer_suppressed_during_warp(self):
+        self.assertFalse(pointer_play_context(False, False, False, False))
+
+    def test_pointer_on_for_menu_and_aim(self):
+        self.assertTrue(pointer_play_context(True, False, False, False))
+        self.assertTrue(pointer_play_context(False, True, False, False))
+        self.assertTrue(pointer_play_context(False, False, True, False))
+        self.assertTrue(pointer_play_context(False, False, False, True))
 
 
 if __name__ == "__main__":
