@@ -212,6 +212,7 @@ set(game_runtime_sources
     math/src/nebula_math.c
     math/src/nebula_libm.c
     math/src/nebula_libc.c
+    ../runtime/src/orbit_camera/orbit_host_bridge_game.cpp
     $<$<AND:$<PLATFORM_ID:Windows>,$<NOT:$<BOOL:${nebula_module_with_crt}>>>:math/src/nebula_runtime_win.c>)
 add_library(smg_game_common INTERFACE)
 add_library(smg_game SHARED ${module_sources} ${game_runtime_sources})
@@ -238,7 +239,8 @@ endif()
 target_include_directories(smg_game_common BEFORE INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/math/include"
     "${petari}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include")
 
 set(version_ids RMGJ01=0 RMGE01=1 RMGP01=2 RMGK01=3)
 string(REGEX MATCH "${NEBULA_GAME_VERSION}=([0-9])" _ "${version_ids}")
@@ -554,7 +556,8 @@ endif()
 
 # The native game's host (host/host_main.cpp): loads the module and serves it. Built with the host's own C++ library.
 # The mods' virtual disc (galaxy::mods) serves this host's disc reads as the windowed host's.
-add_executable(nebula_native_host host/host_main.cpp ../runtime/src/whole_lines.cpp ../runtime/src/host_extension.cpp ../runtime/src/luma_services_host.cpp ../runtime/src/luma_system.cpp ../runtime/src/live_pause.cpp ../runtime/src/luma_mods.cpp ../runtime/src/luma_fs.cpp ../runtime/src/luma_net.cpp ../runtime/src/luma_net_reach.cpp ../runtime/src/luma_assets.cpp ../runtime/src/luma_audio.cpp ../runtime/src/luma_capture.cpp
+add_executable(nebula_native_host host/host_main.cpp ../runtime/src/orbit_camera/orbit_host_bridge.cpp
+    ../runtime/src/orbit_camera/orbit_camera_input.cpp ../runtime/src/whole_lines.cpp ../runtime/src/host_extension.cpp ../runtime/src/luma_services_host.cpp ../runtime/src/luma_system.cpp ../runtime/src/live_pause.cpp ../runtime/src/luma_mods.cpp ../runtime/src/luma_fs.cpp ../runtime/src/luma_net.cpp ../runtime/src/luma_net_reach.cpp ../runtime/src/luma_assets.cpp ../runtime/src/luma_audio.cpp ../runtime/src/luma_capture.cpp
     ../runtime/src/luma_input.cpp ../runtime/src/input/mod_actions.cpp ../runtime/src/input_bindings.cpp
     ../runtime/src/mod_log.cpp ../runtime/src/mod_check.cpp ../runtime/src/luma_game_store.cpp ../runtime/src/mod_screens.cpp ../runtime/src/mod_start_check.cpp ../runtime/src/mod_plugins.cpp ../runtime/src/game_module.cpp host/luma_guard.cpp host/crash_watch.cpp
     ../runtime/src/luma.cpp ../runtime/src/dev_session.cpp ../runtime/src/mods.cpp ../runtime/src/mod_consent.cpp ../runtime/src/texture_categories.cpp ../runtime/src/dolphin_pack.cpp ../runtime/src/mod_xml.cpp ../runtime/src/atomic_file.cpp ../runtime/src/save_files.cpp ../runtime/src/asset_store.cpp ../runtime/src/async_read.cpp
@@ -567,7 +570,7 @@ add_executable(nebula_native_host host/host_main.cpp ../runtime/src/whole_lines.
     $<$<PLATFORM_ID:Darwin,iOS>:../runtime/src/render/mtl/mod_shader_compile_mtl.cpp>
     $<$<NOT:$<PLATFORM_ID:Windows,Darwin,iOS>>:../runtime/src/render/vk/mod_shader_present_vk.cpp>)
 target_include_directories(nebula_native_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include" "${petari}/include")
 target_compile_features(nebula_native_host PRIVATE cxx_std_20)
 # TLS (BoringSSL) and gzip answers for the net services (luma_net.cpp, net 1.3).
 include("${CMAKE_CURRENT_LIST_DIR}/../third_party/boringssl.cmake")

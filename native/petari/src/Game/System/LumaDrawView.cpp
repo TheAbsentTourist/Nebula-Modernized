@@ -89,6 +89,7 @@ namespace luma {
                 // the game's own view and field of view under it (taken from the scene's camera context whenever its
                 // view is not the one last set, so a held scene keeps the game's last), the context they belong to.
                 const LumaMod* sMainMod = nullptr;
+                bool sNativeMain = false;
                 Pos3f sMainView;
                 f32 sMainFov = 45.0f;
                 Pos3f sApplied;
@@ -786,11 +787,14 @@ namespace luma {
                         pContext->setNearZ(sGameNear);
                     }
                     sMainMod = nullptr;
+                    sNativeMain = false;
                     sGameContext = nullptr;
                     sMainApplied = false;
                     sMainOnRig = false;
                     sMainNear = 0.0f;
                 }
+
+                bool mainHeld() { return sMainMod != nullptr || sNativeMain; }
 
                 // The main rig's camera now into sMainView: false once its actor is dead or has left the game (the
                 // game's camera then). A joint the model lost (a changed model) or an eye straight along its up keeps
@@ -856,7 +860,11 @@ namespace luma {
                         sGamePos = MR::getCamPos();
                     }
                     if (fresh) {
-                        (void)sCuts.asked(sMainMod);  // a new scene's context: the held view there is a cut
+                        if (sMainMod != nullptr) {
+                            (void)sCuts.asked(sMainMod);
+                        } else if (sNativeMain) {
+                            sCuts.held(nullptr);
+                        }
                     }
                     if (fresh || pContext->mFovy != sAppliedFov) {
                         sGameFov = pContext->mFovy;
@@ -907,6 +915,7 @@ namespace luma {
                     sMainView.setInline(camera);
                     sMainAt.set(pEye->at[0], pEye->at[1], pEye->at[2]);
                     sMainFov = pEye->fov_y;
+                    sNativeMain = false;
                     sCuts.held(pMod);
                     sMainMod = pMod;
                     sMainOnRig = false;
@@ -1041,13 +1050,13 @@ namespace luma {
             }  // namespace
 
             void mainCamera() {
-                if (sMainMod != nullptr) {
+                if (mainHeld()) {
                     mainApply();
                 }
             }
 
             void mainCameraBeforeGame() {
-                if (sMainMod == nullptr) {
+                if (!mainHeld()) {
                     return;
                 }
                 sMainApplied = false;  // the game's camera works on its own watch point too
@@ -1068,17 +1077,44 @@ namespace luma {
             }
 
             void mainCameraAfterGame() {
-                if (sMainMod != nullptr) {
+                if (mainHeld()) {
                     mainApply();
                 }
             }
 
             const Vec3f* mainWatchPos() {
-                return sMainApplied && sMainMod != nullptr ? &sMainAt : nullptr;
+                return sMainApplied && mainHeld() ? &sMainAt : nullptr;
             }
 
+            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY) {
+                if (sMainMod != nullptr) {
+                    return;
+                }
+                Mtx camera;
+                if (!lookAt(camera, eye, at, up) || !fovOk(fovY)) {
+                    return;
+                }
+                sMainView.setInline(camera);
+                sMainAt.set(at);
+                sMainFov = fovY;
+                sCuts.held(nullptr);
+                sNativeMain = true;
+                sMainOnRig = false;
+                sMainNear = 0.0f;
+            }
+
+            void nativeClearMainEye() {
+                if (sNativeMain) {
+                    mainGiveBack();
+                }
+            }
+
+            bool nativeHoldsMain() { return sNativeMain; }
+
+            bool modHoldsMain() { return sMainMod != nullptr; }
+
             bool gameCamera(Vec3f* pZdir, Vec3f* pPos) {
-                if (sMainMod == nullptr || !sCuts.shown() || cameraContext() != sGameContext) {
+                if (!mainHeld() || !sCuts.shown() || cameraContext() != sGameContext) {
                     return false;
                 }
                 *pZdir = sGameZdir;

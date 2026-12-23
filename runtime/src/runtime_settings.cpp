@@ -205,6 +205,18 @@ void apply_kv(RuntimeSettings& settings, const char* key, const char* value) {
         }
         // Files of earlier builds name the game's own icons "wii"; the next save writes "game".
         if (::galaxy::text_iequal(value, "wii")) settings.button_icons = ButtonIcons::Game;
+    } else if (std::strcmp(key, "orbit.enabled") == 0) {
+        settings.orbit_camera.enabled = value[0] != '0';
+    } else if (std::strcmp(key, "orbit.look_scale") == 0) {
+        settings.orbit_camera.look_scale = parse_gain(value, settings.orbit_camera.look_scale);
+    } else if (std::strcmp(key, "orbit.pointer_gain") == 0) {
+        settings.orbit_camera.pointer_gain = parse_gain(value, settings.orbit_camera.pointer_gain);
+    } else if (std::strcmp(key, "orbit.invert_x") == 0) {
+        settings.orbit_camera.invert_x = value[0] != '0';
+    } else if (std::strcmp(key, "orbit.invert_y") == 0) {
+        settings.orbit_camera.invert_y = value[0] != '0';
+    } else if (std::strcmp(key, "orbit.collision") == 0) {
+        settings.orbit_camera.collision = value[0] != '0';
     } else if (std::strcmp(key, "language") == 0) {
         // "auto", or a language's name in any case ("english", "Portuguese"): kept as its folders spell it.
         std::string name(value);
@@ -720,6 +732,12 @@ bool save_runtime_settings_to_file() {
                  << "focus_loss=" << focus_loss_key(settings.focus_loss) << '\n'
                  << "show_fps=" << show_fps_key(settings.show_fps) << '\n'
                  << "co_star=" << (settings.co_star ? 1 : 0) << '\n'
+                 << "orbit.enabled=" << (settings.orbit_camera.enabled ? 1 : 0) << '\n'
+                 << "orbit.look_scale=" << settings.orbit_camera.look_scale << '\n'
+                 << "orbit.pointer_gain=" << settings.orbit_camera.pointer_gain << '\n'
+                 << "orbit.invert_x=" << (settings.orbit_camera.invert_x ? 1 : 0) << '\n'
+                 << "orbit.invert_y=" << (settings.orbit_camera.invert_y ? 1 : 0) << '\n'
+                 << "orbit.collision=" << (settings.orbit_camera.collision ? 1 : 0) << '\n'
                  << input::format_controls_settings(input::get_controls_config())
                  << input::mod_actions::format_settings();
         if (!contents) {

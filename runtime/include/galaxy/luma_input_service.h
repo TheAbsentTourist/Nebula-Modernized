@@ -43,6 +43,9 @@ struct MouseFrame {
     float wheel = 0.0f;
     bool present = false;
     bool menu_open = false;
+    // The game's star pointer mode the controls follow (-1 none): the game's menus (title, file select, pause, ...)
+    // take a left click as A even when a mod's injection replaced the sample.
+    std::int32_t star_pointer_mode = -1;
 };
 void mouse_frame(const MouseFrame& frame) noexcept;
 
@@ -68,6 +71,28 @@ void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noe
 // a test's "look" step). The frame's reads take it once, on top of the devices' turn, whether the look holds the
 // controls or not, and the mod's scale is not applied: the view turns by what the step says.
 void script_look(std::uint64_t frame, float yaw, float pitch) noexcept;
+
+// A mod's injection of player 1's pointer (input.inject) while a look holds the controls: the live controls keep the
+// host pointer at the picture's middle then, and the present pointer (the star head's draw, G2.6) would stay there
+// while the game reads the injected one. game_read publishes what the game got; the present pointer's reader takes it.
+void publish_injected_present_pointer(float x, float y, bool on) noexcept;
+// The injection no longer gives player 1 its pointer (none, not set, no look holding): the present pointer is the
+// controls' again.
+void clear_injected_present_pointer() noexcept;
+// For the present pointer's reader: the injected pointer while one is published and a look holds the controls (any
+// thread). False: none, the controls' present pointer stands.
+struct InjectedPresentPointer {
+    float x = 0.0f;  // -1..1 across the picture, right
+    float y = 0.0f;  // -1..1 down the picture, down
+    bool on = false;
+};
+[[nodiscard]] bool injected_present_pointer(InjectedPresentPointer& out) noexcept;
+
+// Native orbit camera input (no galaxy.orbit.camera inject mod): game thread publishes state on the bridge;
+// the host remaps samples in game_read when native_orbit_input_active().
+void native_orbit_set_look(bool on, float scale) noexcept;
+[[nodiscard]] bool native_orbit_input_active() noexcept;
+void native_orbit_begin_frame() noexcept;
 
 // Text entry. The host that has it says so once (a window host at its window's creation); without it text_request
 // answers LUMA_E_ABSENT. The rest from the window's thread (any thread): text_open while a request is open, then each

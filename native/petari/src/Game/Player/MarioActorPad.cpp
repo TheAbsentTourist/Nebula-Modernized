@@ -1,6 +1,7 @@
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
+#include <nebula_module.h>
 
 void MarioActor::resetPadSwing() {
     mSubSpinTrigger = false;
@@ -295,6 +296,7 @@ void MarioActor::updateControllerSwing() {
     if (isMainSpin && mSpinIntervalTimer > 10 && mMainSpinBlock < 8) {
         mMainSpinBlock = 8;
     }
+
 }
 
 void MarioActor::updateControllerSwingLeft() {

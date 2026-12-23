@@ -67,6 +67,21 @@ bool read_present(std::uint32_t source, galaxy::render::PresentPointer& out) noe
         out.sampled_ns = steady_ns();
         return true;
     }
+    if (source != NEBULA_MOVE_FINGER) {
+        // A mod's injection of player 1's pointer while a look holds the controls (input.inject): the controls keep the
+        // host pointer at the middle then, so the star head follows the pointer the game got.
+        galaxy::luma_input::InjectedPresentPointer injected;
+        if (galaxy::luma_input::injected_present_pointer(injected)) {
+            if (!injected.on) {
+                return false;
+            }
+            out.x = injected.x;
+            out.y = injected.y;
+            out.sampled_ns = steady_ns();
+            out.sequence = state.sequence;
+            return true;
+        }
+    }
     if (!state.on) {
         return false;
     }
@@ -352,6 +367,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                     snapshot.buttons.c = snapshot.buttons.c || mouse(GameInput::C);
                     snapshot.buttons.z = snapshot.buttons.z || mouse(GameInput::Z);
                     logic.pressed |= mouse_targets;
+                }
+                if (frame.host_menu && host_pointer.left_button) {
+                    // Nebula settings and the HOME menu decide with A at the pointer; left click must work even when
+                    // MouseLeft is not bound to A in the player's keyboard scheme.
+                    snapshot.buttons.a = true;
+                    logic.pressed |= galaxy::input::game_input_bit(GameInput::A);
                 }
             }
             const bool host_pointer_inside_client =
@@ -684,6 +705,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     // none.
     if (galaxy::input::mod_actions::any()) {
         std::uint32_t game_held = logic.pressed;
+        // What the pads alone made: pad bindings, and pad/remote motion shakes.
+        std::uint32_t pad_game_held = pad_logic_all.pressed;
+        if (motion_shake_remote || device_shake) pad_game_held |= galaxy::input::game_input_bit(GameInput::Shake);
+        if (motion_shake_nunchuk) pad_game_held |= galaxy::input::game_input_bit(GameInput::NunchukShake);
         const auto also = [&game_held](bool on, GameInput target) {
             if (on) game_held |= galaxy::input::game_input_bit(target);
         };
@@ -712,7 +737,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         }
         const galaxy::input::mod_actions::GameGate gate = galaxy::input::mod_actions::sample(
             frame.host_menu || galaxy::luma_input::text_open(), use_keyboard, keyboard_levels,
-            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held);
+            std::span<const galaxy::input::mod_actions::PadLevels>(pad_levels.data(), pad_count), game_held,
+            pad_game_held);
         // A chord's buttons as the game gets them (GameGate, MODQA-053): a mod's Minus+Left no longer pauses the game.
         if ((gate.hide | gate.tap) != 0u) {
             const auto gated = [&gate](bool& button, GameInput target) {

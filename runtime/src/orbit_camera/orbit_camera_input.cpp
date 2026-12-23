@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/orbit_camera/orbit_camera_input.hpp"
+
+#include "galaxy/native_input.h"
+
+namespace galaxy::orbit_camera {
+namespace {
+
+std::uint32_t withoutButton(std::uint32_t buttons, std::uint32_t bit) noexcept {
+    if ((buttons & bit) != 0) {
+        return buttons - bit;
+    }
+    return buttons;
+}
+
+}  // namespace
+
+bool pointerMenuContext(const PointerContextQuery& query) noexcept {
+    if (!query.window_focused) {
+        return false;
+    }
+    if (!query.holds_player) {
+        return true;
+    }
+    if (query.menu_active) {
+        return true;
+    }
+    if (orbit_input::pointerMenuMode(query.star_pointer_mode)) {
+        return true;
+    }
+    return false;
+}
+
+bool pointerPlayContext(const PointerContextQuery& query, bool pointer_held) noexcept {
+    if (pointerMenuContext(query)) {
+        return true;
+    }
+    if (query.star_piece_target || query.mario_launcher) {
+        return true;
+    }
+    return pointer_held;
+}
+
+GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& query, bool pointer_held, bool left_down,
+                             const GameControls& raw) {
+    const bool in_menu = pointerMenuContext(query);
+    const bool left_pressed = left_down && !state.menu_left_was;
+    state.menu_left_was = left_down;
+    const bool entered = in_menu && !state.menu_was;
+    state.menu_click = orbit_input::menuClickStep(state.menu_click, in_menu, left_down, entered);
+    state.menu_was = in_menu;
+
+    GameControls out = raw;
+    if (orbit_input::menuSelect(state.menu_click, in_menu, left_down) ||
+        orbit_input::menuSelectPressed(state.menu_click, in_menu, left_pressed)) {
+        out.buttons |= galaxy::input::kButtonA;
+    }
+
+    std::uint8_t pointing = 0;
+    if (pointerPlayContext(query, pointer_held)) {
+        pointing = raw.pointer_on;
+    }
+    out.pointer_on = pointing;
+    return out;
+}
+
+GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) noexcept {
+    GameControls out = raw;
+    std::uint32_t buttons = raw.buttons;
+    if (play.aiming) {
+        buttons = withoutButton(buttons, galaxy::input::kButtonZ);
+        buttons = withoutButton(buttons, galaxy::input::kButtonA);
+        buttons = withoutButton(buttons, galaxy::input::kButtonB);
+    }
+    std::uint8_t shake = raw.shake;
+    if (play.bits) {
+        buttons = withoutButton(buttons, galaxy::input::kButtonA);
+        buttons |= galaxy::input::kButtonB;
+        shake = 0;
+    }
+    std::uint8_t pointing = 0;
+    if (play.aiming || play.bits) {
+        pointing = 1;
+    }
+    out.buttons = buttons;
+    out.shake = shake;
+    out.pointer_x = play.pointer_x;
+    out.pointer_y = play.pointer_y;
+    out.pointer_on = pointing;
+    return out;
+}
+
+}  // namespace galaxy::orbit_camera

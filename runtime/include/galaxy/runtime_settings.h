@@ -67,6 +67,17 @@ enum class FocusLoss : std::uint8_t { KeepRunning = 0, Pause = 1, Mute = 2 };
 // long each picture took.
 enum class ShowFps : std::uint8_t { Off = 0, Rate = 1, RateAndTime = 2 };
 
+struct OrbitCameraSettings {
+    bool enabled = true;
+    float look_scale = 0.4f;
+    float pointer_gain = 0.5f;
+    bool invert_x = false;
+    bool invert_y = false;
+    bool collision = true;
+
+    friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
+};
+
 struct RuntimeSettings {
     // Auto: whatever is attached and in use.
     RuntimeInputMode input_mode = RuntimeInputMode::Auto;
@@ -86,6 +97,7 @@ struct RuntimeSettings {
     FocusLoss focus_loss = FocusLoss::KeepRunning;
     // The frame counter (runtime_settings.ini: show_fps=off|fps|fps_frame_time).
     ShowFps show_fps = ShowFps::Off;
+    OrbitCameraSettings orbit_camera{};
 
     friend bool operator==(const RuntimeSettings&, const RuntimeSettings&) = default;
 };

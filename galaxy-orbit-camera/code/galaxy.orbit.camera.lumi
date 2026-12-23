@@ -1,0 +1,111 @@
+// galaxy.orbit.camera 0.7.4: what it gives other mods. Declarations only;
+// written by LumaLink's build of galaxy.orbit.camera. A mod reads it through `use galaxy.orbit.camera.<module>` with galaxy.orbit.camera in its needs.
+// runtime layout 4
+
+module cameras
+pub fn angle_locked(kind: text, round_left: bool, round_right: bool) -> bool  // lumi1:28585fc0687813cf
+
+module main
+use svc.draw.view
+use svc.events
+use svc.input
+use svc.input.inject
+use svc.system
+use ./orbit
+use ./modes
+use ./cameras
+
+module modes
+pub enum Mode { Camera, Pointer }
+pub struct ModeState {
+    mode: Mode
+    pointer_x: f32
+    pointer_y: f32
+}
+pub fn mode_start() -> ModeState  // lumi1:c35000d0bcc40d26
+pub fn mode_step(now: ModeState, pointer_held: bool, look_yaw: f32, look_pitch: f32, pointer_gain: f32) -> ModeState  // lumi1:f04de295ea249588
+// Matches galaxy/input/pointer_control.cpp play_context_from_star_pointer_mode (menu screens).
+pub fn pointer_menu_mode(mode: i32) -> bool  // lumi1:b345c52b05b15449
+pub fn orbit_look(now: ModeState, look_yaw: f32, look_pitch: f32) -> (f32, f32)  // lumi1:d59b00b40556a57c
+// A left click already held when a menu opens does not count as a select until it is released.
+pub struct MenuClick {
+    blocked: bool
+}
+pub fn menu_click_start() -> MenuClick  // lumi1:dfbdc8d20da5d3da
+pub fn menu_click_step(now: MenuClick, in_menu: bool, left_down: bool, entered: bool) -> MenuClick  // lumi1:bc2df3de821b284a
+pub fn menu_select(now: MenuClick, in_menu: bool, left_down: bool) -> bool  // lumi1:80b4cb41a0e916b9
+// MR::testPointerMenuPadDecideTrigger uses a rising edge on A; pulse select on press, not hold.
+pub fn menu_select_pressed(now: MenuClick, in_menu: bool, left_pressed: bool) -> bool  // lumi1:d288e43dfaecfee5
+
+module orbit
+pub struct Offset {
+    yaw: f32
+    pitch: f32
+}
+pub struct Pose {
+    eye: vec3
+    at: vec3
+    up: vec3
+}
+pub struct Pull {
+    ready: bool
+    dist: f32
+    hit_frames: int
+}
+pub struct OrbitCam {
+    ready: bool
+    dir: vec3
+    dist: f32
+    up: vec3
+    watch: vec3
+}
+pub struct ViewBlend {
+    active: bool
+    frame: int
+    from: Pose
+}
+pub fn pull_start() -> Pull  // lumi1:2b4c881860c94693
+pub fn view_blend_idle() -> ViewBlend  // lumi1:219e3b0431d6d83f
+pub fn view_blend_begin(from: Pose) -> ViewBlend  // lumi1:40fcab8137673359
+pub fn cam_start() -> OrbitCam  // lumi1:fc000ea5d837071e
+pub fn local_up(gravity: vec3) -> vec3  // lumi1:53323d98fb949795
+pub fn rotate_around(v: vec3, axis: vec3, angle: f32) -> vec3  // lumi1:3a7f15da181f700d
+pub fn slerp_up(from_up: vec3, to_up: vec3, rate: f32, max_step: f32, ref_dir: vec3) -> vec3  // lumi1:b629bce479ef4098
+pub fn pose_from_orbit(watch: vec3, dir: vec3, dist: f32, up: vec3) -> Pose  // lumi1:be0dfa0be7a02f70
+pub fn pose_from_game(watch: vec3, eye: vec3, up: vec3) -> Pose  // lumi1:6cd92a16ee9a3539
+pub fn view_blend_step(blend: ViewBlend, to: Pose) -> (Pose, ViewBlend)  // lumi1:bd3986894d4c5232
+pub fn idle_drift_rate(idle_frames: int) -> f32  // lumi1:9f238d2c6721f1b4
+pub fn adaptive_up_max_step(from_up: vec3, to_up: vec3) -> f32  // lumi1:d7c263c0fa264a6a
+pub fn smooth_watch_pos(smoothed: vec3, raw: vec3, up: vec3) -> vec3  // lumi1:62437288139b6311
+pub fn smooth_cam_up(cam: OrbitCam, target_up: vec3, ref_dir: vec3) -> OrbitCam  // lumi1:c696f7394c46eb76
+pub fn parallel_transport_dir(dir: vec3, from_up: vec3, to_up: vec3) -> vec3  // lumi1:8ae048c8826744d7
+pub fn dir_from_eye(watch: vec3, eye: vec3) -> (vec3, f32)  // lumi1:9a54355dc503fd48
+pub fn eye_from_dir(watch: vec3, dir: vec3, dist: f32) -> vec3  // lumi1:8b57473eb51f39a1
+pub fn watch_teleported(prev: vec3, next: vec3) -> bool  // lumi1:52b3c67d16653bad
+pub fn snap_cam_to_pose(watch: vec3, eye: vec3, up: vec3) -> OrbitCam  // lumi1:1ba6792c2c646270
+pub fn turn_dir(dir: vec3, up: vec3, yaw: f32, pitch: f32) -> vec3  // lumi1:c3630bfd4d7d33a4
+pub fn clamp_dir_pitch(offset: vec3, up: vec3) -> vec3  // lumi1:44d5ae32e41d886a
+pub fn picture_up(dir: vec3, up: vec3) -> vec3  // lumi1:5a9d0523295779bd
+pub fn blend_dir(from: vec3, to: vec3, t: f32) -> vec3  // lumi1:5227a1b18fbde4c9
+pub fn step_dist(now: f32, target: f32, rate: f32) -> f32  // lumi1:2f0f768b6791a336
+pub fn update_free_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam  // lumi1:7501773fe4b87e63
+pub fn update_locked_cam(cam: OrbitCam, watch: vec3, game_eye: vec3, up: vec3) -> OrbitCam  // lumi1:8aa51c0b1b84eae9
+// A camera change keeps the smoothed cam.up and the heading: the gravity-up smoothing in the frame and
+// calcPose carries cam.up toward the new player up over several frames and transports dir along with it.
+// Taking the raw up here snapped the view on a sudden gravity flip.
+pub fn camera_change(cam: OrbitCam, watch: vec3, up: vec3) -> OrbitCam  // lumi1:1ae5581de40db1d7
+pub fn reset_step_dir(cam: OrbitCam, target_dir: vec3, step: f32) -> OrbitCam  // lumi1:b76c69e9c99e40b5
+pub fn reset_done_dir(cam: OrbitCam, target_dir: vec3) -> bool  // lumi1:bc04378d34ccb7e9
+// Look yaw is right-positive. The orbit yaw that turns the view right is the opposite sign.
+pub fn camera_yaw(look_yaw: f32, invert_x: bool) -> f32  // lumi1:f8529462f656391e
+pub fn add_look_dir(cam: OrbitCam, up: vec3, yaw: f32, pitch: f32, invert_y: bool) -> OrbitCam  // lumi1:d2c1b65e8f048074
+pub fn idle_drift_dir(cam: OrbitCam, target_dir: vec3, locked: bool, idle: bool, rate: f32) -> OrbitCam  // lumi1:de13be6ad05a8417
+pub fn pull_distance(at: vec3, eye: vec3, hit: vec3, margin: f32) -> f32  // lumi1:a9efbc7e430697a1
+pub fn pull_step(now: Pull, want: f32, clear: f32, blocked: bool) -> Pull  // lumi1:55fd870bb90fa9e7
+pub fn pull_in(at: vec3, eye: vec3, hit: vec3, margin: f32) -> vec3  // lumi1:3f05346f886c620c
+// Legacy offset API used by reset in older tests; map small angles through turn_dir.
+pub fn apply_orbit(eye: vec3, at: vec3, up: vec3, yaw: f32, pitch: f32) -> Pose  // lumi1:299a7afc59bee8b8
+pub fn add_look(offset: Offset, yaw: f32, pitch: f32, invert_y: bool) -> Offset  // lumi1:3d5a3e333cf09c21
+pub fn reset_step(offset: Offset, step: f32) -> Offset  // lumi1:ff0069543af2d011
+pub fn reset_done(offset: Offset) -> bool  // lumi1:00238793433d1558
+pub fn idle_drift(offset: Offset, locked: bool, idle: bool, rate: f32) -> Offset  // lumi1:4d7f805c302346ca

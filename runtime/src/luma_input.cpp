@@ -16,6 +16,8 @@
 #include "galaxy/pointer_control.h"
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
+#include "galaxy/orbit_camera/orbit_camera_input.hpp"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 #include <luma_input.h>
 #include <nebula_game_api.h>
@@ -90,6 +92,11 @@ std::vector<std::pair<std::string, std::string>> g_needs;
 std::atomic<bool> g_active{false};
 // A mod with code began this session: before it, game_read is one load and a return.
 std::atomic<bool> g_mods{false};
+
+std::atomic<bool> g_native_orbit_input_active{false};
+std::atomic<bool> g_native_orbit_look_on{false};
+std::atomic<float> g_native_orbit_look_scale{0.4f};
+galaxy::orbit_camera::MenuInjectState g_native_menu_inject{};
 
 // ---- Calling rules (services/registry.md 4)
 // ---------------------------------------------------------------------------
@@ -241,7 +248,12 @@ struct Injection {
     const LumaMod* mod = nullptr;  // null: none
     LumaHandle handle = 0;
     bool set = false;              // set since the last read
+    bool hold = false;             // re-apply state each game read until the next inject.set (shake: once)
     LumaInputGame state{};
+    // Host spin edges (Q/E, pad shake) seen on the game's reads since the mod last called inject.set. The game can read
+    // more than once a frame, and only the first read carries the edge, so game_raw keeps showing it to the mod until
+    // the mod's next set. The mod decides whether it becomes a spin (it drops it while firing Star Bits).
+    bool spin_latch = false;
 };
 Injection g_injections[LUMA_INPUT_PLAYERS];  // game thread
 
@@ -1188,6 +1200,12 @@ float g_look_pitch = 0.0f;  // g_look_mutex
 std::uint32_t g_look_device = 0u;  // g_look_mutex
 bool g_look_holding = false;       // g_look_mutex
 galaxy::input::LookFrame g_look_frame;  // game thread: the turn of this game frame's reads
+// A mod's injected pointer for player 1 while a look holds the controls, for the present pointer (any thread).
+std::mutex g_injected_present_mutex;
+bool g_injected_present_active = false;  // g_injected_present_mutex
+float g_injected_present_x = 0.0f;       // g_injected_present_mutex
+float g_injected_present_y = 0.0f;       // g_injected_present_mutex
+bool g_injected_present_on = false;      // g_injected_present_mutex
 // An extension's turn (script_look): 1 + its game frame (0: none) and the turn.
 std::uint64_t g_script_look = 0u;  // g_look_mutex
 float g_script_yaw = 0.0f;         // g_look_mutex
@@ -1309,6 +1327,7 @@ std::int32_t input_look(const LumaMod* mod, LumaInputPad pad, LumaInputLook* out
 struct MouseNow {
     bool present = false;    // the device has a mouse (one has been used this session)
     bool menu_open = false;  // Settings or the HOME menu is open
+    std::int32_t star_pointer_mode = -1;  // the game's star pointer mode the controls follow
     bool seen = false;       // a position was given before (dx, dy are from it)
     float px = 0.0f;         // the cursor in the picture's pixels
     float py = 0.0f;
@@ -1430,6 +1449,7 @@ std::int32_t inject_begin(const LumaMod* mod, std::uint32_t player, LumaHandle* 
     injection.mod = mod;
     injection.handle = new_handle();
     injection.set = false;
+    injection.hold = false;
     injection.state = LumaInputGame{};
     (void)luma_value_out(mod_kernel(), mod, out, injection.handle);
     g_active.store(true, std::memory_order_release);
@@ -1479,6 +1499,8 @@ std::int32_t inject_set(const LumaMod* mod, LumaHandle handle, const LumaInputGa
     }
     injection->state = taken;
     injection->set = true;
+    injection->spin_latch = false;  // the mod read game_raw before this set
+    injection->hold = true;
     return LUMA_OK;
 }
 
@@ -1490,6 +1512,9 @@ std::int32_t inject_end(const LumaMod* mod, LumaHandle handle) {
     Injection* injection = injection_of(mod, handle);
     if (injection == nullptr) {
         return bad_handle(mod, where);
+    }
+    if (injection == &g_injections[0]) {
+        clear_injected_present_pointer();
     }
     *injection = Injection{};
     g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
@@ -1714,6 +1739,9 @@ void mod_gone(void*, const LumaMod* mod) {
     }
     for (Injection& injection : g_injections) {
         if (injection.mod == mod) {
+            if (&injection == &g_injections[0]) {
+                clear_injected_present_pointer();
+            }
             injection = Injection{};
         }
     }
@@ -1828,6 +1856,7 @@ void frame_begun() noexcept {
 void mouse_frame(const MouseFrame& frame) noexcept {
     g_mouse.present = g_mouse.present || frame.present;
     g_mouse.menu_open = frame.menu_open;
+    g_mouse.star_pointer_mode = frame.star_pointer_mode;
     g_mouse.wheel = frame.wheel;
     g_mouse.buttons = frame.buttons & 0x1Fu;
     g_mouse.over = frame.over;
@@ -1847,10 +1876,12 @@ void mouse_frame(const MouseFrame& frame) noexcept {
 }
 
 void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t device, bool motor) noexcept {
-    if (!g_mods.load(std::memory_order_acquire) || player >= LUMA_INPUT_PLAYERS || sample == nullptr) {
+    const bool native_orbit = g_native_orbit_input_active.load(std::memory_order_acquire);
+    if ((!g_mods.load(std::memory_order_acquire) && !native_orbit) || player >= LUMA_INPUT_PLAYERS || sample == nullptr) {
         return;  // no mod: nothing asks
     }
-    if (player == 0u && g_look_on.load(std::memory_order_acquire)) {
+    if (player == 0u &&
+        (g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire))) {
         // The look this read carries: what the live controls gathered since the last, added to the frame's (M-060: a
         // world rate above real time reads once a world step). Each mod's scale is applied when it reads (look).
         const std::lock_guard<std::mutex> lock(g_look_mutex);
@@ -1858,6 +1889,14 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         g_look_yaw = g_look_pitch = 0.0f;
         if (g_script_look != 0u) {
             g_look_frame.script(g_script_look - 1u, g_script_yaw, g_script_pitch, LUMA_INPUT_DEVICE_PAD);
+        }
+        if (native_orbit && g_native_orbit_look_on.load(std::memory_order_acquire)) {
+            const float scale = g_native_orbit_look_scale.load(std::memory_order_relaxed);
+            galaxy::orbit_camera::OrbitGameLook look{};
+            look.on = g_look_frame.on;
+            look.yaw = g_look_frame.yaw * scale;
+            look.pitch = g_look_frame.pitch * scale;
+            galaxy::orbit_camera::publish_orbit_game_look(look);
         }
     }
     PlayerRead& read = g_players[player];
@@ -1869,21 +1908,35 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
     // A mod's capture (1.5): the game reads a controller at rest, the mod reads the player (game_raw); let go while a
     // host menu is open. An injection still drives the player it injects.
     const bool captured = g_capture_on.load(std::memory_order_acquire) && !g_mouse.menu_open;
-    if (!g_active.load(std::memory_order_acquire)) {
+    if (!g_active.load(std::memory_order_acquire) && !native_orbit) {
         read.raw = game_of(*sample, device, false);
         if (captured) {
             rest(*sample);
         }
         read.game = game_of(*sample, device, false);
+        if (player == 0u) {
+            clear_injected_present_pointer();
+        }
         return;
     }
     read.raw = game_of(*sample, device, false);
+    const std::uint32_t host_spin_presses = sample->spin_presses;
+    const std::uint32_t host_sub_spin_presses = sample->sub_spin_presses;
     Injection& injection = g_injections[player];
+    if (injection.mod != nullptr && host_spin_presses != 0u) {
+        injection.spin_latch = true;
+    }
+    if (injection.spin_latch) {
+        read.raw.shake = 1u;  // game_raw: the mod sees an edge that an earlier read of this frame carried
+    }
+    bool injected_pointer = false;  // player 1's pointer is the injection's this read
     if (g_text_is_open.load(std::memory_order_acquire)) {
         rest(*sample);  // the keyboard is the player's: the game holds still
-    } else if (injection.mod != nullptr) {
+    } else if (injection.mod != nullptr && !g_mouse.menu_open) {
+        // g_mouse.menu_open: Settings or the HOME menu is open (from mouse_frame). Not the render functions:
+        // runtime test programs link galaxy_native_host without the renderer.
         rest(*sample);
-        if (injection.set) {
+        if (injection.hold) {
             const LumaInputGame& state = injection.state;
             sample->buttons = state.buttons;
             sample->stick[0] = state.stick_x;
@@ -1891,13 +1944,92 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             sample->pointer_on = state.pointer_on;
             sample->pointer[0] = state.pointer_x;
             sample->pointer[1] = state.pointer_y;
-            sample->spin_presses = state.shake;
+            // The game reads input before the mod's on frame runs, so the mod's shake is its answer to the edges it
+            // saw through game_raw (spin_latch), Star Bits suppression included. Passing host_spin_presses here as well
+            // would spin once now and again when the mod's echo arrives, and would undo the Star Bits suppression.
+            const std::uint32_t inj_shake = state.shake;
+            sample->spin_presses = static_cast<std::uint8_t>(inj_shake);
+            sample->sub_spin_presses = static_cast<std::uint8_t>(host_sub_spin_presses);  // rest() cleared it; the mod never sets the sub spin
+            // shake is a spin press count, not a held button: the game adds every read's spin_presses
+            // (PlayerInputReader::read). Deliver it once, on the first read after the mod set it; later reads in the
+            // same frame (or before the mod's next set) keep the held buttons and stick but no spin.
+            injection.state.shake = 0u;
+            injected_pointer = true;
         }
-        injection.set = false;  // the next read is at rest unless the mod sets it again
+        if (injection.set) {
+            injection.set = false;
+        }
     } else if (captured) {
         rest(*sample);
     }
+    if (player == 0u && injection.mod != nullptr && !g_text_is_open.load(std::memory_order_acquire) &&
+        (g_mouse.buttons & 1u) != 0u) {
+        // A left click is A on the game's menu screens (the title's "press any button", file select, pause, ...).
+        // A mod's injection replaces the whole sample, so add A after it: the click works even when the mod did not
+        // pass it on. Settings and the HOME menu read the host's own sample, which already gets A from the controls.
+        const std::int32_t mode = g_mouse.star_pointer_mode;
+        if (mode >= 0 &&
+            galaxy::input::play_context_from_star_pointer_mode(static_cast<std::uint32_t>(mode)) ==
+                galaxy::input::PlayContext::Menu) {
+            sample->buttons |= NEBULA_BUTTON_A;
+        }
+    }
+    if (player == 0u && native_orbit && injection.mod == nullptr) {
+        const galaxy::orbit_camera::OrbitGameBridge game = galaxy::orbit_camera::orbit_game_bridge();
+        const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
+        galaxy::orbit_camera::PointerContextQuery query{};
+        query.window_focused = host.window_focused;
+        query.holds_player = true;
+        query.star_pointer_mode = host.star_pointer_mode;
+        query.menu_active = game.game_menu_active || host.host_menu_open;
+        const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
+        g_native_menu_inject.menu_click.blocked = game.menu_click_blocked;
+
+        galaxy::orbit_camera::GameControls raw{};
+        raw.buttons = sample->buttons;
+        raw.stick_x = static_cast< float >(sample->stick[0]) / 32767.0f;
+        raw.stick_y = static_cast< float >(sample->stick[1]) / 32767.0f;
+        raw.pointer_x = static_cast< float >(sample->pointer[0]) / 32767.0f;
+        raw.pointer_y = static_cast< float >(sample->pointer[1]) / 32767.0f;
+        raw.pointer_on = sample->pointer_on;
+        raw.shake = sample->spin_presses;
+        raw.device = device;
+
+        galaxy::orbit_camera::GameControls out = raw;
+        if (game.game_view || game.menu_inject) {
+            out = galaxy::orbit_camera::injectMenuOrRaw(g_native_menu_inject, query, false, mouse_left, raw);
+        } else if (game.input_active) {
+            galaxy::orbit_camera::OrbitPlayInject play{};
+            play.aiming = game.play_aiming;
+            play.bits = game.play_bits;
+            play.pointer_x = game.pointer_x;
+            play.pointer_y = game.pointer_y;
+            out = galaxy::orbit_camera::injectGame(raw, play);
+        }
+
+        sample->buttons = out.buttons;
+        sample->stick[0] = static_cast< std::int16_t >(std::clamp(out.stick_x, -1.0f, 1.0f) * 32767.0f);
+        sample->stick[1] = static_cast< std::int16_t >(std::clamp(out.stick_y, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer[0] = static_cast< std::int16_t >(std::clamp(out.pointer_x, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer[1] = static_cast< std::int16_t >(std::clamp(out.pointer_y, -1.0f, 1.0f) * 32767.0f);
+        sample->pointer_on = out.pointer_on;
+        sample->spin_presses = out.shake;
+    }
     read.game = game_of(*sample, device, injection.mod != nullptr);
+    if (player == 0u) {
+        // While a look holds the controls the present pointer is pinned to the middle (live_controls_engine): the star
+        // head follows the pointer the game got instead, when that is a mod's injection.
+        bool look_holding = false;
+        {
+            const std::lock_guard<std::mutex> lock(g_look_mutex);
+            look_holding = g_look_holding;
+        }
+        if (injected_pointer && look_holding) {
+            publish_injected_present_pointer(sample->pointer[0], sample->pointer[1], sample->pointer_on != 0u);
+        } else {
+            clear_injected_present_pointer();
+        }
+    }
     // A change of device is one after an earlier read: the session's first read names the device, it changes nothing.
     if (device != before && read.reads > 1u) {
         for (ModRecord* record : g_records) {
@@ -1921,8 +2053,39 @@ void set_pointer_sources(std::uint32_t bits) noexcept { g_pointer_sources.store(
 
 LookChoice look_choice() noexcept {
     LookChoice choice;
-    choice.on = g_look_on.load(std::memory_order_acquire);
+    choice.on = g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire);
     return choice;
+}
+
+void native_orbit_set_look(bool on, float scale) noexcept {
+    g_native_orbit_look_on.store(on, std::memory_order_release);
+    if (on && scale > 0.0f) {
+        g_native_orbit_look_scale.store(scale, std::memory_order_relaxed);
+    }
+}
+
+bool native_orbit_input_active() noexcept {
+    return g_native_orbit_input_active.load(std::memory_order_acquire);
+}
+
+void native_orbit_begin_frame() noexcept {
+    const galaxy::orbit_camera::OrbitGameBridge game = galaxy::orbit_camera::orbit_game_bridge();
+    if (!game.enabled) {
+        g_native_orbit_input_active.store(false, std::memory_order_release);
+        g_native_orbit_look_on.store(false, std::memory_order_release);
+        g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
+        return;
+    }
+    const bool remap = game.input_active || game.game_view;
+    g_native_orbit_input_active.store(remap, std::memory_order_release);
+    if (remap || game.look_on) {
+        g_active.store(true, std::memory_order_release);
+    } else {
+        g_active.store(any_asked() || g_text_is_open.load(std::memory_order_acquire), std::memory_order_release);
+    }
+    if (!game.look_on) {
+        g_native_orbit_look_on.store(false, std::memory_order_release);
+    }
 }
 
 void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noexcept {
@@ -1935,6 +2098,36 @@ void look_sample(float yaw, float pitch, std::uint32_t device, bool holding) noe
         g_look_device = device;
     }
     g_look_holding = holding;
+}
+
+void publish_injected_present_pointer(float x, float y, bool on) noexcept {
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    g_injected_present_active = true;
+    g_injected_present_x = x;
+    g_injected_present_y = y;
+    g_injected_present_on = on;
+}
+
+void clear_injected_present_pointer() noexcept {
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    g_injected_present_active = false;
+}
+
+bool injected_present_pointer(InjectedPresentPointer& out) noexcept {
+    {
+        const std::lock_guard<std::mutex> lock(g_look_mutex);
+        if (!g_look_holding) {
+            return false;  // no look holds the controls: the controls' present pointer stands
+        }
+    }
+    const std::lock_guard<std::mutex> lock(g_injected_present_mutex);
+    if (!g_injected_present_active) {
+        return false;
+    }
+    out.x = g_injected_present_x;
+    out.y = g_injected_present_y;
+    out.on = g_injected_present_on;
+    return true;
 }
 
 void script_look(std::uint64_t frame, float yaw, float pitch) noexcept {

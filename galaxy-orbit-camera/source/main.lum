@@ -1,0 +1,676 @@
+// Orbit camera: decoupled heading in free areas; collision smoothing from 0.4.0.
+
+use svc.draw.view
+use svc.events
+use svc.input
+use svc.input.inject
+use svc.system
+use ./orbit
+use ./modes
+use ./cameras
+
+option look_scale: f32
+option pointer_gain: f32
+option invert_x: bool
+option invert_y: bool
+option collision: bool
+
+var cam = orbit.cam_start()
+var mode = modes.mode_start()
+var resetting: bool = false
+var cutscene: bool = false
+var holding: bool = false
+var look_on: bool = false
+var last_look_scale: f32 = 0.0
+var menu_click = modes.menu_click_start()
+var menu_was: bool = false
+var menu_left_was: bool = false
+var injection: inject.Inject? = none
+var pointer_action: input.Action? = none
+var bits_action: input.Action? = none
+var reset_action: input.Action? = none
+var mouse_middle_was: bool = false
+var pull = orbit.pull_start()
+var diag_pose_frame: int = 0
+var idle_frames: int = 0
+var was_game_view: bool = false
+var blend = orbit.view_blend_idle()
+
+let look_idle: f32 = 0.0008
+
+on start {
+    pointer_action = input.action("pointer")
+    bits_action = input.action("star_bits")
+    reset_action = input.action("reset")
+    injection = inject.begin(0)
+    events.watch((1 << 9) | (1 << 10) | (1 << 23), fn(e: events.Event) { on_event(e) })
+}
+
+on stop {
+    release_camera()
+    if let h = injection {
+        inject.end(h)
+    }
+    injection = none
+}
+
+on option look_scale {
+    if look_on {
+        apply_look_scale()
+    }
+}
+
+on frame {
+    let game_view = game_view_active()
+    if not holds("player") {
+        release_camera()
+        blend = orbit.view_blend_idle()
+        was_game_view = false
+        inject_menu_or_raw()
+        return
+    }
+    if game_view {
+        on_game_view_frame()
+        inject_menu_or_raw()
+        return
+    }
+    on_orbit_controls_frame()
+}
+
+fn on_game_view_frame() {
+    let menu_now = pointer_menu_context()
+    if menu_now {
+        hold_look(false)
+    }
+    if not was_game_view {
+        if let _from = mod_view_pose() {
+            blend = orbit.view_blend_begin(_from)
+        }
+    }
+    was_game_view = true
+    if menu_now {
+        menu_click = modes.menu_click_step(menu_click, true, left_click_down(), not menu_was)
+        menu_was = true
+    }
+}
+
+fn on_orbit_controls_frame() {
+    if was_game_view {
+        menu_was = false
+        menu_click = modes.menu_click_start()
+        menu_left_was = false
+        if let from = game_view_pose() {
+            let up = gravity_up()
+            cam = orbit.smooth_cam_up(cam, up, cam.dir)
+            if cam.ready {
+                if let to = mod_view_pose() {
+                    blend = orbit.view_blend_begin(from)
+                } else {
+                    blend = orbit.view_blend_begin(from)
+                }
+            } else if let pose = current_pose() {
+                let pair = orbit.dir_from_eye(pose.mWatchPos, pose.mPos)
+                cam.dir = pair.0
+                cam.dist = pair.1
+                cam.up = up
+                cam.watch = pose.mWatchPos
+                cam.ready = true
+            }
+        }
+        was_game_view = false
+    }
+    hold_look(true)
+    let look = input.look(input.Pad.Main)
+    if look.on == 0 {
+        release_view()
+        inject_menu_or_raw()
+        return
+    }
+    read_controls(look)
+}
+
+fn game_view_active() -> bool {
+    if not holds("player") {
+        return true
+    }
+    if pointer_menu_context() {
+        return true
+    }
+    if yielding() {
+        return true
+    }
+    return false
+}
+
+fn mod_view_pose() -> orbit.Pose? {
+    if not cam.ready {
+        return none
+    }
+    // As actually shown: the orbit eye pulled in by wall collision (pull.dist), so a blend starts
+    // exactly where the picture is instead of jumping to the uncollided eye.
+    var pose = orbit.pose_from_orbit(cam.watch, cam.dir, cam.dist, cam.up)
+    if pull.ready and pull.dist > 1.0 and pull.dist + 0.5 < cam.dist {
+        pose.eye = cam.watch + normal(cam.dir) * pull.dist
+    }
+    return pose
+}
+
+fn game_view_pose() -> orbit.Pose? {
+    guard let pose = current_pose() else { return none }
+    let up = gravity_up()
+    return orbit.pose_from_game(pose.mWatchPos, pose.mPos, up)
+}
+
+fn on_event(e: events.Event) {
+    match e {
+        events.Event.CameraChange(data) => {
+            // Tunnels, warps, star chips and 1-ups switch the game camera; keep a running view blend
+            // unless the watch point teleported (then the view is meant to cut).
+            if holds("player") {
+                let up = gravity_up()
+                guard let pose = current_pose() else { return }
+                if orbit.watch_teleported(cam.watch, pose.mWatchPos) {
+                    cam.ready = false
+                    blend = orbit.view_blend_idle()
+                }
+                cam = orbit.camera_change(cam, pose.mWatchPos, up)
+            }
+            resetting = false
+        }
+        events.Event.CutsceneStart(data) => {
+            cutscene = true
+        }
+        events.Event.CutsceneEnd(data) => {
+            cutscene = false
+        }
+        else => {
+        }
+    }
+}
+
+fn action_down(a: input.Action?) -> bool {
+    guard let action = a else { return false }
+    return input.read(action).down != 0
+}
+
+fn action_pressed(a: input.Action?) -> bool {
+    guard let action = a else { return false }
+    return input.read(action).pressed != 0
+}
+
+fn using_pad() -> bool {
+    return input.device(0) == input.DEVICE_PAD
+}
+
+fn pointer_held(mouse_right: bool) -> bool {
+    if using_pad() {
+        return action_down(pointer_action)
+    }
+    return mouse_right
+}
+
+fn star_bits_held(mouse_left: bool) -> bool {
+    if using_pad() {
+        return action_down(bits_action)
+    }
+    return mouse_left
+}
+
+fn reset_held(mouse_middle: bool, middle_pressed: bool) -> bool {
+    if using_pad() {
+        return action_pressed(reset_action)
+    }
+    return middle_pressed
+}
+
+fn yielding() -> bool {
+    if cutscene {
+        return true
+    }
+    if can(MR::isDemoActive) and MR::isDemoActive() {
+        return true
+    }
+    if can(MR::isFirstPersonCamera) and MR::isFirstPersonCamera() {
+        return true
+    }
+    if can(MR::isPlayerInRush) and MR::isPlayerInRush() {
+        return true
+    }
+    return false
+}
+
+fn current_pose() -> CameraPoseParam? {
+    if not holds("stage") or not can(MR::getCameraDirector) {
+        return none
+    }
+    guard let director = MR::getCameraDirector() else { return none }
+    return director.mPoseParam1
+}
+
+fn current_camera_type() -> text {
+    if not holds("stage") or not can(MR::getCameraDirector) {
+        return ""
+    }
+    guard let director = MR::getCameraDirector() else { return "" }
+    guard let holder = director.mHolder else { return "" }
+    var camera: Camera? = none
+    if director.isEventCameraActive() {
+        if let event = director.mCameraManEvent {
+            camera = event.mCamera
+        }
+    } else if let game = director.mCameraManGame {
+        camera = game.mCamera
+    }
+    guard let cam_obj = camera else { return "" }
+    let index = holder.getIndexOf(cam_obj)
+    if index < 0 {
+        return ""
+    }
+    guard let kind = holder.getNameStrOf(index) else { return "" }
+    return kind
+}
+
+fn locked_camera() -> bool {
+    var round_left = false
+    var round_right = false
+    if can(MR::isCameraPossibleToRoundLeft) {
+        round_left = MR::isCameraPossibleToRoundLeft()
+    }
+    if can(MR::isCameraPossibleToRoundRight) {
+        round_right = MR::isCameraPossibleToRoundRight()
+    }
+    let kind = current_camera_type()
+    if kind == "" {
+        return holds("stage") and can(MR::isEventCameraActive) and MR::isEventCameraActive()
+    }
+    return cameras.angle_locked(kind, round_left, round_right)
+}
+
+fn star_pointer_mode() -> i32 {
+    if can(MR::isStarPointerModeStarPieceTarget) and MR::isStarPointerModeStarPieceTarget() {
+        return 25
+    }
+    if can(MR::isStarPointerModeMarioLauncher) and MR::isStarPointerModeMarioLauncher() {
+        return 25
+    }
+    if can(MR::isStarPointer2PTransparencyMode) and MR::isStarPointer2PTransparencyMode() {
+        return 5
+    }
+    if can(MR::isStarPointerModeHomeButton) and MR::isStarPointerModeHomeButton() {
+        return 0
+    }
+    if can(MR::isStarPointerModeErrorWindow) and MR::isStarPointerModeErrorWindow() {
+        return 1
+    }
+    return 25
+}
+
+fn window_focused() -> bool {
+    return system.display().focused != 0
+}
+
+fn left_click_down() -> bool {
+    if let mouse = input.mouse_state() {
+        return (mouse.buttons & input.MOUSE_LEFT) != 0
+    }
+    return false
+}
+
+fn pointer_menu_context() -> bool {
+    if not window_focused() {
+        return false
+    }
+    if not holds("player") {
+        return true
+    }
+    if menu_active() {
+        return true
+    }
+    if modes.pointer_menu_mode(star_pointer_mode()) {
+        return true
+    }
+    return false
+}
+
+fn pointer_play_context() -> bool {
+    if pointer_menu_context() {
+        return true
+    }
+    if can(MR::isStarPointerModeStarPieceTarget) and MR::isStarPointerModeStarPieceTarget() {
+        return true
+    }
+    if can(MR::isStarPointerModeMarioLauncher) and MR::isStarPointerModeMarioLauncher() {
+        return true
+    }
+    var mouse_right = false
+    if let mouse = input.mouse_state() {
+        mouse_right = (mouse.buttons & input.MOUSE_RIGHT) != 0
+    }
+    return pointer_held(mouse_right)
+}
+
+fn menu_active() -> bool {
+    if can(AudWrap::getSystem) {
+        if let audio = AudWrap::getSystem() {
+            if audio.isPauseMenuActive() or audio.isHomeButtonMenuActive() {
+                return true
+            }
+        }
+    }
+    if can(MR::isSystemTalking) and MR::isSystemTalking() {
+        return true
+    }
+    if can(MR::isNormalTalking) and MR::isNormalTalking() {
+        return true
+    }
+    return false
+}
+
+fn clamped_look_scale() -> f32 {
+    var scale = look_scale
+    if scale < 0.05 {
+        scale = 0.05
+    }
+    if scale > 4.0 {
+        scale = 4.0
+    }
+    return scale
+}
+
+fn apply_look_scale() {
+    let scale = clamped_look_scale()
+    input.look_mode(input.Pad.Main, 1, scale)
+    last_look_scale = scale
+    look_on = true
+}
+
+fn hold_look(enabled: bool) {
+    if not enabled {
+        if look_on {
+            input.look_mode(input.Pad.Main, 0, 1.0)
+            look_on = false
+        }
+        return
+    }
+    let scale = clamped_look_scale()
+    if look_on and abs(scale - last_look_scale) < 0.0001 {
+        return
+    }
+    apply_look_scale()
+}
+
+fn release_view() {
+    if holding {
+        view.main_eye(none)
+        holding = false
+    }
+    pull = orbit.pull_start()
+}
+
+fn release_camera() {
+    release_view()
+    hold_look(false)
+    resetting = false
+    cam.ready = false
+    blend = orbit.view_blend_idle()
+}
+
+fn read_controls(look: input.Look) {
+    var mouse_left = false
+    var mouse_right = false
+    var mouse_middle = false
+    if let mouse = input.mouse_state() {
+        mouse_left = (mouse.buttons & input.MOUSE_LEFT) != 0
+        mouse_right = (mouse.buttons & input.MOUSE_RIGHT) != 0
+        mouse_middle = (mouse.buttons & input.MOUSE_MIDDLE) != 0
+    }
+    let aiming = pointer_held(mouse_right)
+    let bits = star_bits_held(mouse_left)
+    let middle_pressed = mouse_middle and not mouse_middle_was
+    let reset_pressed = reset_held(mouse_middle, middle_pressed)
+    mouse_middle_was = mouse_middle
+
+    var gain = pointer_gain
+    if gain < 0.05 {
+        gain = 0.05
+    }
+    mode = modes.mode_step(mode, aiming, look.yaw, look.pitch, gain)
+
+    if reset_pressed {
+        resetting = true
+    }
+    let turned = modes.orbit_look(mode, look.yaw, look.pitch)
+    let idle = abs(turned.0) < look_idle and abs(turned.1) < look_idle
+    if not idle {
+        idle_frames = 0
+    } else if locked_camera() and mode.mode == modes.Mode.Camera {
+        idle_frames = idle_frames + 1
+    }
+    let up = cam.up
+    if resetting {
+        if let pose = current_pose() {
+            let target = orbit.dir_from_eye(pose.mWatchPos, pose.mPos).0
+            cam = orbit.reset_step_dir(cam, target, 0.35)
+            if orbit.reset_done_dir(cam, target) {
+                resetting = false
+            }
+        }
+    } else if mode.mode == modes.Mode.Camera and not idle {
+        cam = orbit.add_look_dir(cam, up, orbit.camera_yaw(turned.0, invert_x), -turned.1, invert_y)
+    } else if let pose = current_pose() {
+        let target = orbit.dir_from_eye(pose.mWatchPos, pose.mPos).0
+        let drift = orbit.idle_drift_rate(idle_frames)
+        cam = orbit.idle_drift_dir(cam, target, locked_camera(), idle and mode.mode == modes.Mode.Camera, drift)
+    }
+
+    inject_game(bits, aiming)
+}
+
+fn without_button(buttons: u32, bit: u32) -> u32 {
+    if (buttons & bit) != 0 {
+        return buttons - bit
+    }
+    return buttons
+}
+
+fn inject_raw() {
+    guard let h = injection else { return }
+    guard let raw = input.game_raw(0) else { return }
+    inject.set(h, raw)
+}
+
+fn inject_menu_or_raw() {
+    guard let h = injection else { return }
+    guard let raw = input.game_raw(0) else { return }
+    let in_menu = pointer_menu_context()
+    let left = left_click_down()
+    let left_pressed = left and not menu_left_was
+    menu_left_was = left
+    let entered = in_menu and not menu_was
+    menu_click = modes.menu_click_step(menu_click, in_menu, left, entered)
+    menu_was = in_menu
+    var buttons = raw.buttons
+    if modes.menu_select(menu_click, in_menu, left) or modes.menu_select_pressed(menu_click, in_menu, left_pressed) {
+        buttons = buttons | input.BUTTON_A
+    }
+    var pointing: u8 = 0
+    if pointer_play_context() {
+        pointing = raw.pointer_on
+    }
+    let controls = input.Game { buttons: buttons, stick_x: raw.stick_x, stick_y: raw.stick_y,
+        pointer_x: raw.pointer_x, pointer_y: raw.pointer_y, pointer_on: pointing,
+        shake: raw.shake, device: raw.device, injected: 0 }
+    inject.set(h, controls)
+}
+
+fn inject_game(bits: bool, aiming: bool) {
+    guard let h = injection else { return }
+    guard let raw = input.game_raw(0) else { return }
+    var buttons = raw.buttons
+    if aiming {
+        buttons = without_button(buttons, input.BUTTON_Z)
+        buttons = without_button(buttons, input.BUTTON_A)
+        buttons = without_button(buttons, input.BUTTON_B)
+    }
+    var shake = raw.shake
+    if bits {
+        buttons = without_button(buttons, input.BUTTON_A)
+        buttons = buttons | input.BUTTON_B
+        shake = 0
+    }
+    var pointing = 0
+    if aiming {
+        pointing = 1
+    } else if bits {
+        pointing = 1
+    }
+    if raw.shake != 0 {
+        log "orbit inject raw_shake={raw.shake} out_shake={shake} bits={bits} dev={input.device(0)}"
+    }
+    let controls = input.Game { buttons: buttons, stick_x: raw.stick_x, stick_y: raw.stick_y,
+        pointer_x: mode.pointer_x, pointer_y: mode.pointer_y, pointer_on: pointing as u8,
+        shake: shake, device: raw.device, injected: 0 }
+    inject.set(h, controls)
+}
+
+fn gravity_up() -> vec3 {
+    if holds("player") and can(MR::calcGravityVector) {
+        if let mario = MarioAccess::getPlayerActor() {
+            var pull = vec3(0.0, 0.0, 0.0)
+            if MR::calcGravityVector(mario, mario.mPosition, var pull, none, none) {
+                return orbit.local_up(pull)
+            }
+        }
+    }
+    return vec3(0.0, 1.0, 0.0)
+}
+
+fn player_up() -> vec3 {
+    return gravity_up()
+}
+
+fn camera_hit(at: vec3, delta: vec3) -> vec3? {
+    if holds("stage") and can(Collision::checkStrikeLineToMap) and can(Collision::getStrikeInfoMap) and can(MR::isCameraCodeThrough) {
+        let count = Collision::checkStrikeLineToMap(at, delta, 0, none, none)
+        var best = delta
+        var found = false
+        var i = 0
+        while i < count {
+            if let info = Collision::getStrikeInfoMap(i as u32) {
+                if not MR::isCameraCodeThrough(info.mParentTriangle) {
+                    let hit = info.mHitPos
+                    if not found or length(hit - at) < length(best - at) {
+                        best = hit
+                        found = true
+                    }
+                }
+            }
+            i = i + 1
+        }
+        if found {
+            return best
+        }
+        return none
+    }
+    if not can(MR::getFirstPolyNormalOnLineToMap) {
+        return none
+    }
+    var n = vec3(0.0, 0.0, 0.0)
+    var hit = vec3(0.0, 0.0, 0.0)
+    if MR::getFirstPolyNormalOnLineToMap(var n, at, delta, var hit, none) {
+        return hit
+    }
+    return none
+}
+
+fn collide(at: vec3, eye: vec3) -> vec3 {
+    let delta = eye - at
+    let clear = length(delta)
+    if not collision or clear < 1.0 {
+        pull = orbit.pull_step(pull, clear, clear, false)
+        return eye
+    }
+    var want = clear
+    var blocked = false
+    if let hit = camera_hit(at, delta) {
+        want = orbit.pull_distance(at, eye, hit, 30.0)
+        blocked = want + 1.0 < clear
+    }
+    pull = orbit.pull_step(pull, want, clear, blocked)
+    if pull.dist + 0.5 >= clear {
+        return eye
+    }
+    return at + normal(delta) * pull.dist
+}
+
+fn apply_blended_view(p: orbit.Pose, fov: f32) {
+    if length(p.at - p.eye) < 1.0 {
+        return
+    }
+    view.main_eye(view.Eye { eye: p.eye, at: p.at, up: p.up, fov_y: fov })
+    holding = true
+}
+
+hook after CameraDirector::calcPose() {
+    guard let pose = self.mPoseParam1 else { return }
+    var fov = pose.mFovy
+    if fov < 2.0 or fov > 178.0 {
+        fov = 45.0
+    }
+
+    let game_view = game_view_active()
+    if game_view {
+        if let target = game_view_pose() {
+            if blend.active {
+                let stepped = orbit.view_blend_step(blend, target)
+                blend = stepped.1
+                apply_blended_view(stepped.0, fov)
+                return
+            }
+        }
+        if holding {
+            view.main_eye(none)
+            holding = false
+        }
+        return
+    }
+
+    let gravity_target = player_up()
+    if not cam.ready {
+        let pair = orbit.dir_from_eye(pose.mWatchPos, pose.mPos)
+        cam.dir = pair.0
+        cam.dist = pair.1
+        cam.up = gravity_target
+        cam.watch = pose.mWatchPos
+    }
+    cam = orbit.smooth_cam_up(cam, gravity_target, cam.dir)
+    diag_pose_frame = diag_pose_frame + 1
+    if cam.ready and diag_pose_frame >= 60 {
+        diag_pose_frame = 0
+        log "orbit pose grav=({gravity_target.x},{gravity_target.y},{gravity_target.z}) up=({cam.up.x},{cam.up.y},{cam.up.z}) dir=({cam.dir.x},{cam.dir.y},{cam.dir.z})"
+    }
+    let up = cam.up
+    cam = orbit.update_free_cam(cam, pose.mWatchPos, pose.mPos, up)
+    let orbit_pose = orbit.pose_from_orbit(cam.watch, cam.dir, cam.dist, cam.up)
+    if blend.active {
+        // Blend toward the collided eye, keeping pull updated, so the frame after the blend ends
+        // shows the same eye.
+        let shown_eye = collide(cam.watch, orbit_pose.eye)
+        var shown = orbit_pose
+        shown.eye = shown_eye
+        if let _target = mod_view_pose() {
+            let stepped = orbit.view_blend_step(blend, shown)
+            blend = stepped.1
+            apply_blended_view(stepped.0, fov)
+            return
+        }
+    }
+    let eye = collide(cam.watch, orbit_pose.eye)
+    let pic = orbit_pose.up
+    if length(cam.watch - eye) < 1.0 {
+        return
+    }
+    view.main_eye(view.Eye { eye: eye, at: cam.watch, up: pic, fov_y: fov })
+    holding = true
+    cam.ready = true
+}

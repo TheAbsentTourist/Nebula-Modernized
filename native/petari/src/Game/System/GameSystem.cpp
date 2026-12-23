@@ -50,6 +50,7 @@
 #include "Game/Screen/NebulaSettingsMenu.hpp"
 #include "Game/Screen/NebulaFrameCounter.hpp"
 #include "Game/Screen/NebulaIcons.hpp"
+#include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/System/NebulaCutsceneSkip.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/System/GameAssets.hpp"
@@ -184,6 +185,7 @@ void GameSystem::initAfterSystemArchiveLoaded() {
     mSystemWipeHolder = MR::createSystemWipeHolder();
     NebulaIcons::init();
     NebulaCutsceneSkip::init();
+    NebulaOrbitCamera::init();
     NebulaSettingsMenu::init();
     NebulaPrepare::init();
     NebulaBenchmarkPanel::init();

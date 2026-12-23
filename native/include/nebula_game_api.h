@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 179u
+#define NEBULA_GAME_API_VERSION 180u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -475,6 +475,18 @@ enum {
        game last took, the game reads its messages again from the store as it is now, then reports
        NEBULA_CONTEXT_DEV_TEXT_READ with it. */
     NEBULA_OPTION_DEV_TEXT_RELOAD,
+    /* Native orbit camera (Nebula-Modernized): 1 on, 0 off. */
+    NEBULA_OPTION_ORBIT_ENABLED,
+    /* Look scale x1000 (default 400 = 0.4). */
+    NEBULA_OPTION_ORBIT_LOOK_SCALE_MILLI,
+    /* Pointer gain x1000 (default 500 = 0.5). */
+    NEBULA_OPTION_ORBIT_POINTER_GAIN_MILLI,
+    /* 1 inverts yaw from look input. */
+    NEBULA_OPTION_ORBIT_INVERT_X,
+    /* 1 inverts pitch from look input. */
+    NEBULA_OPTION_ORBIT_INVERT_Y,
+    /* 1 pulls the eye in from walls (collision). */
+    NEBULA_OPTION_ORBIT_COLLISION,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */
@@ -955,6 +967,36 @@ typedef struct NebulaLoadCost {
                                 where the GPU has no BC1); counted only under --diagnostics scene-loads */
 } NebulaLoadCost;
 
+/* Native orbit camera host↔game bridge (one copy in the host; the game module calls through these pointers). */
+typedef struct NebulaOrbitHostFrame {
+    uint8_t window_focused;
+    uint8_t host_menu_open;
+    int32_t star_pointer_mode;
+    uint32_t mouse_buttons;
+} NebulaOrbitHostFrame;
+
+typedef struct NebulaOrbitGameBridge {
+    uint8_t enabled;
+    uint8_t input_active;
+    uint8_t look_on;
+    uint8_t game_view;
+    uint8_t menu_inject;
+    uint8_t play_aiming;
+    uint8_t play_bits;
+    uint8_t menu_click_blocked;
+    uint8_t game_menu_active;
+    float look_scale;
+    float pointer_x;
+    float pointer_y;
+} NebulaOrbitGameBridge;
+
+typedef struct NebulaOrbitGameLook {
+    uint8_t on;
+    uint8_t reserved[3];
+    float yaw;
+    float pitch;
+} NebulaOrbitGameLook;
+
 typedef struct NebulaHostServices {
     uint32_t version;
     uint32_t size;
@@ -1230,6 +1272,12 @@ typedef struct NebulaHostServices {
        "MouseMiddle", "Minus+Plus"). Written with its 0 into `text`; returns its length, 0 when the mod has no such
        action, it has nothing on that controller, or it does not fit in `capacity` bytes. Game thread. */
     uint32_t (*mod_action_keys)(void* user, const char* mod_id, const char* action, char* text, uint32_t capacity);
+    /* Orbit camera bridge (host owns storage; game thread). Null on an old host: orbit stays off. */
+    void (*orbit_publish_game_bridge)(void* user, const NebulaOrbitGameBridge* bridge);
+    void (*orbit_publish_game_look)(void* user, const NebulaOrbitGameLook* look);
+    void (*orbit_game_bridge)(void* user, NebulaOrbitGameBridge* out);
+    void (*orbit_host_frame)(void* user, NebulaOrbitHostFrame* out);
+    void (*orbit_game_look)(void* user, NebulaOrbitGameLook* out);
 } NebulaHostServices;
 
 /* asset_read_async's status while the read waits, and its errors (a done read's status is its bytes, 0 or more). */

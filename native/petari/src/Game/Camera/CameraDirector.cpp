@@ -29,6 +29,7 @@
 #include "Game/Util/DemoUtil.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/System/NebulaMods.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
@@ -194,6 +195,7 @@ void CameraDirector::calcPose() {
 
     mOnlyCamera->calcPose(getCurrentCameraMan());
     mPoseParam1->copyFrom(*mOnlyCamera->mPoseParam);
+    NebulaOrbitCamera::afterCalcPose(this);
 }
 
 void CameraDirector::calcSubjective() {
