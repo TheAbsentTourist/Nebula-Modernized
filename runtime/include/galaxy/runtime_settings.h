@@ -79,7 +79,6 @@ struct OrbitCameraSettings {
 };
 
 struct ModernizedMovementSettings {
-    bool original_galaxy = false;
     bool hip_drop_jump = true;
     bool quick_turnaround = true;
     bool coyote_time = true;

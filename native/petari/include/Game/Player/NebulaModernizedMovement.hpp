@@ -24,7 +24,6 @@ namespace NebulaModernizedMovement {
     constexpr std::uint16_t kLandingRecoveryLandTimerMax = 20u;
     constexpr float kGroundWalkAccelScale = 1.08f;
 
-    bool originalGalaxyMovement();
     bool hipDropJumpBoost();
     bool quickTurnaround();
     bool coyoteTime();

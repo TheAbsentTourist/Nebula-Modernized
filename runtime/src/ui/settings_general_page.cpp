@@ -250,6 +250,28 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         "SHOWS YOUR CURRENT GALAXY AND MISSION IN DISCORD"});
     }
     {
+        const auto movement_toggle = [&draft_runtime](bool ModernizedMovementSettings::*field) {
+            return [&draft_runtime, field](RenderConfig&, int delta) {
+                if (delta == 0) return;
+                draft_runtime.modernized_movement.*field = !(draft_runtime.modernized_movement.*field);
+            };
+        };
+        rows.push_back({"MODERNIZATION", {}, nullptr, {}, true});
+        const auto& m = draft_runtime.modernized_movement;
+        rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::hip_drop_jump), {}});
+        rows.push_back({"QUICK 180 TURNAROUND", m.quick_turnaround ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::quick_turnaround), {}});
+        rows.push_back({"COYOTE TIME", m.coyote_time ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::coyote_time), {}});
+        rows.push_back({"JUMP BUFFER", m.jump_buffer ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::jump_buffer), {}});
+        rows.push_back({"FASTER GROUND POUND", m.faster_hip_drop ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::faster_hip_drop), {}});
+        rows.push_back({"SNAPPIER MOVEMENT", m.snappier_movement ? std::string("ON") : std::string("OFF"),
+                        movement_toggle(&ModernizedMovementSettings::snappier_movement), {}});
+    }
+    {
         rows.push_back({"MIIS", {}, nullptr, {}, true});
         std::string status = state.choosing_miis ? "CHOOSING FILES" : state.mii_status;
         rows.push_back(button_row("IMPORT MIIS", {"IMPORT"}, [&draft_runtime, &host](RenderConfig&, unsigned) { host.act(GeneralPageAction::ImportMiis); },
