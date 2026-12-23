@@ -4,6 +4,8 @@
 [keepvaibin](https://github.com/keepvaibin). The original Nebula aims to remain an accurate native PC port of
 **Super Mario Galaxy**; this fork keeps that foundation while modifying selected gameplay elements, including fully rebuilt modern camera controls, optional movement changes like snappier turning, faster ground pounds, etc, and more to be added in the future. You need your own copy of the game.
 
+**Supported platforms:** This fork **actively supports Windows PC only** at the moment. Other platform trees may remain from upstream; use [keepvaibin/nebula](https://github.com/keepvaibin/nebula) for Linux, macOS, Android, and iOS.
+
 [Build from source](#build-from-source) ·
 [Changes from upstream](#changes-from-upstream) ·
 [Install](docs/using-nebula/installing-nebula.md) ·
@@ -26,6 +28,7 @@ Section 5(a):
 - Executable names, save folders, and settings paths are still shared with upstream Nebula (`Nebula.exe`,
   `%LOCALAPPDATA%\Nebula\saves`) unless changed later.
 - GitHub Actions and signed auto-updates are not configured for this fork; builds are compiled locally from source.
+- Player support and documentation target **Windows PC** only; non-PC install guides were removed from this fork's docs.
 
 ## What's in Nebula 2
 
@@ -34,33 +37,28 @@ Nebula 1 was a static recompilation of the original executable for Windows. Nebu
 audio, loading, UI, particles, input and saves) with native ones while keeping the original gameplay, physics and
 60 Hz game logic intact.
 
-- **Platforms and renderers:** Windows 7 SP1–11 (Direct3D 12, Direct3D 11 and Vulkan in one install), Linux (x86-64 and
-  ARM64, Vulkan), macOS 12+ (Apple Silicon and Intel, Metal) and Android 8+ (Vulkan, including custom Turnip drivers).
+- **Renderers (Windows PC):** Direct3D 12, Direct3D 11 and Vulkan in one install (Windows 7 SP1–11).
 - **Regions and languages:** North America (RMGE01), Europe (RMGP01) and Japan (RMGJ01) discs, with Nebula's menus
   translated into all 14 of the game's languages.
 - **Graphics:** Draw-list renderer with 10-bit color blending, stencil shadows, precompiled shader pipelines, arbitrary
   aspect ratios, HDR, MSAA/SMAA/FXAA/DLAA, SSAO/GTAO, dynamic resolution, curved surface smoothing, Dolphin-format
   texture packs and replacement movies (MP4, MKV, WebM).
-- **Upscaling and frame rate:** DLSS, FSR 1, FSR 3, XeSS, SGSR 2 and MetalFX, plus native frame interpolation for high
-  refresh-rate displays, DLSS/FSR Frame Generation and NVIDIA Reflex.
+- **Upscaling and frame rate:** DLSS, FSR 1, FSR 3, XeSS, SGSR 2, plus native frame interpolation for high
+  refresh-rate displays, DLSS/FSR Frame Generation and NVIDIA Reflex on supported Windows GPUs.
 - **Audio and text:** Native floating-point mixer at your device's sample rate with per-category volume controls (music,
   voices, cutscenes, ambience) and crisp signed-distance-field fonts.
 - **Mods and setup:** No compiling during install — Nebula Setup imports your disc once into a `game.pak`, supports
-  portable installs and signed updates, and runs cross-platform `.luma` mods with LumaKit and
-  [LumaLink](https://github.com/keepvaibin/lumalink).
+  portable installs, and runs `.luma` mods with LumaKit and [LumaLink](https://github.com/keepvaibin/lumalink).
 
 ## What's in this repository
 
 | Part | What it is | Source |
 |---|---|---|
 | Nebula | The game. Runs Super Mario Galaxy and includes the settings menu, mods, saves and updates. | `runtime/`, `native/`, `platform/` |
-| Game module | The game code from the [Petari](https://github.com/SMGCommunity/Petari) decompilation, compiled natively for each platform (`smg_game.dll` on Windows). | `native/` |
+| Game module | The game code from the [Petari](https://github.com/SMGCommunity/Petari) decompilation (`smg_game.dll` on Windows). | `native/` |
 | Nebula Setup | Windows installer. Installs, updates, repairs and uninstalls Nebula, or sets up a portable copy. | `installer/native/` |
 | Nebula starter | The `Nebula.exe` in the install folder. Starts the installed version of the game. | `installer/native/start.cpp` |
-| Game importer | Reads your disc image and cooks the game files into `game.pak`. Setup and the Android app use it. | `crates/nebula-import` |
-| Android app | Sets up the game from your disc image and runs Nebula on Android. | `platform/android/` |
-| Linux package | An AppImage (one file that runs as it is), and a folder with `install.sh` that installs Nebula for the current user or as a portable copy. | `installer/package-linux.sh`, `installer/linux/` |
-| macOS app | `Nebula.app`. | `platform/apple/` |
+| Game importer | Reads your disc image and cooks the game files into `game.pak`. Setup uses it. | `crates/nebula-import` |
 | LumaKit | The library mod that comes with the game, built from LumaLink's source. | `installer/lumakit/` |
 
 [LumaLink](https://github.com/keepvaibin/lumalink) is a separate app for making, checking and converting mods.
@@ -84,37 +82,25 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
   North America (RMGE01), Europe (RMGP01) or Japan (RMGJ01)
 - Windows 7 SP1 or later, 64-bit (Direct3D 12 needs Windows 10); a CPU with SSE4.2; 4 GB of RAM; a GPU with Direct3D 12 or
   Direct3D 11
-- Linux on x86-64 with glibc 2.39 or later (for example Ubuntu 24.04 or Fedora 40) and a Vulkan 1.1 driver
-- macOS 12 or later, on Apple silicon or Intel
-- Android 8 or later, 64-bit ARM, with Vulkan 1.1
 
 ## Install
 
-- **Windows:** run `Nebula-Setup.exe`, choose your game and select **Install**. Start Nebula from the Start menu.
+- Run `Nebula-Setup.exe`, choose your game and select **Install**. Start Nebula from the Start menu.
   Choose **Portable (choose a folder)** to keep Nebula in one folder instead.
-- **Linux:** make the AppImage executable and open it, or unpack the package and run `./install.sh`.
-- **macOS:** unzip the download, move `Nebula.app` to Applications and open it. The first time, click **Open Anyway** in
-  **System Settings > Privacy & Security**.
-- **Android:** install the app and choose your disc image.
 
-Upstream Nebula checks GitHub for a new version at start and shows it on the home screen. **Settings > SYSTEM > UPDATES** has
-**Check for updates**, and **Check at start** turns the start's check off. Updates are signed; Nebula verifies each
-download before installing it. On Windows, Nebula Setup installs the update; on macOS and on Linux (the AppImage, or a copy
-installed by `install.sh`), Nebula installs it itself. To go back to the previous version on Windows, choose **Restore** in
-Nebula Setup.
+This fork does not publish signed update packages or multi-platform release downloads. Build and install newer versions from source. Upstream Nebula can check GitHub for updates at start; if your build still does, use **Settings > SYSTEM > UPDATES**. On Windows, Nebula Setup installs signed updates when you use upstream release keys and packages.
 
 See [Installing Nebula](docs/using-nebula/installing-nebula.md) for details.
 
 ## Settings
 
 Press **F1** on a keyboard, **View + Menu** on an Xbox controller or **Minus + Plus** on a Switch controller to open
-the settings in the game. Every setting is available on every platform.
+the settings in the game.
 
 ## Saves
 
 Each release of the game keeps its save as `<code>/Nebula.sav` in the saves folder (`RMGE` North America, `RMGP`
-Europe, `RMGJ` Japan). On Windows the saves folder is `%LOCALAPPDATA%\Nebula\saves`; on Linux,
-`~/.local/share/Nebula/saves`.
+Europe, `RMGJ` Japan). The saves folder is `%LOCALAPPDATA%\Nebula\saves`.
 
 To import or export saves, open **Settings > GENERAL > SAVES**. **Import saves** reads a `.zip` exported by Nebula, a
 `Nebula.sav`, a `GameData.bin` from Dolphin, a Wii or the Nintendo Switch release, or a Wii SD card save
@@ -137,7 +123,7 @@ game's languages.
 
 ## Mods
 
-A mod is a single `.luma` file that works on every platform and every supported disc. To add one, drop it on the game
+A mod is a single `.luma` file that works on every supported disc. To add one, drop it on the game
 window or open **Settings > MODS**. Use [LumaLink](https://github.com/keepvaibin/lumalink) to make mods and to convert
 Riivolution mods and texture packs. See the [modding documentation](docs/modding/index.md).
 
@@ -185,34 +171,6 @@ builds `Nebula-x86-64-v2.exe`, `NebulaVk-x86-64-v2.exe` and `NebulaD11-x86-64-v2
 This builds `build\game\smg_game.dll` and `build\game\x86-64-v2\smg_game.dll` (CPUs without AVX2). Add `-Pgo` for a
 release build with ThinLTO and the profile in `native/pgo`.
 
-### Build on Linux
-
-```sh
-sh tools/fetch_build_deps.sh deps
-sh platform/linux/build_linux.sh -d deps -l <LLVM folder> -w build/linux
-```
-
-`build_linux.sh` builds the host (`nebula`), the game module (`libsmg_game.so` and `libsmg_game_plain.so`) and the
-game importer into `build/linux/bin`, with clang from LLVM 21 or later. It also needs the development packages of
-SDL's system libraries (X11, Wayland, ALSA, PulseAudio, D-Bus and udev).
-
-### Build on macOS
-
-Needs a Mac with Xcode (its command-line tools and Metal compiler) and none of the steps need an administrator: every
-tool goes in a folder of your own. Tools: CMake 3.24 or later and Ninja on `PATH` (the CMake app's universal download
-and Ninja's release binary both work from your home folder), Rust from rustup, and a release of LLVM 21 or later
-unpacked into `<tools>/toolchain/llvm` together with the same release's source (for libc++).
-
-```sh
-sh tools/fetch_build_deps.sh <tools>/deps apple
-sh platform/apple/build_libcxx.sh <llvm source> <tools>/toolchain/llvm <tools>/toolchain/libcxx macos arm64
-LLVM_ROOT=<tools>/toolchain/llvm sh platform/apple/build_macos.sh -t <tools> -w build/macos
-```
-
-`build_macos.sh` builds `build/macos/Nebula.app` (the Metal renderer, the game module and the game importer) and
-`Nebula-macOS.zip`. `-a "arm64 x86_64"` makes a universal app for Intel Macs too (build libc++ for `x86_64` first and
-add the `x86_64-apple-darwin` Rust target). Open `Nebula.app` and choose your disc image: the first start imports it.
-
 ### Run
 
 Put `Nebula.exe` and `smg_game.dll` in one folder, then run:
@@ -223,8 +181,8 @@ Put `Nebula.exe` and `smg_game.dll` in one folder, then run:
 
 ### Run the tests
 
-Every check, from one command at four levels: `--quick` (minutes), `--main` (what moves main, with an Android device
-named by `--tablet`), `--long` and `--final` (docs/plan/04-GATE-AND-MAIN.md). The runs in the game need `game.pak`:
+Every check, from one command at four levels: `--quick` (minutes), `--main`, `--long` and `--final`
+(docs/plan/04-GATE-AND-MAIN.md). The runs in the game need `game.pak`:
 
 ```powershell
 python tools/gate/gate.py --quick --pak D:\nebula\content\game.pak
@@ -241,29 +199,14 @@ ctest --test-dir build\game --output-on-failure
 cargo test -p nebula-import -p luma-validate
 ```
 
-On Linux and macOS, `cmake -S tests/unit -B build/unit` builds the same unit tests.
-
 ### Build the packages
 
 - Windows: `installer\build-native-setup.ps1` builds `Nebula-Setup.exe` and the Nebula starter.
-- Android: `platform\android\build_apk.ps1` builds the app.
-- Linux: `installer/package-linux.sh --bin build/linux/bin --version <version> --shipped <folder>` builds
-  `Nebula-Linux-<arch>.tar.gz`.
-- macOS: `platform/apple/build_macos.sh` builds `Nebula.app` and `Nebula-macOS.zip`.
 
 Each script lists its arguments at the top. Each takes a folder holding `lumakit.luma` (`-ShippedMods`, `--shipped`
 or `-m`): copy `installer/lumakit/lumakit.luma` there. `tools/build_lumakit.py` builds LumaKit from LumaLink's
 `lumakit` folder, at the LumaLink commit in `tools/lumacore/lumalink.commit`, and checks that the file in
 `installer/lumakit` is that build.
-
-### Make a release
-
-1. Write the release notes in `.github/release-notes/<version>.md`.
-2. Push the tag `v<version>`. The [release workflow](.github/workflows/release.yml) builds every package into a draft
-   release. To build the packages without a release, run the workflow with **dry run**.
-3. On the PC with the release keys, run `installer\sign-release.ps1 -Tag v<version> -AndroidSigning <file>`. It signs
-   the Android app and adds the signatures that the updates check.
-4. Publish the draft release.
 
 ## Known issues
 

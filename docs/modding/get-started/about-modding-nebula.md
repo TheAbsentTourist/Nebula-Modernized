@@ -9,7 +9,7 @@ contentType: get-started
 
 A mod is a folder with a `luma.json` file that describes it. LumaLink packs the folder into one `.luma` file. Players import the `.luma` file on the **Mods** page in Nebula, or drop it on the game's window.
 
-One `.luma` file works on every platform Nebula runs on: Windows, Linux, macOS, Android and iOS. It holds the mod's content as sources, which Nebula prepares on the player's device, and the mod's code built for each platform. On iPhone and iPad a mod with code or scripts is off, because iOS lets no app load code it did not come with; a mod without them works there.
+For Nebula-Modernized, a `.luma` file targets **Windows PC**. It holds the mod's content as sources, which Nebula prepares on the player's device, and the mod's native code for the game's module. Upstream Nebula ships the same format for other platforms; see [keepvaibin/nebula](https://github.com/keepvaibin/nebula) if you need those targets.
 
 ## What a mod can change
 
@@ -19,7 +19,7 @@ A mod can bring content, code, or both.
 * Table patches: changes to single rows and values of the game's tables, such as an enemy's speed or a galaxy's music. Two mods can change different rows of the same table.
 * Code: functions that run before, after or instead of the game's own functions, new kinds of objects, and calls to Nebula's services for input, saves, files, the network, audio, drawing and time.
 
-Mod code runs as native machine code. There is no interpreter. You write it in LumaScript or in C, and LumaLink compiles it for each platform.
+Mod code runs as native machine code. There is no interpreter. You write it in LumaScript or in C, and LumaLink compiles it for the targets you build (Windows x64 for this fork).
 
 ## Tools
 

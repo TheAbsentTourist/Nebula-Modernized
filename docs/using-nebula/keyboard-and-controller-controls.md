@@ -84,8 +84,6 @@ Choose the input mode on the **CONTROLS** page, in its first row.
 | **INPUT: CONTROLLER ONLY** | `controller` | Controllers only. |
 | **INPUT: WII REMOTE (SENSOR BAR)** | `real_wiimote` | A real Wii Remote, pointing at a sensor bar. |
 | **INPUT: WII REMOTE (MOTION)** | `wiimote_motion` | A real Wii Remote, pointing with Wii MotionPlus. |
-| **INPUT: PHONE** | `phone` | Android only. The on-screen controls. |
-
 If the chosen mode has nothing to play with, for example **CONTROLLER ONLY** with no controller connected, the game stops and says so until a device is back. Press <kbd>F1</kbd> or <kbd>Enter</kbd> to open the settings menu and choose another mode.
 
 ### How Auto mode shares the pointer

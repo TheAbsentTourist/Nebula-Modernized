@@ -73,7 +73,7 @@ hook before Mario::tryJump() {
    lumalink build jump-counter
    ```
 
-   LumaLink compiles the code in `source` into native code for every platform, in `code/PLATFORM`. If the code has a mistake, the build stops and reports the file, line and column.
+   LumaLink compiles the code in `source` into native code (for example `code/windows-x64`), in `code/PLATFORM`. If the code has a mistake, the build stops and reports the file, line and column.
 
 1. Check the mod.
 
