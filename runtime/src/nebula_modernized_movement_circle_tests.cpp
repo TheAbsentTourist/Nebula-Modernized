@@ -9,6 +9,8 @@ namespace {
 using galaxy::modernized::CircleSpinAccumulatorState;
 using galaxy::modernized::kCircleSpinPostTriggerCooldownFrames;
 using galaxy::modernized::kCircleSpinRequiredRadians;
+using galaxy::modernized::circle_spin_gesture_has_progress;
+using galaxy::modernized::circle_spin_suppresses_quick_turn;
 using galaxy::modernized::reset_circle_spin_accumulator;
 using galaxy::modernized::step_circle_spin_accumulator;
 
@@ -165,6 +167,73 @@ int main() {
             wiggle.push_back((i % 2 == 0) ? 0.5f : -0.5f);
         }
         check(simulate_steps(wiggle, magnitude) == 0, "left-right oscillation never spins");
+
+        {
+            CircleSpinAccumulatorState holdState{};
+            float holdAngle = 0.0f;
+            for (int i = 0; i < 10; ++i) {
+                if (i > 0) {
+                    holdAngle = wrap_pi(holdAngle + 0.15f);
+                }
+                (void)step_circle_spin_accumulator(holdState, holdAngle, magnitude, true);
+            }
+            check(holdState.accumulatedRadians > 0.5f, "partial curve accumulates before hold");
+            for (int i = 0; i < 25; ++i) {
+                (void)step_circle_spin_accumulator(holdState, holdAngle, magnitude, true);
+            }
+            check(!circle_spin_gesture_has_progress(holdState), "straight hold after partial curve resets progress");
+            for (int i = 0; i < 12; ++i) {
+                holdAngle = wrap_pi(holdAngle + 0.22f);
+                check(!step_circle_spin_accumulator(holdState, holdAngle, magnitude, true),
+                      "post-hold continuation alone does not accidentally spin");
+            }
+        }
+
+        {
+            CircleSpinAccumulatorState splitState{};
+            float splitAngle = 0.0f;
+            constexpr float slice = 3.14159265f / 9.0f;
+            for (int i = 0; i < 12; ++i) {
+                if (i > 0) {
+                    splitAngle = wrap_pi(splitAngle + slice);
+                }
+                (void)step_circle_spin_accumulator(splitState, splitAngle, magnitude, true);
+            }
+            for (int i = 0; i < 25; ++i) {
+                (void)step_circle_spin_accumulator(splitState, splitAngle, magnitude, true);
+            }
+            check(!circle_spin_gesture_has_progress(splitState), "200-degree arc plus straight hold resets");
+            for (int i = 0; i < 10; ++i) {
+                splitAngle = wrap_pi(splitAngle + slice);
+                check(!step_circle_spin_accumulator(splitState, splitAngle, magnitude, true),
+                      "split continuation after idle does not reach spin threshold");
+            }
+        }
+
+        {
+            CircleSpinAccumulatorState steerState{};
+            check(!step_circle_spin_accumulator(steerState, 0.0f, magnitude, true), "seed");
+            check(!step_circle_spin_accumulator(steerState, 0.52f, magnitude, true), "30 degree steer");
+            check(!circle_spin_suppresses_quick_turn(steerState), "slight steer is not a circle gesture");
+
+            reset_circle_spin_accumulator(steerState);
+            check(!step_circle_spin_accumulator(steerState, 0.0f, magnitude, true), "seed for flip");
+            check(!step_circle_spin_accumulator(steerState, kPi, magnitude, true), "180 flip alone does not spin");
+            check(!circle_spin_suppresses_quick_turn(steerState), "180 flip is not circle-gesture suppression");
+        }
+
+        {
+            CircleSpinAccumulatorState deepState{};
+            const float octant = kPi / 4.0f;
+            float deepAngle = 0.0f;
+            for (int i = 0; i < 6; ++i) {
+                if (i > 0) {
+                    deepAngle = wrap_pi(deepAngle + octant);
+                }
+                (void)step_circle_spin_accumulator(deepState, deepAngle, magnitude, true);
+            }
+            check(circle_spin_suppresses_quick_turn(deepState), "deep multi-step curve suppresses quick turn");
+        }
 
         CircleSpinAccumulatorState state{};
         float angle = 0.0f;

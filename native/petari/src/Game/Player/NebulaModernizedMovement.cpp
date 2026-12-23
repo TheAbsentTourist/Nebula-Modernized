@@ -21,6 +21,8 @@ namespace {
         state.windowFrames = mario.mModernizedCircleSpinWindowFrames;
         state.windingSign = mario.mModernizedCircleSpinWinding;
         state.cooldownFrames = mario.mModernizedCircleSpinCooldown;
+        state.stallFrames = mario.mModernizedCircleSpinStallFrames;
+        state.gestureFrames = mario.mModernizedCircleSpinGestureFrames;
         state.hasPrevAngle = mario.mModernizedCircleSpinHasPrevAngle;
     }
 
@@ -30,6 +32,8 @@ namespace {
         mario.mModernizedCircleSpinWindowFrames = state.windowFrames;
         mario.mModernizedCircleSpinWinding = state.windingSign;
         mario.mModernizedCircleSpinCooldown = state.cooldownFrames;
+        mario.mModernizedCircleSpinStallFrames = state.stallFrames;
+        mario.mModernizedCircleSpinGestureFrames = state.gestureFrames;
         mario.mModernizedCircleSpinHasPrevAngle = state.hasPrevAngle;
     }
 }  // namespace
@@ -127,7 +131,9 @@ bool NebulaModernizedMovement::isCircleSpinGestureInProgress(const Mario& mario)
         return false;
     }
 
-    return mario.mModernizedCircleSpinWindowFrames > 0u && mario.mModernizedCircleSpinAccum >= kCircleSpinMinStepRadians;
+    CircleSpinAccumulatorState state{};
+    loadCircleSpinState(mario, state);
+    return galaxy::modernized::circle_spin_suppresses_quick_turn(state);
 }
 
 bool NebulaModernizedMovement::isCircleSpinMovementActive(const Mario& mario) {

@@ -12,6 +12,14 @@ inline constexpr float kCircleSpinRequiredRadians = 5.24f;
 inline constexpr float kCircleSpinMinStickMagnitude = 0.38f;
 inline constexpr float kCircleSpinMinStepRadians = 0.07f;
 inline constexpr std::uint8_t kCircleSpinPostTriggerCooldownFrames = 20u;
+// Consecutive hold frames (same stick direction) before partial progress is discarded.
+inline constexpr std::uint8_t kCircleSpinMaxStallFrames = 12u;
+// Total frames from first rotation step through holds (covers slow WASD octagons).
+// Eight octants at six hold frames each (48) plus rotation steps (~8).
+inline constexpr std::uint8_t kCircleSpinMaxGestureFrames = 56u;
+// Quick-turnaround is suppressed only during a multi-step curved gesture past ~180°.
+inline constexpr float kCircleSpinQuickTurnSuppressMinRadians = 3.2f;
+inline constexpr std::uint8_t kCircleSpinQuickTurnSuppressMinSteps = 3u;
 
 struct CircleSpinAccumulatorState {
     float accumulatedRadians = 0.0f;
@@ -19,13 +27,26 @@ struct CircleSpinAccumulatorState {
     std::uint8_t windowFrames = 0u;
     std::int8_t windingSign = 0;
     std::uint8_t cooldownFrames = 0u;
+    std::uint8_t stallFrames = 0u;
+    std::uint8_t gestureFrames = 0u;
     bool hasPrevAngle = false;
 };
+
+inline bool circle_spin_gesture_has_progress(const CircleSpinAccumulatorState& state) {
+    return state.accumulatedRadians > 0.0f || state.windowFrames > 0u;
+}
+
+inline bool circle_spin_suppresses_quick_turn(const CircleSpinAccumulatorState& state) {
+    return state.windowFrames >= kCircleSpinQuickTurnSuppressMinSteps &&
+           state.accumulatedRadians >= kCircleSpinQuickTurnSuppressMinRadians;
+}
 
 inline void reset_circle_spin_accumulator(CircleSpinAccumulatorState& state) {
     state.accumulatedRadians = 0.0f;
     state.windowFrames = 0u;
     state.windingSign = 0;
+    state.stallFrames = 0u;
+    state.gestureFrames = 0u;
     state.hasPrevAngle = false;
 }
 
@@ -56,11 +77,27 @@ inline bool step_circle_spin_accumulator(CircleSpinAccumulatorState& state, floa
         delta += kTwoPi;
     }
 
+    if (circle_spin_gesture_has_progress(state)) {
+        state.gestureFrames = static_cast<std::uint8_t>(state.gestureFrames + 1u);
+        if (state.gestureFrames > kCircleSpinMaxGestureFrames) {
+            reset_circle_spin_accumulator(state);
+            return false;
+        }
+    }
+
     // Holding a fixed stick/keyboard direction: do not advance the step window (WASD holds were
     // consuming the old 18-frame budget before the gesture could reach kCircleSpinRequiredRadians).
     if (std::fabs(delta) < kCircleSpinMinStepRadians) {
+        if (circle_spin_gesture_has_progress(state)) {
+            state.stallFrames = static_cast<std::uint8_t>(state.stallFrames + 1u);
+            if (state.stallFrames > kCircleSpinMaxStallFrames) {
+                reset_circle_spin_accumulator(state);
+            }
+        }
         return false;
     }
+
+    state.stallFrames = 0u;
 
     const int stepWinding = delta > 0.0f ? 1 : -1;
     if (state.windingSign == 0) {
