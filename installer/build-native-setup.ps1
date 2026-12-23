@@ -5,8 +5,9 @@ importer and the install root's Nebula.exe.
 
 .DESCRIPTION
 Builds nebula-import (crates/nebula-import) with Cargo and Setup and the install root's Nebula.exe (installer\native)
-with the MSVC compiler: Win32 programs with the static C runtime, no .NET. Every program carries the Nebula icon (the
-importer's too), its file details and, for the two windows programs, an application manifest. Setup embeds the files it
+with the MSVC compiler: Win32 programs with the static C runtime, no .NET. Every program carries an optional unbranded
+placeholder icon when installer\assets\app-placeholder.ico is present (the importer's too), its file details and, for
+the two windows programs, an application manifest. Setup embeds the files it
 installs as one zip (the PAYLOAD resource: app\ is a version folder as installed, start\Nebula.exe the install root's
 program) and the Setup rows of localization\NebulaText.tsv (the NEBULATEXT resource).
 
@@ -90,10 +91,11 @@ function Wide([string]$Text) { return 'L"' + $Text.Replace('\', '\\').Replace('"
 # A resource script: the icon, the manifest (windows programs), a payload or text table, and the file details.
 function Write-Resources([string]$Name, [string]$Description, [string]$OriginalName, [bool]$Manifest, [string[]]$Extra = @(), [int]$FileType = 1) {
     $rcPath = Join-Path $gen "$Name.rc"
-    $icon = (Join-Path $installer 'assets\nebula.ico').Replace('\', '\\')
+    $iconPath = Join-Path $installer 'assets\app-placeholder.ico'
+    $iconLine = if (Test-Path -LiteralPath $iconPath) { "1 ICON `"$($iconPath.Replace('\', '\\'))`"" } else { '' }
     $manifestLine = if ($Manifest) { "1 24 `"$((Join-Path $native 'app.manifest').Replace('\', '\\'))`"" } else { '' }
     [IO.File]::WriteAllText($rcPath, @"
-1 ICON "$icon"
+$iconLine
 $manifestLine
 $($Extra -join "`r`n")
 1 VERSIONINFO

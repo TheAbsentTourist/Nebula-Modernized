@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nebula's icon inside the adaptive icon's safe zone. -->
+<!-- Unbranded launcher foreground (simple circle; not upstream Nebula art). -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/nebula_mark"
+    android:drawable="@drawable/launcher_mark"
     android:inset="12dp" />

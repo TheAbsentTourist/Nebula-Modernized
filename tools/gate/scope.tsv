@@ -76,8 +76,6 @@ tests/mods/**	repo
 # The table of Nebula's own text in every language (mend M-038): compiled into the game, the Windows and Android apps and the
 # validator's messages (the Rust tests). `regions`: the other discs' tours in a step's landing too. It waits for GitHub.
 localization/NebulaText.tsv	repo,build,unit,start,import,pictures,regions,android,github-first
-# The site is built, tested and published by its own workflow (.github/workflows/website.yml); nothing of the game is built from website/.
-website/**	repo
 .github/**	repo,github-first
 # The build of every platform is described by the CMake files; the Metal renderer, the Apple and the Linux parts are built by
 # GitHub's Mac and Linux jobs only (the unit tests that only Linux builds too). Their other groups are what each file had before.
