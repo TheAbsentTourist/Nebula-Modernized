@@ -3449,6 +3449,12 @@ void NebulaSettingsScreen::fillLongQuestion(const NebulaSettingsView& rView, con
         pParts[0] = "Diag.Sent";
         pParts[1] = "Diag.SentThanks";
         parts = 2;
+    } else if (status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
+        pParts[0] = "PreviewRecording";
+        if (rView.status_text != nullptr && rView.status_text[0] != 0) {
+            pDetail = rView.status_text;
+        }
+        parts = 1;
     } else {
         // Failed: that it failed, why, and the error as the sending reported it.
         const s32 why = rView.status_number & 0xFF;
