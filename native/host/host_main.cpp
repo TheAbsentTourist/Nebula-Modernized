@@ -3244,8 +3244,10 @@ void svc_submit_frame(void*, NebulaFrameList* list) {
         // close hid with a question standing opens again (svc_settings_input). An extension preparing the game unseen
         // (a test's setup, which needs the scene and its sequences going) holds it until it is done.
         gSceneBegins.fetch_add(1, std::memory_order_relaxed);
-        if (!galaxy::extensions::holds_menus() && !galaxy::preview_rec::holds_menus()) {
+        if (!galaxy::extensions::holds_menus() && !galaxy::preview_rec::holds_menus() &&
+            !galaxy::preview_input_rec::holds_menus()) {
             galaxy::render::native_settings_reopen_held();
+            galaxy::render::poll_native_settings_reopen();
         }
         end_boot_fast("first 3D scene");
         if (!gStartDone) note_start_done();
@@ -5074,9 +5076,8 @@ bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::Clip
     galaxy::preview_input_rec::Options options;
     options.target = target;
     options.ended = [](bool saved) {
-        log_line("host:", saved ? "input script saved" : "input script recording stopped");
+        log_line("host:", saved ? "setting preview clip saved" : "setting preview recording stopped");
         galaxy::ui::preview_input_recorder_menu::close();
-        galaxy::render::request_native_settings_close();
     };
     if (!galaxy::preview_input_rec::start(options)) return false;
     galaxy::ui::preview_input_recorder_menu::open();

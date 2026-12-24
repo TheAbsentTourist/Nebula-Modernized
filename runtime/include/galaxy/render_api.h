@@ -386,6 +386,9 @@ void native_settings_input(NativeSettingsInput input, int arg);
 // Close the overlay when nothing still needs Escape routed through recorder abort logic (preview recording ended, etc.).
 void request_native_settings_close();
 void native_settings_reopen_held();
+// After an in-game settings preview recording session (reset back to title first), reopen General with fresh inspector media.
+void schedule_native_settings_reopen(unsigned page, std::string_view preview_setting_key, std::string_view preview_state);
+void poll_native_settings_reopen() noexcept;
 
 // GPU time by pass (the settings overlay's SYSTEM page): off at every start; while it is on, the renderer writes a timestamp at
 // each pass boundary of every frame and reads them back a frame later; while it is off it records and reads nothing. A pass's

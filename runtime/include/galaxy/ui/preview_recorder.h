@@ -140,4 +140,9 @@ void request_release_preview_camera() noexcept;
 [[nodiscard]] bool read_ppm_rgb_file(const std::filesystem::path& ppm, unsigned& width, unsigned& height,
                                        std::vector<std::uint8_t>& rgb) noexcept;
 
+// Staging under staging_root(): promote or discard without touching other published clips or unrelated manifest fields.
+[[nodiscard]] bool publish_staged_clip(std::string_view setting_key, std::string_view state) noexcept;
+void discard_staged_clip(std::string_view setting_key, std::string_view state) noexcept;
+[[nodiscard]] bool mark_manifest_complete() noexcept;
+
 }  // namespace galaxy::ui::preview_recorder

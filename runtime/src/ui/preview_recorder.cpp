@@ -12,6 +12,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -711,6 +712,60 @@ bool read_ppm_rgb_file(const std::filesystem::path& ppm, unsigned& width, unsign
     rgb.resize(bytes);
     in.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(bytes));
     return static_cast<std::size_t>(in.gcount()) == bytes;
+}
+
+bool remove_tree(const std::filesystem::path& dir) noexcept {
+    std::error_code error;
+    if (!dir.empty()) {
+        std::filesystem::remove_all(dir, error);
+    }
+    return !error;
+}
+
+bool promote_staged_tree(const std::filesystem::path& staging, const std::filesystem::path& final_dir) noexcept {
+    std::error_code error;
+    if (staging.empty() || final_dir.empty()) {
+        return false;
+    }
+    if (std::filesystem::exists(final_dir, error)) {
+        std::filesystem::remove_all(final_dir, error);
+        error.clear();
+    }
+    std::filesystem::create_directories(final_dir.parent_path(), error);
+    std::filesystem::rename(staging, final_dir, error);
+    return !error;
+}
+
+std::string utc_now_iso8601() noexcept {
+    const std::time_t now = std::time(nullptr);
+    std::tm utc{};
+#if defined(_WIN32)
+    gmtime_s(&utc, &now);
+#else
+    gmtime_r(&now, &utc);
+#endif
+    char text[32]{};
+    std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    return text;
+}
+
+bool publish_staged_clip(const std::string_view setting_key, const std::string_view state) noexcept {
+    const std::filesystem::path staging = clip_staging_dir(setting_key, state);
+    const std::filesystem::path final_dir = clip_final_dir(setting_key, state);
+    return promote_staged_tree(staging, final_dir);
+}
+
+void discard_staged_clip(const std::string_view setting_key, const std::string_view state) noexcept {
+    remove_tree(clip_staging_dir(setting_key, state));
+}
+
+bool mark_manifest_complete() noexcept {
+    const std::filesystem::path path = manifest_path();
+    if (path.empty()) {
+        return false;
+    }
+    const std::string json = write_manifest_json(ManifestStatus::Complete, utc_now_iso8601());
+    return galaxy::io::write_file_atomically(path, json);
 }
 
 }  // namespace galaxy::ui::preview_recorder

@@ -8187,6 +8187,47 @@ static bool native_settings_asking() {
            saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up();
 }
 
+struct ScheduledSettingsReopen {
+    std::atomic<unsigned> page{~0u};
+    std::string preview_key;
+    std::string preview_state;
+};
+
+ScheduledSettingsReopen s_scheduled_settings_reopen;
+
+void reload_inspector_preview_if_target(std::string_view key, std::string_view state) {
+    if (key.empty() || state.empty()) {
+        return;
+    }
+    const std::string slug = ui::sanitize_preview_state(state);
+    if (s_inspector_preview.key == key && s_inspector_preview.state == slug) {
+        reset_inspector_preview();
+        s_inspector_preview.key = std::string(key);
+        s_inspector_preview.state = slug;
+        s_inspector_preview.media = ui::find_preview_media(ui::preview_dir(key, slug));
+        s_inspector_preview.frame_ms = 0u;
+        s_inspector_preview.frame_index = 0u;
+    }
+}
+
+void schedule_native_settings_reopen(const unsigned page, const std::string_view preview_setting_key,
+                                     const std::string_view preview_state) {
+    s_scheduled_settings_reopen.preview_key = std::string(preview_setting_key);
+    s_scheduled_settings_reopen.preview_state = std::string(preview_state);
+    s_scheduled_settings_reopen.page.store(page, std::memory_order_release);
+}
+
+void poll_native_settings_reopen() noexcept {
+    const unsigned page = s_scheduled_settings_reopen.page.exchange(~0u, std::memory_order_acq_rel);
+    if (page == ~0u) {
+        return;
+    }
+    const std::string key = std::exchange(s_scheduled_settings_reopen.preview_key, std::string{});
+    const std::string state = std::exchange(s_scheduled_settings_reopen.preview_state, std::string{});
+    open_native_settings(page);
+    reload_inspector_preview_if_target(key, state);
+}
+
 void native_settings_reopen_held() {
     // Asked at every frame of a 3D scene: one load while nothing is held.
     if (!s_settings_held.load(std::memory_order_relaxed)) return;
@@ -8228,7 +8269,7 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
         ui::hdr_calibration::close();
-        if (galaxy::preview_rec::running()) {
+        if (galaxy::preview_rec::running() || galaxy::preview_input_rec::running()) {
             if (!native_settings_asking()) {
                 galaxy::preview_input_rec::abort_run();
                 galaxy::preview_rec::abort_run();

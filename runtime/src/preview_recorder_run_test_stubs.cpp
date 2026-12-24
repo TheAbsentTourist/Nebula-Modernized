@@ -6,6 +6,9 @@
 #include "galaxy/render/renderer_common.h"
 #include "galaxy/render/texture_pack.h"
 
+#include <fstream>
+#include <string_view>
+
 namespace galaxy::render {
 
 namespace {
@@ -22,11 +25,16 @@ void wait_picture_files() {}
 
 bool write_png(const std::filesystem::path& file, const std::uint32_t width, const std::uint32_t height,
                const std::uint8_t* rgba) {
-    (void)file;
     (void)width;
     (void)height;
     (void)rgba;
-    return false;
+    if (file.empty()) {
+        return false;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    return static_cast<bool>(out);
 }
 
 }  // namespace galaxy::render
@@ -37,4 +45,6 @@ std::atomic<bool> quit_request{false};
 
 namespace galaxy::render {
 void request_native_settings_close() {}
+void schedule_native_settings_reopen(unsigned, std::string_view, std::string_view) {}
+void poll_native_settings_reopen() noexcept {}
 }
