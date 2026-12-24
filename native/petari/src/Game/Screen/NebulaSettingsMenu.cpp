@@ -5445,7 +5445,7 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
             const f32 h = static_cast< f32 >(mInspectorPictureHeight);
             f32 scale = textW / w < picRoom / h ? textW / w : picRoom / h;
             pPic->mSize = Ui::Size(w * scale, h * scale);
-            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.x * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
+            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.width * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
         } else {
             pPic->SetVisible(false);
         }

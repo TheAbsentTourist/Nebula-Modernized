@@ -6425,7 +6425,7 @@ constexpr std::size_t kInspectorPreviewBytesCap = 32u * 1024u * 1024u;
 struct InspectorPreview {
     std::string key;
     std::string state;
-    PreviewMedia media;
+    ui::PreviewMedia media;
     std::vector<std::shared_ptr<const NativeSettingsPicture>> sequence;
     std::shared_ptr<const NativeSettingsPicture> still;
     std::future<std::vector<std::shared_ptr<const NativeSettingsPicture>>> reading;
@@ -6441,7 +6441,7 @@ std::shared_ptr<const NativeSettingsPicture> read_inspector_picture(const std::f
 }
 
 std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequence(
-    const PreviewMedia& media, const std::shared_ptr<std::atomic<bool>>& cancel) {
+    const ui::PreviewMedia& media, const std::shared_ptr<std::atomic<bool>>& cancel) {
     std::vector<std::shared_ptr<const NativeSettingsPicture>> frames;
     std::size_t bytes = 0u;
     for (const std::filesystem::path& file : media.frames) {
@@ -6475,7 +6475,7 @@ void reset_inspector_preview() {
     s_inspector_preview = {};
 }
 
-SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
+ui::SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
                                               const std::vector<SettingsRow>& page, const bool page_tab,
                                               const std::vector<ControlsRowInfo>& controls,
                                               const RenderConfig& render, const RuntimeSettings& runtime) {
@@ -6492,6 +6492,7 @@ SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
         const ControlsRowInfo& info = controls[selected];
         ctx.controls_row_kind = static_cast<unsigned>(info.kind);
         ctx.controls_scheme = s_controls_scheme;
+        ctx.controls_config = &s_controls_draft;
         std::string text = controls_row_text(info, {});
         if (const std::size_t colon = text.find(": "); colon != std::string::npos) {
             ctx.label = text.substr(0, colon);
@@ -6506,7 +6507,7 @@ SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
             ctx.value = text.substr(colon + 2u);
         }
     }
-    return setting_preview_target(ctx);
+    return ui::setting_preview_target(ctx);
 }
 
 void append_graphics_vram_status(std::string& help, const RenderConfig& draft, const RenderFeatureCaps& caps) {
@@ -6517,19 +6518,19 @@ void append_graphics_vram_status(std::string& help, const RenderConfig& draft, c
     if (!help.empty()) {
         help += '\n';
     }
-    help += format_vram_usage_line(snap.usage_bytes, snap.budget_bytes);
+    help += ui::format_vram_usage_line(snap.usage_bytes, snap.budget_bytes);
     const auto [out_w, out_h] = settings_output_size(draft);
     const std::int64_t delta =
-        draft_scene_vram_delta(get_render_config_chosen(), draft, out_w, out_h, caps.msaa_max_samples);
-    help += format_vram_delta_suffix(delta);
+        ui::draft_scene_vram_delta(get_render_config_chosen(), draft, out_w, out_h, caps.msaa_max_samples);
+    help += ui::format_vram_delta_suffix(delta);
 }
 
 void fill_inspector_preview_picture(NativeSettingsView& view) {
-    if (s_inspector_preview.media.kind == PreviewMediaKind::Mp4 ||
-        s_inspector_preview.media.kind == PreviewMediaKind::None) {
+    if (s_inspector_preview.media.kind == ui::PreviewMediaKind::Mp4 ||
+        s_inspector_preview.media.kind == ui::PreviewMediaKind::None) {
         return;
     }
-    if (s_inspector_preview.media.kind == PreviewMediaKind::Still) {
+    if (s_inspector_preview.media.kind == ui::PreviewMediaKind::Still) {
         if (s_inspector_preview.still == nullptr) {
             if (s_inspector_preview.reading.valid() &&
                 s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -6540,12 +6541,12 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
                 const std::shared_ptr<std::atomic<bool>> cancel = s_inspector_preview.cancel;
                 s_inspector_preview.reading = std::async(
                     std::launch::async,
-                    [](PreviewMedia media, const std::shared_ptr<std::atomic<bool>>& flag) {
+                    [](ui::PreviewMedia media, const std::shared_ptr<std::atomic<bool>>& flag) {
                         std::vector<std::shared_ptr<const NativeSettingsPicture>> out;
                         if (flag != nullptr && flag->load(std::memory_order_relaxed)) {
                             return out;
                         }
-                        if (media.kind == PreviewMediaKind::Still && !media.still.empty()) {
+                        if (media.kind == ui::PreviewMediaKind::Still && !media.still.empty()) {
                             if (const std::shared_ptr<const NativeSettingsPicture> pic = read_inspector_picture(media.still)) {
                                 out.push_back(pic);
                             }
@@ -6600,7 +6601,7 @@ void update_inspector_preview(NativeSettingsView& view, const unsigned tab, cons
         reset_inspector_preview();
         return;
     }
-    const SettingPreviewTarget target =
+    const ui::SettingPreviewTarget target =
         inspector_preview_target(tab, selected, page, page_tab, controls, render, runtime);
     if (!target.valid()) {
         reset_inspector_preview();
@@ -6610,7 +6611,7 @@ void update_inspector_preview(NativeSettingsView& view, const unsigned tab, cons
         reset_inspector_preview();
         s_inspector_preview.key = target.key;
         s_inspector_preview.state = target.state;
-        s_inspector_preview.media = find_preview_media(preview_dir(target.key, target.state));
+        s_inspector_preview.media = ui::find_preview_media(ui::preview_dir(target.key, target.state));
         s_inspector_preview.frame_ms = 0u;
         s_inspector_preview.frame_index = 0u;
     }

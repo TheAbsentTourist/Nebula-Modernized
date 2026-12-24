@@ -44,7 +44,7 @@ bool fill(render::NativeSettingsView& view) {
     return true;
 }
 
-bool key(const unsigned key, const bool was_down, const bool accept) {
+bool key(const unsigned key, const bool was_down, const bool /*accept*/) {
     if (!up()) return false;
     const bool skip =
         !was_down && (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE || key == VK_BACK ||

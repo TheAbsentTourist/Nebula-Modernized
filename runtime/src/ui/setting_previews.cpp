@@ -408,8 +408,9 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (ctx.controls_row_kind == kControlsOrbitEnabled) {
             return by_key("orbit.enabled", ctx.runtime->orbit_camera.enabled ? "on" : "off");
         }
-        if (ctx.controls_row_kind == kControlsStickDeadzone) {
-            const int pct = static_cast<int>(std::lround(ctx.runtime->tune(ctx.controls_scheme).stick_deadzone * 100.0f));
+        if (ctx.controls_row_kind == kControlsStickDeadzone && ctx.controls_config != nullptr) {
+            const float deadzone = ctx.controls_config->tune(ctx.controls_scheme).stick_deadzone;
+            const int pct = static_cast<int>(std::lround(deadzone * 100.0f));
             return by_key("tune.stick_deadzone", std::to_string(pct));
         }
     }

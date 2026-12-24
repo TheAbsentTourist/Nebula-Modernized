@@ -156,8 +156,78 @@ bool promote_clip(const std::filesystem::path& staging, const std::filesystem::p
     return !error;
 }
 
-void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexcept;
-void drain_capture(Run& r);
+void reset_run(Run& r) noexcept {
+    r.options = {};
+    r.phase = Phase::Reset;
+    r.phase_frames = 0u;
+    r.clips.clear();
+    r.clip_index = 0u;
+    r.record_frame = 0u;
+    r.captured_frames = 0u;
+    r.arrived = false;
+    r.arrive_start_ns = 0;
+    r.configured = false;
+    r.settings_held = false;
+    r.chosen = {};
+    r.runtime = {};
+    r.saves.clear();
+    r.cover_to = 255u;
+    r.cover_ns = 0;
+    r.failure.clear();
+    r.active_clip_dir.clear();
+    r.pending_ppm.clear();
+    r.pending_frame_index = 0u;
+}
+
+void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexcept {
+    if (!running() || r.phase != Phase::Record) return;
+    if (ppm_path != r.pending_ppm) return;
+    unsigned w = 0u;
+    unsigned h = 0u;
+    std::vector<std::uint8_t> rgb;
+    if (!galaxy::ui::preview_recorder::read_ppm_rgb_file(ppm_path, w, h, rgb)) {
+        std::error_code error;
+        std::filesystem::remove(ppm_path, error);
+        r.pending_ppm.clear();
+        {
+            const std::lock_guard<std::mutex> capture(g_capture_mutex);
+            g_capture_path.clear();
+        }
+        return;
+    }
+    std::vector<std::uint8_t> rgba;
+    if (!galaxy::ui::preview_recorder::downscale_rgb_to_rgba(rgb.data(), w, h, rgba, kCaptureWidth, kCaptureHeight)) {
+        std::error_code error;
+        std::filesystem::remove(ppm_path, error);
+        r.pending_ppm.clear();
+        {
+            const std::lock_guard<std::mutex> capture(g_capture_mutex);
+            g_capture_path.clear();
+        }
+        return;
+    }
+    const std::filesystem::path png =
+        galaxy::ui::preview_recorder::frame_png_path(r.active_clip_dir, r.pending_frame_index);
+    if (galaxy::render::write_png(png, kCaptureWidth, kCaptureHeight, rgba.data())) {
+        ++r.captured_frames;
+    }
+    std::error_code error;
+    std::filesystem::remove(ppm_path, error);
+    r.pending_ppm.clear();
+    {
+        const std::lock_guard<std::mutex> capture(g_capture_mutex);
+        g_capture_path.clear();
+    }
+}
+
+void drain_capture(Run& r) {
+    if (r.pending_ppm.empty()) return;
+    render::wait_picture_files();
+    std::error_code error;
+    if (std::filesystem::is_regular_file(r.pending_ppm, error)) {
+        finish_capture_locked(r, r.pending_ppm);
+    }
+}
 
 void begin_clip(Run& r) {
     const ClipScript& clip = r.clips[r.clip_index];
@@ -231,7 +301,7 @@ bool start(const Options& options) {
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (running()) return false;
     if (galaxy::ui::preview_recorder::manifest_path().empty()) return false;
-    g_run = Run{};
+    reset_run(g_run);
     g_run.options = options;
     g_run.clips = galaxy::ui::preview_recorder::default_clip_suite();
     if (g_run.clips.empty()) return false;
@@ -321,7 +391,7 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         r.phase_frames = 0u;
         r.arrived = false;
         r.arrive_start_ns = now;
-        return NEBULA_GALAXY_TRAVEL_ENTER;
+        return NEBULA_GALAXY_TRAVEL_STAGE;
     }
     case Phase::Arrive:
         if (r.arrived && g_play.load(std::memory_order_relaxed)) {
@@ -422,59 +492,9 @@ std::string capture_ppm_path() noexcept {
     return std::exchange(g_capture_path, std::string{});
 }
 
-void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexcept {
-    if (!running() || r.phase != Phase::Record) return;
-    if (ppm_path != r.pending_ppm) return;
-    unsigned w = 0u;
-    unsigned h = 0u;
-    std::vector<std::uint8_t> rgb;
-    if (!galaxy::ui::preview_recorder::read_ppm_rgb_file(ppm_path, w, h, rgb)) {
-        std::error_code error;
-        std::filesystem::remove(ppm_path, error);
-        r.pending_ppm.clear();
-        {
-            const std::lock_guard<std::mutex> capture(g_capture_mutex);
-            g_capture_path.clear();
-        }
-        return;
-    }
-    std::vector<std::uint8_t> rgba;
-    if (!galaxy::ui::preview_recorder::downscale_rgb_to_rgba(rgb.data(), w, h, rgba, kCaptureWidth, kCaptureHeight)) {
-        std::error_code error;
-        std::filesystem::remove(ppm_path, error);
-        r.pending_ppm.clear();
-        {
-            const std::lock_guard<std::mutex> capture(g_capture_mutex);
-            g_capture_path.clear();
-        }
-        return;
-    }
-    const std::filesystem::path png =
-        galaxy::ui::preview_recorder::frame_png_path(r.active_clip_dir, r.pending_frame_index);
-    if (galaxy::render::write_png(png, kCaptureWidth, kCaptureHeight, rgba.data())) {
-        ++r.captured_frames;
-    }
-    std::error_code error;
-    std::filesystem::remove(ppm_path, error);
-    r.pending_ppm.clear();
-    {
-        const std::lock_guard<std::mutex> capture(g_capture_mutex);
-        g_capture_path.clear();
-    }
-}
-
 void finish_capture(const std::filesystem::path& ppm_path) noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     finish_capture_locked(g_run, ppm_path);
-}
-
-void drain_capture(Run& r) {
-    if (r.pending_ppm.empty()) return;
-    render::wait_picture_files();
-    std::error_code error;
-    if (std::filesystem::is_regular_file(r.pending_ppm, error)) {
-        finish_capture_locked(r, r.pending_ppm);
-    }
 }
 
 bool holds_menus() noexcept {
