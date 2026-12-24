@@ -100,7 +100,11 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
     }
     out.buttons = buttons;
     out.shake = shake;
-    if ((play.aiming && play.use_host_pointer) || play.steam_touch_pointer) {
+    // Mouse aim with no host sample uses the orbit integrator. Pad aim, Steam touch cursor, and host-mouse aim keep the
+    // live-controls pointer (raw) when the host has the pointer on.
+    const bool raw_pointer =
+      play.steam_touch_pointer || (play.aiming && (play.use_host_pointer || raw.pointer_on != 0u));
+    if (raw_pointer) {
         out.pointer_x = raw.pointer_x;
         out.pointer_y = raw.pointer_y;
     } else {

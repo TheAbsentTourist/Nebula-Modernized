@@ -1288,16 +1288,14 @@ galaxy::input::PlayerInput build_live_input(
             result.frame_look ? result.frame_look_yaw_deg : 0.0f, result.frame_look ? result.frame_look_pitch_deg : 0.0f,
             result.frame_look);
     }
-    if (result.orbit_pad_mouse_right || result.orbit_pad_mouse_left) {
-        galaxy::orbit_camera::OrbitHostFrame orbit_host = galaxy::orbit_camera::orbit_host_frame();
-        if (result.orbit_pad_mouse_right) {
-            orbit_host.mouse_buttons |= LUMA_INPUT_MOUSE_RIGHT;
-        }
-        if (result.orbit_pad_mouse_left) {
-            orbit_host.mouse_buttons |= LUMA_INPUT_MOUSE_LEFT;
-        }
-        galaxy::orbit_camera::set_orbit_host_frame(orbit_host);
+    std::uint32_t orbit_pad_mouse = 0u;
+    if (result.orbit_pad_mouse_right) {
+        orbit_pad_mouse |= LUMA_INPUT_MOUSE_RIGHT;
     }
+    if (result.orbit_pad_mouse_left) {
+        orbit_pad_mouse |= LUMA_INPUT_MOUSE_LEFT;
+    }
+    galaxy::orbit_camera::set_orbit_host_pad_mouse_buttons(orbit_pad_mouse);
     return result.input;
 }
 

@@ -546,13 +546,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             }
             const bool steam_touch_steers_pointer =
                 steam_touch_cursor && use_pads && play_context == galaxy::input::PlayContext::Play &&
-                !frame.host_menu &&
-                std::any_of(live_pads.begin(), live_pads.end(),
-                            [](const LivePad& pad) {
-                                return pad.sample.connected && pad.sample.scheme == galaxy::input::ControlScheme::Steam &&
-                                       pad.touch_live &&
-                                       (pad.touch_down || std::fabs(pad.touch_dx) + std::fabs(pad.touch_dy) > 0.0005f);
-                            });
+                !frame.host_menu && steam_trackpad_touch_down;
             if (!steam_touch_steers_pointer) {
                 motion.touch_x = touch_x + look_sample.finger_x;
                 motion.touch_y = touch_y + look_sample.finger_y;
