@@ -130,6 +130,7 @@ bool settings_pad_unified_pointer_routing() {
     auto s = step(pad::kChord, false, 0u, true);
     ok &= expect(only_key(s, pad::kKeyToggle) && s.game_buttons == 0u && s.game_neutral,
                  "unified: View+Menu opens with chord hidden from the game");
+    s = step(0u, true, 5u, true);
     s = step(pad::kChord, true, 10u, true);
     ok &= expect(only_key(s, pad::kKeyToggle) && s.game_buttons == 0u && s.game_neutral,
                  "unified: View+Menu closes from game-drawn menu with chord hidden");
