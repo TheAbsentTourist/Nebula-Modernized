@@ -352,6 +352,9 @@ void ensure_dsu_client_started() noexcept {
     const std::lock_guard<std::mutex> lock(s.lifecycle);
     if (s.started.load(std::memory_order_relaxed)) return;
     s.started.store(true, std::memory_order_release);
+    // Construct thread/stop statics before registering atexit so LIFO teardown joins before ~thread().
+    (void)stop_requested();
+    (void)worker_thread();
     register_shutdown_once();
     try {
         std::filesystem::file_time_type stamp{};
