@@ -24,6 +24,7 @@ struct LivePad {
     float gyro_y = 0.0f;
     // The touch surface's finger travel this sample (its width and height 1 each) and whether the controller has one.
     bool touch_live = false;
+    bool touch_down = false;
     float touch_dx = 0.0f;
     float touch_dy = 0.0f;
     // Controller up (gravity reaction, SDL frame) when the IMU knows it.

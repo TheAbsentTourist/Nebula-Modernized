@@ -285,6 +285,20 @@ BindingTable gyro_pad_binding_table() {
     return table;
 }
 
+// Steam Controller: left trackpad clicks are the D-pad; LB aims (recenter), RB fires Star Bits; the right
+// stick or trackpad steers the pointer or orbit look, not discrete D-pad camera steps.
+BindingTable steam_binding_table() {
+    BindingTable table = gyro_pad_binding_table();
+    using T = GameInput;
+    set(table, T::DpadUp, {button(pad::kDpadUpBit)});
+    set(table, T::DpadDown, {button(pad::kDpadDownBit)});
+    set(table, T::DpadLeft, {button(pad::kDpadLeftBit)});
+    set(table, T::DpadRight, {button(pad::kDpadRightBit)});
+    set(table, T::B, {button(pad::kRightShoulderBit)});
+    set(table, T::PointerRecenter, {button(pad::kLeftShoulderBit)});
+    return table;
+}
+
 // Generic controllers: the Xbox shape on the HID button numbers most pads
 // share (1 jumps, 2 backs out of menus, 5 Star Bits, 7/8 the triggers when
 // they are buttons). The scheme is newer than every migration step: all
@@ -429,6 +443,9 @@ BindingTable version3_binding_table(ControlScheme scheme) {
 // and the right stick turns the camera (the pointer when the gyro is off;
 // Xbox: the pointer).
 BindingTable default_binding_table(ControlScheme scheme) {
+    if (scheme == ControlScheme::Steam) {
+        return steam_binding_table();
+    }
     BindingTable table = version3_binding_table(scheme);
     if (scheme == ControlScheme::Keyboard) {
         for (const auto target : {GameInput::StickUp, GameInput::StickDown, GameInput::StickLeft, GameInput::StickRight,

@@ -738,6 +738,7 @@ std::size_t collect_hid_pads(const galaxy::input::ControlsConfig& config, std::v
         live.gyro_x = pads[i].gyro_x;
         live.gyro_y = pads[i].gyro_y;
         live.touch_live = pads[i].touch_live;
+        live.touch_down = pads[i].touch_down;
         live.touch_dx = pads[i].touch_dx;
         live.touch_dy = pads[i].touch_dy;
         live.gravity_valid = pads[i].gravity_valid && pads[i].imu_live;

@@ -96,6 +96,7 @@ orbit.pointer_gain	runtime	orbit_camera.pointer_gain	float	0..4	0.5	Controls	-	-
 orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	-	y	y	-	Orbit invert yaw
 orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	-	y	y	-	Orbit invert pitch
 orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	-	y	y	-	Orbit wall pull
+steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	-	y	y	Steam Controller connected	Right trackpad touch pointer
 movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	-	y	y	-	Ground-pound jump boost
 movement.quick_turnaround	runtime	modernized_movement.quick_turnaround	bool	0|1	1	General	-	y	y	-	Quick 180° turnaround
 movement.coyote_time	runtime	modernized_movement.coyote_time	bool	0|1	1	General	-	y	y	-	Coyote time

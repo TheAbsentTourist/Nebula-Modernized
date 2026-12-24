@@ -786,6 +786,8 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.orbit_camera.invert_x, b.orbit_camera.invert_x, out.orbit_camera.invert_x);
     take(d.orbit_camera.invert_y, b.orbit_camera.invert_y, out.orbit_camera.invert_y);
     take(d.orbit_camera.collision, b.orbit_camera.collision, out.orbit_camera.collision);
+    take(d.steam_controller.trackpad_touch_cursor, b.steam_controller.trackpad_touch_cursor,
+         out.steam_controller.trackpad_touch_cursor);
     take(d.modernized_movement.hip_drop_jump, b.modernized_movement.hip_drop_jump, out.modernized_movement.hip_drop_jump);
     take(d.modernized_movement.quick_turnaround, b.modernized_movement.quick_turnaround, out.modernized_movement.quick_turnaround);
     take(d.modernized_movement.coyote_time, b.modernized_movement.coyote_time, out.modernized_movement.coyote_time);
@@ -868,6 +870,7 @@ enum class ControlsRow {
     OrbitInvertYaw,
     OrbitInvertPitch,
     OrbitWallPull,
+    SteamTrackpadTouchCursor,
     Reset,
 };
 
@@ -923,6 +926,20 @@ ControlsSensors controls_sensors() {
     return have;
 }
 
+bool controls_page_has_steam() {
+    if (s_controls_scheme == galaxy::input::ControlScheme::Steam) {
+        return true;
+    }
+    std::array<galaxy::input::ControllerInfo, galaxy::input::kMaxControllers> connected{};
+    const std::size_t count = galaxy::host::connected_controllers(connected);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (connected[i].scheme == galaxy::input::ControlScheme::Steam) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<ControlsRow> controls_tail_rows() {
     using galaxy::input::scheme_is_gamepad;
     std::vector<ControlsRow> rows{ControlsRow::PointerSpeed, ControlsRow::InvertPointerY};
@@ -947,6 +964,9 @@ std::vector<ControlsRow> controls_tail_rows() {
     if (have.sensors) {
         rows.push_back(ControlsRow::MotionShake);
         rows.push_back(ControlsRow::ShakeSensitivity);
+    }
+    if (controls_page_has_steam()) {
+        rows.push_back(ControlsRow::SteamTrackpadTouchCursor);
     }
     rows.push_back(ControlsRow::Reset);
     return rows;
@@ -1521,6 +1541,10 @@ void adjust_native_setting_unlogged(int delta) {
             return;
         case ControlsRow::OrbitWallPull:
             s_runtime_draft.orbit_camera.collision = !s_runtime_draft.orbit_camera.collision;
+            return;
+        case ControlsRow::SteamTrackpadTouchCursor:
+            s_runtime_draft.steam_controller.trackpad_touch_cursor =
+                !s_runtime_draft.steam_controller.trackpad_touch_cursor;
             return;
         case ControlsRow::PointerSpeed:
             tuning.pointer_speed = step_float(tuning.pointer_speed, 0.2f, 0.2f, 6.0f);
@@ -6300,6 +6324,9 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
         return std::string("ORBIT INVERT PITCH: ") + on_off(s_runtime_draft.orbit_camera.invert_y);
     case ControlsRow::OrbitWallPull:
         return std::string("ORBIT WALL PULL: ") + on_off(s_runtime_draft.orbit_camera.collision);
+    case ControlsRow::SteamTrackpadTouchCursor:
+        return std::string("TRACKPAD TOUCH POINTER: ") +
+               on_off(s_runtime_draft.steam_controller.trackpad_touch_cursor);
     case ControlsRow::PointerSpeed:
         std::snprintf(text, sizeof(text), "POINTER SPEED: %.1f", static_cast<double>(tuning.pointer_speed));
         return text;
@@ -7466,6 +7493,9 @@ NativeSettingsView build_native_settings_view() {
             if (row == view.selected) {
                 switch (info.kind) {
                 case ControlsRow::CoStar: view.help = "A SECOND CONTROLLER AIMS A SECOND POINTER THAT COLLECTS STAR BITS"; break;
+                case ControlsRow::SteamTrackpadTouchCursor:
+                    view.help = "IN PLAY, TOUCHING THE RIGHT TRACKPAD SHOWS THE POINTER; LIFTING HIDES IT. R1 STILL FIRES";
+                    break;
                 case ControlsRow::TouchSize:
                     view.help = "REMEMBERED FOR EACH SIZE AND TURN OF THE SCREEN. AUTO: FOR THIS SCREEN'S SIZE";
                     break;

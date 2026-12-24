@@ -78,6 +78,13 @@ struct OrbitCameraSettings {
     friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
 };
 
+struct SteamControllerSettings {
+    // Right trackpad touch shows the Star Pointer in play; lifting hides it. Menus keep the pointer up.
+    bool trackpad_touch_cursor = true;
+
+    friend bool operator==(const SteamControllerSettings&, const SteamControllerSettings&) = default;
+};
+
 struct ModernizedMovementSettings {
     bool hip_drop_jump = true;
     bool quick_turnaround = true;
@@ -112,6 +119,7 @@ struct RuntimeSettings {
     // The frame counter (runtime_settings.ini: show_fps=off|fps|fps_frame_time).
     ShowFps show_fps = ShowFps::Off;
     OrbitCameraSettings orbit_camera{};
+    SteamControllerSettings steam_controller{};
     ModernizedMovementSettings modernized_movement{};
 
     friend bool operator==(const RuntimeSettings&, const RuntimeSettings&) = default;

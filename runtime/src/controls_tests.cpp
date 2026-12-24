@@ -1518,17 +1518,40 @@ void test_playstation_and_steam_schemes() {
            "PlayStation defaults");
     expect(bindings_text(ControlScheme::Steam, GameInput::A) == "A" &&
                bindings_text(ControlScheme::Steam, GameInput::JumpBack) == "B" &&
-               bindings_text(ControlScheme::Steam, GameInput::B) == "LB" &&
+               bindings_text(ControlScheme::Steam, GameInput::B) == "RB" &&
                bindings_text(ControlScheme::Steam, GameInput::Z) == "LT" &&
                bindings_text(ControlScheme::Steam, GameInput::Shake) == "X, Y, RT" &&
-               bindings_text(ControlScheme::Steam, GameInput::PointerRecenter) == "RB" &&
-               bindings_text(ControlScheme::Steam, GameInput::Home) == "Steam",
+               bindings_text(ControlScheme::Steam, GameInput::PointerRecenter) == "LB" &&
+               bindings_text(ControlScheme::Steam, GameInput::Home) == "Steam" &&
+               bindings_text(ControlScheme::Steam, GameInput::DpadUp) == "DpadUp",
            "Steam defaults");
+    expect(legacy_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation) &&
+               version2_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation) &&
+               version3_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation),
+           "PlayStation has no older defaults to migrate");
+    const BindingTable steam_v7_defaults = version3_binding_table(ControlScheme::Steam);
+    expect(legacy_binding_table(ControlScheme::Steam) == steam_v7_defaults &&
+               default_binding_table(ControlScheme::Steam) != steam_v7_defaults &&
+               bindings_text(ControlScheme::Steam, GameInput::DpadUp) != bindings_text(ControlScheme::PlayStation,
+                                                                                        GameInput::DpadUp),
+           "Steam version-7 defaults differ from version 8");
+    {
+        ControlsConfig steam_v7 = default_controls_config();
+        steam_v7.table(ControlScheme::Steam) = steam_v7_defaults;
+        const unsigned migrated = migrate_legacy_controls(steam_v7, 7u);
+        expect(migrated != 0u && steam_v7.table(ControlScheme::Steam) == default_binding_table(ControlScheme::Steam),
+               "controls version 7 Steam defaults migrate to version 8");
+    }
+    {
+        PadSample steam_sample{};
+        steam_sample.connected = true;
+        steam_sample.scheme = ControlScheme::Steam;
+        steam_sample.axes[static_cast<std::size_t>(PadAxis::RightX)] = -0.8f;
+        const LogicalInput steam_gyro_on = evaluate_pad_bindings(default_binding_table(ControlScheme::Steam),
+                                                                 steam_sample, 0.4f, 0u, true);
+        expect(!steam_gyro_on.held(GameInput::DpadLeft), "Steam: the right stick does not snap the D-pad with gyro on");
+    }
     for (ControlScheme scheme : {ControlScheme::PlayStation, ControlScheme::Steam}) {
-        expect(legacy_binding_table(scheme) == default_binding_table(scheme) &&
-                   version2_binding_table(scheme) == default_binding_table(scheme) &&
-                   version3_binding_table(scheme) == default_binding_table(scheme),
-               "new schemes have no older defaults to migrate");
         const SchemeTuning tuning = default_scheme_tuning(scheme);
         expect(tuning.gyro_pointer && tuning.motion_shake == MotionShake::Remote && tuning.vibration &&
                    tuning.pointer_hide_seconds == kDefaultPointerHideSeconds,

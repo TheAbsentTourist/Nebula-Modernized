@@ -196,8 +196,12 @@ Nebula checks an empty rail on the charging grip every 2 seconds, so it finds a 
 The Steam column of the default controls covers the Steam Deck's controls and both Steam Controllers. Nebula turns off their keyboard and mouse emulation itself.
 
 * Steam Deck: sticks, triggers, gyro, both trackpads' clicks, L4, R4, L5, R5 and QAM (no default action) and vibration.
-* Steam Controller (2015), by USB or its wireless receiver: the stick; the right trackpad as the right stick (the pointer); the left trackpad's clicks as the D-pad; the grips as L4 and R4; gyro; and vibration through the trackpads. Its Bluetooth LE mode is not supported. Use the receiver or USB.
-* Steam Controller (2026), by USB, Bluetooth LE or its wireless receivers: buttons, sticks, gyro and vibration. The trackpads' surfaces are not read, only their clicks.
+* Steam Controller (2015), by USB or its wireless receiver: the stick; the right trackpad as the right stick (the pointer); the left trackpad's clicks as the D-pad; **LB** aims (pointer recenter), **RB** fires Star Bits (**LT** crouch, **RT** spin with **X**/**Y**); the grips as L4 and R4; gyro; and vibration through the trackpads. Its Bluetooth LE mode is not supported. Use the receiver or USB.
+* Steam Controller (2026), by USB, Bluetooth LE or its wireless receivers: buttons, sticks, gyro, vibration, and right trackpad touch where the report includes it.
+
+With **TRACKPAD TOUCH POINTER** on (default), touching the right trackpad in play shows the Star Pointer; lifting your finger hides it. Menus keep the pointer up when you lift. **RB** still fires while you touch the pad.
+
+When **Orbit** is on, the right stick turns the orbit camera smoothly instead of sending Wii D-pad camera steps. The physical D-pad (left trackpad clicks on the Steam Controller) still sends D-pad input.
 
 When Steam starts Nebula as a game, Steam Input reads its own controllers and passes them to Nebula as an Xbox controller. Nebula leaves those controllers to Steam, so a press never counts twice. When you start Nebula outside Steam with Steam's controller support on, Steam keeps its desktop layout on Nebula's window. Auto mode ignores the keys and mouse movement that layout makes while a controller is connected.
 
@@ -290,7 +294,7 @@ Nebula saves controls in `runtime_settings.ini`, next to `config.ini`.
 
 ```ini
 input_mode=auto
-controls_version=7
+controls_version=8
 bind.keyboard.a=Space, Enter, MouseLeft
 bind.xbox.jump_back=B
 bind.switch_pro.b=L
