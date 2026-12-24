@@ -14,6 +14,7 @@ namespace Ui {
 
 namespace MR {
     void initStarPointerGameScene();
+    StarPointerOnOffController* getStarPointerOnOffController();
     void createStarPointerLayout();
     void onStarPointerSceneOut();
     void setStarPointerModeBase();

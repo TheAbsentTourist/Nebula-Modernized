@@ -236,6 +236,8 @@ public:
     void drawUnder(TypedDraw& rDraw, Mesh* pMesh);
     // Sets a site's draws on this material's form and values, its vertices its own.
     void bind(TypedDraw& rDraw);
+    // Registers this mesh's default pipeline without drawing, so a scene load can wait for it.
+    void preparePipeline(Mesh* pMesh);
     // The same with another mesh in place of the material's own.
     Material* getMaterial() const {
         return mOwn != nullptr ? mOwn : mMaterial;

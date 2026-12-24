@@ -44,6 +44,8 @@ namespace Ui {
 
         void DrawQuad(const Vec2f&, const Size&, u32, const Vec2f (*)[4], const Color8*);
         void DrawQuad(const Vec2f&, const Size&, u32, const Vec2f (*)[4], const Color8*, u8);
+        // Registers the pipeline DrawQuad would use, without writing a pane.
+        void PrepareQuadPipeline(u32 num);
 
         class TexCoordAry {
         public:

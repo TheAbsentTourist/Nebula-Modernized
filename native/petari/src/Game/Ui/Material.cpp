@@ -714,6 +714,12 @@ namespace Ui {
         return useRasStage && useVtxColor;
     }
 
+    void Material::preparePipelines(u32 coordCount) {
+        (void)Setup(false, 255);
+        detail::PrepareQuadPipeline(coordCount);
+        detail::SetDrawNothing();
+    }
+
     void Material::BindAnimation(AnimTransform* pAnimTrans) {
         pAnimTrans->Bind(this);
     }

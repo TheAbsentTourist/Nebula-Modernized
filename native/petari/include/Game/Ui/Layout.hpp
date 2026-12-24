@@ -58,6 +58,8 @@ namespace Ui {
         virtual void SetAnimationEnable(AnimTransform*, bool);
         virtual void CalculateMtx(const DrawInfo&);
         virtual void Draw(const DrawInfo&);
+        // Each pane material's default pipeline, registered at layout init so play does not miss it.
+        void preparePipelines();
         virtual void Animate(u32);
         virtual void SetTagProcessor(TagProcessorBase< char16_t >*);
 

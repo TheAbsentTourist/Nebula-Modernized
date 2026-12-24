@@ -213,6 +213,33 @@ namespace Ui {
             writeQuad(site, basePt, size, num, texCoords, vtxColors);
         }
 
+        void PrepareQuadPipeline(u32 num) {
+            PaneDrawState& rLocal = drawerState();
+            if (rLocal.mDrawKind == Draw_Nothing) {
+                return;
+            }
+            const u32 stride = cQuadCoordAt + 8 * (num > 0 ? num : 1);
+            const u32 inputCount = 2 + num;
+            NebulaLayoutInput inputs[6];
+            if (inputCount > 6) {
+                return;
+            }
+            setInput(inputs[0], NEBULA_INPUT_MATRIX, 3, cQuadMatrixAt, stride);
+            setInput(inputs[1], NEBULA_INPUT_COLOR0, 2, 12, stride);
+            for (u32 c = 0; c < num; c++) {
+                setInput(inputs[2 + c], NEBULA_INPUT_COORD0 + c, 1, cQuadCoordAt + 8 * c, stride);
+            }
+            if (rLocal.mDrawKind == Draw_Picture) {
+                TypedDraw site = TypedDraw::eyeSpace(rLocal.mDrawPicture, rLocal.mDrawMtx);
+                (void)site.preparePipeline(inputs, inputCount, stride);
+                return;
+            }
+            TypedDraw site = TypedDraw::eyeSpace(rLocal.mDrawMtx);
+            site.setForm(rLocal.mDrawForm->mVertex, rLocal.mDrawForm->mPixel, rLocal.mDrawInputs, rLocal.mDrawForm->mInputs.mCount,
+                         rLocal.mDrawConstants, rLocal.mDrawTable, rLocal.mDrawState);
+            (void)site.preparePipeline(inputs, inputCount, stride);
+        }
+
         void DrawQuad(const Vec2f& basePt, const Size& size, u32 num, const Vec2f (*texCoords)[4], const Color8* vtxColors,
                       u8 alpha) {
             Color8 colors[4];

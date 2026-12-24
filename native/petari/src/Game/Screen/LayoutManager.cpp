@@ -451,6 +451,7 @@ void LayoutManager::initArc(const char* pArchiveName, const char* pLayoutName) {
     }
 
     removeUnnecessaryPanes(mLayout->mpRootPane);
+    mLayout->preparePipelines();
 }
 
 void LayoutManager::initDrawInfo() {
