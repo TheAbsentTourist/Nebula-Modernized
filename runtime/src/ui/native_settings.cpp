@@ -1821,6 +1821,7 @@ void end_text_edit(bool keep);
 bool text_edit_key(std::uintptr_t key, bool was_down, bool accept, bool from_pad);
 extern std::atomic<bool> s_text_editing;
 std::atomic<bool> s_last_key_from_pad{false};  // the menu's last key came from a pad
+void reset_inspector_preview();
 
 void set_native_settings_visible(bool visible) {
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
@@ -1867,6 +1868,7 @@ void set_native_settings_visible(bool visible) {
         reset_runtime_draft();
         reset_controls_draft();
         flush_native_settings_if_dirty();
+        reset_inspector_preview();
     }
     if (s_native_settings_visible.exchange(visible, std::memory_order_relaxed) != visible) {
         std::cerr << (visible ? "[settings] overlay open" : "[settings] overlay closed") << std::endl;
@@ -6518,6 +6520,7 @@ struct InspectorPreview {
     std::shared_ptr<const NativeSettingsPicture> still;
     std::future<std::vector<std::shared_ptr<const NativeSettingsPicture>>> reading;
     std::shared_ptr<std::atomic<bool>> cancel;
+    bool sequence_ready = false;
     unsigned frame_index = 0u;
     std::uint64_t frame_ms = 0u;
 };
@@ -6561,6 +6564,28 @@ void reset_inspector_preview() {
         s_inspector_preview.reading.wait();
     }
     s_inspector_preview = {};
+}
+
+// The first PNG of a frame sequence, read on the game thread so the inspector can show a frame before the full async
+// decode finishes (cold open after launch).
+void prime_inspector_preview_first_frame() {
+    if (s_inspector_preview.media.kind != ui::PreviewMediaKind::Sequence || s_inspector_preview.media.frames.empty() ||
+        !s_inspector_preview.sequence.empty()) {
+        return;
+    }
+    if (const std::shared_ptr<const NativeSettingsPicture> pic =
+            read_inspector_picture(s_inspector_preview.media.frames.front())) {
+        s_inspector_preview.sequence.push_back(pic);
+        s_inspector_preview.frame_index = 0u;
+    }
+}
+
+void prime_inspector_preview_still() {
+    if (s_inspector_preview.media.kind != ui::PreviewMediaKind::Still || s_inspector_preview.still != nullptr ||
+        s_inspector_preview.media.still.empty()) {
+        return;
+    }
+    s_inspector_preview.still = read_inspector_picture(s_inspector_preview.media.still);
 }
 
 ui::SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
@@ -6641,7 +6666,8 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
         view.picture = s_inspector_preview.still;
         return;
     }
-    if (!s_inspector_preview.reading.valid() && s_inspector_preview.sequence.empty()) {
+    if (!s_inspector_preview.sequence_ready && !s_inspector_preview.reading.valid()) {
+        prime_inspector_preview_first_frame();
         s_inspector_preview.cancel = std::make_shared<std::atomic<bool>>(false);
         const std::shared_ptr<std::atomic<bool>> cancel = s_inspector_preview.cancel;
         s_inspector_preview.reading =
@@ -6650,7 +6676,9 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
     if (s_inspector_preview.reading.valid() &&
         s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         s_inspector_preview.sequence = s_inspector_preview.reading.get();
+        s_inspector_preview.sequence_ready = true;
         s_inspector_preview.frame_ms = galaxy::steady_ms();
+        s_inspector_preview.frame_index = 0u;
     }
     if (s_inspector_preview.sequence.size() >= 2u) {
         const unsigned fps = std::max(1u, s_inspector_preview.media.fps);
@@ -6696,6 +6724,9 @@ void update_inspector_preview(NativeSettingsView& view, const unsigned tab, cons
         s_inspector_preview.media = ui::find_preview_media(ui::preview_dir(target.key, target.state));
         s_inspector_preview.frame_ms = 0u;
         s_inspector_preview.frame_index = 0u;
+        s_inspector_preview.sequence_ready = false;
+        prime_inspector_preview_still();
+        prime_inspector_preview_first_frame();
     }
     fill_inspector_preview_picture(view);
 }
@@ -7623,6 +7654,8 @@ NativeSettingsView build_native_settings_view() {
         take_vendor_install();
     }
     if (!view.open) {
+        const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+        reset_inspector_preview();
         return view;
     }
     const std::lock_guard<std::recursive_mutex> settings_lock(s_native_settings_mutex);

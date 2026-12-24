@@ -6343,7 +6343,9 @@ void NebulaSettingsScreen::step(const NebulaSettingsView& rView, s32 homeView) {
             }
             fillHome(homeView);
         }
-    } else if (view.open && (view.open != mShown.open || view.revision != mShown.revision)) {
+    } else if (view.open &&
+               (view.open != mShown.open || view.revision != mShown.revision || view.picture != mShown.picture ||
+                view.picture_width != mShown.picture_width || view.picture_height != mShown.picture_height)) {
         // What changed, as the game's menus sound it.
         // A screen of its own that opens (a question, a mod's page, the log) shows its top: its head and first lines,
         // though the focus is on its buttons further down (MODQA-072: at a large text size it opened at the buttons,
