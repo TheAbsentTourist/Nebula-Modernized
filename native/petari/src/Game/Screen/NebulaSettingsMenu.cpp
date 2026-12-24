@@ -2451,9 +2451,9 @@ void NebulaSettingsScreen::arrange(bool narrowest) {
     mListTop = mTabY - cTabHeight * 0.5f - 6.0f;
     mFooterY = -mPanelHeight * 0.5f + cPad * 0.8f + cButtonHeight * 0.5f;
     mHintsY = mFooterY - cFooterLine * 0.5f + 2.0f;
-    mStatusY = mInspectorActive ? mHintsY : mHintsY + cFooterLine;
+    mStatusY = mHintsY + cFooterLine;
     // The list holds whole rows: at rest none is cut at its edges.
-    const f32 listFoot = mInspectorActive ? mHintsY - cFooterSize * 0.5f - 6.0f : mStatusY + cFooterSize * 0.5f + 8.0f;
+    const f32 listFoot = mStatusY + cFooterSize * 0.5f + 8.0f;
     const f32 listRoom = mListTop - listFoot;
     mListBottom = mListTop - cRowHeight * static_cast< s32 >(listRoom / cRowHeight);
 
@@ -5484,8 +5484,12 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
         const bool padFocus = selected && !mPointerMode;
         const bool pointerHover = mPointerMode && row == mHoverRow && !selected;
         const bool fixed = (rData.flags & (NEBULA_SETTINGS_ROW_CHANGES | NEBULA_SETTINGS_ROW_BUTTONS)) == 0;
-        // Pad or key focus: strong accent ring; pointer hover: soft highlight; fixed rows stay faint.
-        const u32 fill = selected ? cHighlightFill : fixed ? cFrameFixed : pointerHover ? 0xFFFFFFD8 : cFrameFill;
+        // Pad or key focus: tinted fill and accent ring; pointer hover: soft highlight; fixed rows stay faint.
+        const u32 fill = padFocus             ? 0xE8F4FCFF
+                         : selected           ? cHighlightFill
+                         : fixed              ? cFrameFixed
+                         : pointerHover       ? 0xFFFFFFD8
+                                              : cFrameFill;
         const u32 ring = padFocus ? cAccent : selected ? cHighlightRing : pointerHover ? cHighlightRing : fill;
         paint(rRow.mFrame, fill, ring);
         shape(rRow.mFrame, (mLeft + mListRight) * 0.5f, 0.0f, mListRight - mLeft, cRowHeight - cRowGap, 10.0f);
@@ -5543,20 +5547,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
     }
 
     placeRowButtons(rView);
-    // Pad focus: a bright bar behind the selected row (pointer selection uses the row frame alone).
-    if (!asking && !mPointerMode && rView.selected < rView.total_rows) {
-        const s32 sel = static_cast< s32 >(rView.selected);
-        const f32 y = mListTop - sel * cRowHeight - cRowHeight * 0.5f + mScroll;
-        if (y < mListTop + cRowHeight && y > mListBottom - cRowHeight) {
-            paint(mHighlight, 0xE8F4FCFF, cAccent);
-            shape(mHighlight, (mLeft + mListRight) * 0.5f, y, mListRight - mLeft - 4.0f, cRowHeight - cRowGap, 10.0f);
-            mHighlight->SetVisible(true);
-        } else {
-            mHighlight->SetVisible(false);
-        }
-    } else {
-        mHighlight->SetVisible(false);
-    }
+    mHighlight->SetVisible(false);
 
     // The scroll bar, when the page is longer than the list.
     const bool scrolls = maxScroll > 0.5f;
@@ -6236,7 +6227,7 @@ void NebulaSettingsScreen::drawMenu() const {
     draw();
     mList->SetVisible(true);
     if (!mHome && mPage->IsVisible()) {
-        const f32 listClipRight = mInspectorActive ? mListRight + 14.0f : mRight + 18.0f;
+        const f32 listClipRight = mInspectorActive ? mListRight + 10.0f : mRight + 18.0f;
         drawClipped(mList, getLayoutManager()->mDrawInfo, mLeft - 4.0f, listClipRight, mClipTop, mClipBottom);
     }
     if (asking) {

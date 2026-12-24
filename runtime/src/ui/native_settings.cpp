@@ -7469,8 +7469,7 @@ NativeSettingsView build_native_settings_view() {
                     view.help = "WHICH INPUT DEVICES THE GAME ACCEPTS; AUTO FOLLOWS WHAT IS CONNECTED";
                     break;
                 case ControlsRow::Device:
-                    view.help = controls_capturing() ? "PRESS THE INPUT TO USE FOR THIS SCHEME"
-                                                    : "THE CONTROLLER OR KEYBOARD SET USED FOR BINDINGS BELOW";
+                    view.help = "THE CONTROLLER OR KEYBOARD SET USED FOR BINDINGS BELOW";
                     break;
                 case ControlsRow::Binding:
                     view.help = controls_capturing() ? "PRESS THE BUTTON, KEY OR AXIS TO ASSIGN"
@@ -7486,7 +7485,7 @@ NativeSettingsView build_native_settings_view() {
                 case ControlsRow::TouchVibration: view.help = "SHORT VIBRATION WHEN YOU TAP AN ON-SCREEN BUTTON"; break;
                 case ControlsRow::TouchPlaces:
                     view.help = s_touch_draft.reset_places ? "RESTORES DEFAULT BUTTON POSITIONS WHEN YOU APPLY"
-                                                           : "KEEPS POSITIONS THE GAME PLACES FOR THIS SCREEN";
+                                                           : "KEEPS YOUR CURRENT BUTTON POSITIONS; PRESS TO RESET";
                     break;
                 case ControlsRow::Reset:
                     view.help = "RESTORES EVERY BINDING ON THIS PAGE FOR THE SHOWN SCHEME WHEN APPLIED";
