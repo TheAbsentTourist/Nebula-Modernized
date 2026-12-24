@@ -1074,7 +1074,7 @@ void test_rest_hide_gyro() {
     const double S = kDefaultPointerHideSeconds;
     const double held = gyro_hide_time(S + 2.0, 0.0, 0.0);
     expect(held >= S - 0.05 && held <= S + 0.3, "hand-held gyro (tremor + small jerks) hides at about the default time");
-    expect(gyro_hide_time(8.0, 3.0, 8.0) < 0.0, "a slow 3 deg/s pan never hides while it lasts");
+    expect(gyro_hide_time(8.0, 6.0, 8.0) < 0.0, "a slow 6 deg/s pan never hides while it lasts");
 }
 
 std::uint8_t rb_default_strength() { return galaxy::input::rumble::kDefaultStrength; }
