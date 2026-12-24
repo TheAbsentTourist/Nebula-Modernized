@@ -16,6 +16,8 @@
 #include <mutex>
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+#include "galaxy/preview_recorder_run.h"
+
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -371,7 +373,7 @@ void probe_preview_input_rec_ended(bool /*saved*/) noexcept {
 
 }  // namespace
 
-bool probe_abort_unlocks_before_ended(preview_rec::testing::EndedProbe& out) noexcept {
+bool probe_abort_unlocks_before_ended(::galaxy::preview_rec::testing::EndedProbe& out) noexcept {
     out = {};
     if (running()) {
         return false;

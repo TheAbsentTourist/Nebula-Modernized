@@ -7,12 +7,6 @@
 #include <cstdint>
 #include <string>
 
-#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
-namespace galaxy::preview_rec::testing {
-struct EndedProbe;
-}
-#endif
-
 namespace galaxy::preview_input_rec {
 
 inline std::atomic<bool> g_running{false};
@@ -43,13 +37,13 @@ void request_begin_record() noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;
 
+}  // namespace galaxy::preview_input_rec
+
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
-namespace preview_rec::testing {
+namespace galaxy::preview_rec::testing {
 struct EndedProbe;
 }
-namespace testing {
-[[nodiscard]] bool probe_abort_unlocks_before_ended(preview_rec::testing::EndedProbe& out) noexcept;
+namespace galaxy::preview_input_rec::testing {
+[[nodiscard]] bool probe_abort_unlocks_before_ended(::galaxy::preview_rec::testing::EndedProbe& out) noexcept;
 }
 #endif
-
-}  // namespace galaxy::preview_input_rec
