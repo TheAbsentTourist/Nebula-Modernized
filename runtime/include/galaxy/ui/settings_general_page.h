@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "galaxy/ui/preview_recorder.h"
 #include "galaxy/ui/settings_model.h"
 
 #include <array>
@@ -73,14 +74,14 @@ enum class GeneralPageAction {
     CancelImport,
     ExportSaves,
     OpenSaveFolder,
-    RecordPreviews,
-    RecordInputScript
+    RecordPreviews
 };
 class GeneralPageHost {
 public:
     virtual ~GeneralPageHost() = default;
     virtual GeneralPageState query(const RuntimeSettings& settings) const = 0;
     virtual void act(GeneralPageAction action) const = 0;
+    virtual void record_input_script(const preview_recorder::ClipTarget& target) const = 0;
     // The per-file import's choice for imported file `file` (1 to 6), `delta` steps on (save_import_step).
     virtual void step_import_target(unsigned file, int delta) const = 0;
 };

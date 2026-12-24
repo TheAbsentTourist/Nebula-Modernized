@@ -311,6 +311,7 @@ enum class NativeSettingsStatus : unsigned {
                          // last place, status_text the level (next or save: Apply, back: Revert, cancel: Close; the
                          // slider: Change, SetValue)
     PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
+    InputRecording,      // debug input script recording (`status_text` hint); Esc saves
 };
 // A picture the menu shows (a mod's icon or one of its pictures): RGBA8 rows, tightly packed, straight alpha.
 struct NativeSettingsPicture {

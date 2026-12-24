@@ -36,7 +36,7 @@ bool fill(render::NativeSettingsView& view) {
         return false;
     }
     view.scene_live = true;
-    view.status = render::NativeSettingsStatus::PreviewRecording;
+    view.status = render::NativeSettingsStatus::InputRecording;
     view.status_text = line;
     view.footer = render::NativeSettingsFooter::Back;
     return true;

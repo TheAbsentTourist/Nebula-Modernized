@@ -36,6 +36,8 @@ void request_read() noexcept;
 [[nodiscard]] bool read_wanted() noexcept;
 void submit_read(const Pose& pose) noexcept;
 [[nodiscard]] bool take_read_result(Pose& out) noexcept;
+void request_release_camera() noexcept;
+[[nodiscard]] bool take_release_camera() noexcept;
 void clear() noexcept;
 
 }  // namespace galaxy::preview_scene_pose

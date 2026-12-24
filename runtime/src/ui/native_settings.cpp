@@ -2050,11 +2050,40 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
                               s_settings_drawn_by_game.load(std::memory_order_acquire);
         key = settings ? VK_F1 : VK_ESCAPE;
     }
+    if (galaxy::preview_input_rec::running()) {
+        if (!was_down && key == VK_ESCAPE) {
+            galaxy::preview_input_rec::request_stop();
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
+        }
+        if (!was_down && (key == static_cast<std::uintptr_t>('R') || key == static_cast<std::uintptr_t>('r')) &&
+            (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) {
+            galaxy::preview_input_rec::request_begin_record();
+            return true;
+        }
+        if (galaxy::preview_input_rec::gameplay_input_active()) {
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return false;
+        }
+        if (!was_down && key == VK_ESCAPE) {
+            galaxy::preview_input_rec::abort_run();
+        }
+        if (!from_pad) {
+            galaxy::host::note_keyboard_input();
+        }
+        s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+        return true;
+    }
     // A benchmark runs: its panel has the keys. Escape (a controller's B or Menu, Android's back) stops it; no menu
     // opens over it, and the game, which plays nothing then, gets no key.
     if (galaxy::preview_rec::running()) {
         if (!was_down && key == VK_ESCAPE) {
-            galaxy::preview_input_rec::abort_run();
             galaxy::preview_rec::abort_run();
         }
         if (!from_pad) galaxy::host::note_keyboard_input();
@@ -6094,38 +6123,10 @@ public:
         case ui::GeneralPageAction::ExportSaves: start_saves_export(); break;
         case ui::GeneralPageAction::OpenSaveFolder: open_folder_in_explorer(galaxy::save_transfer::game_save_root()); break;
         case ui::GeneralPageAction::RecordPreviews: (void)ui::preview_recorder_menu::request_start(); break;
-        case ui::GeneralPageAction::RecordInputScript: {
-            const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
-            const unsigned row = s_native_settings_row.load(std::memory_order_relaxed);
-            const std::vector<SettingsRow> page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
-            const ui::SettingPreviewTarget target =
-                inspector_preview_target(tab, row, page, tab != kControlsTab, {}, s_settings_draft, s_runtime_draft);
-            if (!target.key.empty()) {
-                galaxy::ui::preview_recorder::ClipTarget clip;
-                clip.setting_key = target.key;
-                clip.state = target.state;
-                const auto& m = s_runtime_draft.modernized_movement;
-                if (target.key == "movement.quick_turnaround") {
-                    clip.movement_toggle = &ModernizedMovementSettings::quick_turnaround;
-                    clip.toggle_value = m.quick_turnaround;
-                } else if (target.key == "movement.hip_drop_jump") {
-                    clip.movement_toggle = &ModernizedMovementSettings::hip_drop_jump;
-                    clip.toggle_value = m.hip_drop_jump;
-                } else if (target.key == "movement.faster_hip_drop") {
-                    clip.movement_toggle = &ModernizedMovementSettings::faster_hip_drop;
-                    clip.toggle_value = m.faster_hip_drop;
-                } else if (target.key == "movement.snappier_movement") {
-                    clip.movement_toggle = &ModernizedMovementSettings::snappier_movement;
-                    clip.toggle_value = m.snappier_movement;
-                } else if (target.key == "movement.spin_circle") {
-                    clip.movement_toggle = &ModernizedMovementSettings::spin_circle;
-                    clip.toggle_value = m.spin_circle;
-                }
-                (void)ui::preview_input_recorder_menu::request_start(clip);
-            }
-            break;
         }
-        }
+    }
+    void record_input_script(const ui::preview_recorder::ClipTarget& target) const override {
+        (void)ui::preview_input_recorder_menu::request_start(target);
     }
     void step_import_target(unsigned file, int delta) const override {
         if (s_saves_step.load(std::memory_order_acquire) != ui::SavesStep::Confirm) return;
@@ -7962,6 +7963,9 @@ bool sharp_2d_requested() noexcept {
 }
 
 bool native_window_input_captured() noexcept {
+    if (galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
+    }
     return galaxy::bench::running() || galaxy::preview_rec::running() || s_native_settings_visible.load(std::memory_order_relaxed) ||
         s_home_menu.visible.load(std::memory_order_relaxed) || galaxy::ui::launcher_visible() ||
         host_window::window_modal_active();

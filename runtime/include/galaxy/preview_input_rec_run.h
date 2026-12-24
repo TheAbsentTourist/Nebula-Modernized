@@ -22,11 +22,16 @@ struct Options {
 void reset_done() noexcept;
 void request_stop() noexcept;
 void abort_run() noexcept;
+
 [[nodiscard]] int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capacity, std::int32_t* star);
 void scene_started() noexcept;
 void note_play(bool play) noexcept;
 [[nodiscard]] std::int32_t save_request(int op, std::string_view name, void* buffer, std::uint32_t size,
                                         std::uint32_t* length) noexcept;
+
+// While true, gameplay sticks/buttons/look reach the scene (settings overlay may stay visible).
+[[nodiscard]] bool gameplay_input_active() noexcept;
+void request_begin_record() noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;
 

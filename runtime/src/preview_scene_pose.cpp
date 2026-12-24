@@ -12,6 +12,7 @@ bool g_apply_pending = false;
 bool g_read_pending = false;
 Pose g_read_result{};
 bool g_read_ready = false;
+bool g_release_pending = false;
 
 }  // namespace
 
@@ -59,11 +60,26 @@ bool take_read_result(Pose& out) noexcept {
     return true;
 }
 
+void request_release_camera() noexcept {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    g_release_pending = true;
+}
+
+bool take_release_camera() noexcept {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_release_pending) {
+        return false;
+    }
+    g_release_pending = false;
+    return true;
+}
+
 void clear() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     g_apply_pending = false;
     g_read_pending = false;
     g_read_ready = false;
+    g_release_pending = true;
 }
 
 }  // namespace galaxy::preview_scene_pose

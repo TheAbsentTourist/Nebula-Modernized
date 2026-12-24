@@ -2780,6 +2780,8 @@ static_assert(static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::Prepar
                   NEBULA_SETTINGS_STATUS_HDR_CALIBRATION &&
               static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::PreviewRecording) ==
                   NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING &&
+              static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::InputRecording) ==
+                  NEBULA_SETTINGS_STATUS_INPUT_RECORDING &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Peak) == NEBULA_HDR_STEP_PEAK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Black) == NEBULA_HDR_STEP_BLACK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::PaperWhite) == NEBULA_HDR_STEP_PAPER_WHITE &&
@@ -4633,6 +4635,9 @@ uint32_t svc_input_players(void*) {
 // A mod's live pause with the settings menu open: the scene plays on, and the menu takes the player's controls, so the
 // game is given them at rest; a mod's injected input (luma_input game_read) still reaches it.
 bool local_input_held() noexcept {
+    if (galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
+    }
     return galaxy::live_pause::active() && gSettingsViewOpen.load(std::memory_order_relaxed);
 }
 #endif
@@ -5408,6 +5413,9 @@ int svc_preview_scene_pose_poll(void*, NebulaPreviewScenePose* pose) {
     if (galaxy::preview_scene_pose::take_apply(pending)) {
         to_preview_pose_c(pending, pose);
         return NEBULA_PREVIEW_STEP_APPLY;
+    }
+    if (galaxy::preview_scene_pose::take_release_camera()) {
+        return NEBULA_PREVIEW_STEP_RELEASE;
     }
     if (galaxy::preview_scene_pose::read_wanted()) {
         return NEBULA_PREVIEW_STEP_READ;

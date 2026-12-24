@@ -555,6 +555,11 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         }
         const galaxy::input::LookTurn turn = galaxy::input::look_turn(motion);
         galaxy::luma_input::look_sample(turn.yaw, turn.pitch, look_device, look_holding);
+        constexpr float kRadToDeg = 57.2957795f;
+        result.frame_look_yaw_deg = turn.yaw * kRadToDeg;
+        result.frame_look_pitch_deg = turn.pitch * kRadToDeg;
+        result.frame_look =
+            std::fabs(turn.yaw) > 0.0f || std::fabs(turn.pitch) > 0.0f || look_holding;
         // An extension's look (a test's "look" step): its degrees once in this game frame, held or not.
         if (frame.script.has_look) {
             constexpr float kRadiansPerDegree = 0.017453292f;

@@ -46,6 +46,7 @@ int main() {
     ok &= expect(first.target.setting_key == "movement.quick_turnaround", "first clip key");
     ok &= expect(first.target.movement_toggle == &galaxy::ModernizedMovementSettings::quick_turnaround, "movement ptr");
     for (const auto& clip : suite) {
+        ok &= expect(!clip.keys.empty(), "default clip has input keyframes");
         for (const auto& key : clip.keys) {
             ok &= expect(key.frame < clip.duration_frames, "keyframe within clip");
         }
@@ -151,6 +152,27 @@ int main() {
     }
     ok &= expect(!galaxy::ui::preview_recorder::load_script_file(script_dir / "on.json", scripted.target).has_value(),
                  "empty keys script rejected");
+    const std::string stage_json =
+        "{\"schema_version\":1,\"setting_key\":\"movement.quick_turnaround\",\"state\":\"on\",\"duration_frames\":60,"
+        "\"stage\":\"AstroGalaxy\",\"scenario\":1,\"grand_stars\":false,\"grand_count\":6,"
+        "\"keys\":[{\"f\":0,\"b\":0,\"sx\":0.0,\"sy\":1.0}]}";
+    if (const std::optional<galaxy::ui::preview_recorder::ClipScript> stage_only =
+            galaxy::ui::preview_recorder::read_script_json(stage_json, scripted.target)) {
+        ok &= expect(!stage_only->scene.grand_stars, "grand_stars false honored");
+    } else {
+        ok &= expect(false, "grand_stars false script parses");
+    }
+    const std::string sparse_keys =
+        "{\"schema_version\":1,\"setting_key\":\"k\",\"state\":\"on\",\"duration_frames\":10,\"stage\":\"AstroGalaxy\","
+        "\"scenario\":1,\"grand_stars\":true,\"grand_count\":6,\"keys\":[{\"f\":0},{\"f\":5,\"lx\":1.0,\"ly\":-2.0}]}";
+    if (const std::optional<galaxy::ui::preview_recorder::ClipScript> sparse =
+            galaxy::ui::preview_recorder::read_script_json(sparse_keys, scripted.target)) {
+        ok &= expect(sparse->keys.size() == 2u && sparse->keys[0].buttons == 0u && sparse->keys[0].stick_y == 0.0f, "sparse keyframe defaults");
+        ok &= expect(sparse->keys[1].has_look && sparse->keys[1].look_x == 1.0f && sparse->keys[1].buttons == 0u,
+                     "sparse look keyframe without stale fields");
+    } else {
+        ok &= expect(false, "sparse key script parses");
+    }
 
     std::filesystem::remove_all(temp_dir, error);
     std::fprintf(stderr, "%s\n", ok ? "preview_recorder_tests: every case holds" : "preview_recorder_tests: FAILED");

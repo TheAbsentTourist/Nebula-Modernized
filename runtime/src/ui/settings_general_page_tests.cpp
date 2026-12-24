@@ -45,6 +45,7 @@ public:
         return state;
     }
     void act(galaxy::ui::GeneralPageAction value) const override { action = static_cast<int>(value); }
+    void record_input_script(const galaxy::ui::preview_recorder::ClipTarget&) const override {}
     void step_import_target(unsigned file, int delta) const override {
         stepped = file;
         galaxy::ui::save_import_step(targets, file, delta);

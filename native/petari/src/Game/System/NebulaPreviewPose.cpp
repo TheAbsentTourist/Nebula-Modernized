@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Game/System/NebulaPreviewPose.hpp"
 
+#include "Game/Player/MarioAccess.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
@@ -12,16 +13,30 @@
 namespace NebulaPreviewPose {
 namespace {
 
+constexpr const char* kCameraEvent = "NebulaPreview";
+
+bool player_ready() {
+    return MarioAccess::getPlayerActor() != nullptr;
+}
+
+void release_camera() {
+    MR::endGlobalEventCamera(kCameraEvent, -1, true);
+    MR::resetCameraMan();
+    MR::setGameCameraTargetToPlayer();
+}
+
 void apply_pose(const NebulaPreviewScenePose& pose) {
+    if (!player_ready()) {
+        return;
+    }
     if ((pose.flags & NEBULA_PREVIEW_POSE_APPLY_MARIO) != 0u) {
         const Vec3f pos(pose.mario_x, pose.mario_y, pose.mario_z);
         MR::setPlayerPosAndWait(pos);
-        Vec3f vel(0.0f, 0.0f, 0.0f);
-        if (Vec3f* velocity = MR::getPlayerVelocity(); velocity != nullptr) {
-            *velocity = vel;
+        if (Vec3f* const velocity = MR::getPlayerVelocity(); velocity != nullptr) {
+            *velocity = Vec3f(0.0f, 0.0f, 0.0f);
         }
-        if (Vec3f* last = MR::getPlayerLastMove(); last != nullptr) {
-            *last = vel;
+        if (Vec3f* const last = MR::getPlayerLastMove(); last != nullptr) {
+            *last = Vec3f(0.0f, 0.0f, 0.0f);
         }
         const Vec3f front(pose.mario_front_x, pose.mario_front_y, pose.mario_front_z);
         MR::setPlayerFrontVec(front, 0);
@@ -30,17 +45,30 @@ void apply_pose(const NebulaPreviewScenePose& pose) {
     if ((pose.flags & NEBULA_PREVIEW_POSE_APPLY_CAMERA) != 0u) {
         MR::resetCameraMan();
         MR::setGameCameraTargetToPlayer();
+        if ((pose.flags & NEBULA_PREVIEW_POSE_HAS_ORBIT) != 0u) {
+            if (const NebulaHostServices* const host = nebula_host(); host != nullptr && host->orbit_publish_game_look != nullptr) {
+                NebulaOrbitGameLook look{};
+                look.on = 1u;
+                look.yaw = pose.orbit_yaw;
+                look.pitch = pose.orbit_pitch;
+                host->orbit_publish_game_look(host->user, &look);
+            }
+        }
+        MR::declareEventCameraProgrammable(kCameraEvent);
         const Vec3f eye(pose.cam_eye_x, pose.cam_eye_y, pose.cam_eye_z);
         const Vec3f forward(pose.cam_forward_x, pose.cam_forward_y, pose.cam_forward_z);
         const Vec3f target = eye + forward;
-        MR::declareEventCameraProgrammable("NebulaPreview");
-        MR::setProgrammableCameraParam("NebulaPreview", eye, target, Vec3f(pose.cam_up_x, pose.cam_up_y, pose.cam_up_z), false);
+        MR::setProgrammableCameraParam(kCameraEvent, eye, target, Vec3f(pose.cam_up_x, pose.cam_up_y, pose.cam_up_z), false);
+        MR::startGlobalEventCameraNoTarget(kCameraEvent, -1);
     }
 }
 
 void read_pose(NebulaPreviewScenePose& pose) {
     std::memset(&pose, 0, sizeof(pose));
-    if (Vec3f* pos = MR::getPlayerPos(); pos != nullptr) {
+    if (!player_ready()) {
+        return;
+    }
+    if (Vec3f* const pos = MR::getPlayerPos(); pos != nullptr) {
         pose.mario_x = pos->x;
         pose.mario_y = pos->y;
         pose.mario_z = pos->z;
@@ -82,7 +110,9 @@ void update() {
     }
     NebulaPreviewScenePose pose{};
     const int step = host->preview_scene_pose_poll(host->user, &pose);
-    if (step == NEBULA_PREVIEW_STEP_APPLY) {
+    if (step == NEBULA_PREVIEW_STEP_RELEASE) {
+        release_camera();
+    } else if (step == NEBULA_PREVIEW_STEP_APPLY) {
         apply_pose(pose);
     } else if (step == NEBULA_PREVIEW_STEP_READ) {
         read_pose(pose);

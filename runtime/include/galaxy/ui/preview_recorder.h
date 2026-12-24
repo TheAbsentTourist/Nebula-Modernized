@@ -127,7 +127,11 @@ struct ClipScript {
 
 void apply_movement_toggle(RuntimeSettings& settings, const ClipTarget& target) noexcept;
 void apply_scene_pose(const ClipScript& script) noexcept;
-[[nodiscard]] bool capture_scene_pose(ClipScript& script) noexcept;
+void request_capture_scene_pose() noexcept;
+[[nodiscard]] bool poll_capture_scene_pose(ClipScript& script) noexcept;
+void request_release_preview_camera() noexcept;
+[[nodiscard]] ClipTarget movement_clip_target(std::string_view setting_key, bool state_on,
+                                              bool ModernizedMovementSettings::*movement_toggle) noexcept;
 
 [[nodiscard]] galaxy::host::controls::NativeInputScriptOverlay sample_script(const ClipScript& clip, std::uint64_t frame) noexcept;
 
