@@ -233,9 +233,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             const bool gyro_pointing =
                 pad.dsu_motion ? pad.dsu_gyro_pointer : tuning.gyro_pointer && pad.imu_live && !pad.gyro_missing;
             const bool touch_pointing = tuning.touch_pointer && pad.touch_live;
+            const bool sensor_pointing = gyro_pointing || touch_pointing;
+            galaxy::input::PadSample binding_sample = pad.sample;
+            // Orbit look reads the right stick directly; PlayStation defaults still bind the stick to D-pad targets.
+            // Zero the stick for binding evaluation only so physical D-pad buttons still reach the game.
+            if (orbit_stick_look && sensor_pointing &&
+                pad.sample.scheme == galaxy::input::ControlScheme::PlayStation) {
+                binding_sample.axes[2] = 0.0f;
+                binding_sample.axes[3] = 0.0f;
+            }
             galaxy::input::LogicalInput pad_logic = galaxy::input::evaluate_pad_bindings(
-                config.table(pad.sample.scheme), pad.sample, trigger_threshold,
-                previous->pressed, gyro_pointing || touch_pointing);
+                config.table(pad.sample.scheme), binding_sample, trigger_threshold, previous->pressed, sensor_pointing);
             previous->pressed = pad_logic.pressed;
             if (tuning.invert_pointer_y) pad_logic.pointer_y = -pad_logic.pointer_y;
             if (std::fabs(pad_logic.pointer_x) + std::fabs(pad_logic.pointer_y) >
@@ -310,15 +318,6 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     }
     logic = galaxy::input::merge_logical_input(galaxy::input::merge_logical_input(pad_logic_all, keyboard_logic),
                                                frame.extra);
-    if (orbit_stick_look && pad_gyro_pointing && play_context == galaxy::input::PlayContext::Play &&
-        !frame.host_menu) {
-        using galaxy::input::GameInput;
-        const std::uint32_t dpad_mask = galaxy::input::game_input_bit(GameInput::DpadUp) |
-                                        galaxy::input::game_input_bit(GameInput::DpadDown) |
-                                        galaxy::input::game_input_bit(GameInput::DpadLeft) |
-                                        galaxy::input::game_input_bit(GameInput::DpadRight);
-        logic.pressed &= ~dpad_mask;
-    }
     const float pad_pointer_x = pad_logic_all.pointer_x;
     const float pad_pointer_y = pad_logic_all.pointer_y;
     const float keyboard_pointer_x = keyboard_logic.pointer_x;

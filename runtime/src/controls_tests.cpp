@@ -1551,6 +1551,20 @@ void test_playstation_and_steam_schemes() {
                                                                  steam_sample, 0.4f, 0u, true);
         expect(!steam_gyro_on.held(GameInput::DpadLeft), "Steam: the right stick does not snap the D-pad with gyro on");
     }
+    {
+        PadSample ps{};
+        ps.connected = true;
+        ps.scheme = ControlScheme::PlayStation;
+        ps.buttons = pad::bit(pad::kDpadUpBit);
+        ps.axes[static_cast<std::size_t>(PadAxis::RightX)] = -0.9f;
+        const BindingTable ps_table = default_binding_table(ControlScheme::PlayStation);
+        expect(evaluate_pad_bindings(ps_table, ps, 0.4f, 0u, true).held(GameInput::DpadLeft),
+               "PlayStation: the stick still feeds D-pad with gyro on");
+        ps.axes[2] = ps.axes[3] = 0.0f;
+        const LogicalInput buttons_only = evaluate_pad_bindings(ps_table, ps, 0.4f, 0u, true);
+        expect(buttons_only.held(GameInput::DpadUp) && !buttons_only.held(GameInput::DpadLeft),
+               "PlayStation: D-pad buttons stay when the stick is omitted from binding evaluation");
+    }
     for (ControlScheme scheme : {ControlScheme::PlayStation, ControlScheme::Steam}) {
         const SchemeTuning tuning = default_scheme_tuning(scheme);
         expect(tuning.gyro_pointer && tuning.motion_shake == MotionShake::Remote && tuning.vibration &&
