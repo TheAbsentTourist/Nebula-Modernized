@@ -114,6 +114,86 @@ bool settings_pad_toggles_navigates_and_hides_buttons() {
     return ok;
 }
 
+bool settings_pad_unified_pointer_routing() {
+    namespace pad = galaxy::input::settings_pad;
+    using galaxy::input::NativeSettingsOverlayMotion;
+    using galaxy::input::neutralize_native_settings_overlay_motion;
+    galaxy::input::NativeSettingsPadState state;
+    const auto step = [&state](std::uint16_t buttons, bool visible, std::uint64_t ms, bool unified,
+                               float x = 0.0f, float y = 0.0f) {
+        return galaxy::input::native_settings_pad_step(state, buttons, x, y, visible, ms, unified);
+    };
+    const auto only_key = [](const galaxy::input::NativeSettingsPadStep& s, std::uint8_t key) {
+        return s.key_count == 1u && s.keys[0] == key;
+    };
+    bool ok = true;
+    auto s = step(pad::kChord, false, 0u, true);
+    ok &= expect(only_key(s, pad::kKeyToggle) && s.game_buttons == 0u && s.game_neutral,
+                 "unified: View+Menu opens with chord hidden from the game");
+    s = step(0u, true, 5u, true);
+    s = step(pad::kChord, true, 10u, true);
+    ok &= expect(only_key(s, pad::kKeyToggle) && s.game_buttons == 0u && s.game_neutral,
+                 "unified: View+Menu closes from game-drawn menu with chord hidden");
+    s = step(0u, true, 20u, true);
+    s = step(pad::kB, true, 30u, true);
+    ok &= expect(only_key(s, pad::kKeyClose) && s.game_neutral, "unified: B still closes via overlay key");
+    s = step(0u, true, 40u, true);
+    s = step(pad::kStart, true, 50u, true);
+    ok &= expect(only_key(s, pad::kKeyMenu), "unified: Menu/Start still routes to host");
+    s = step(0u, true, 60u, true);
+    s = step(pad::kHome, true, 70u, true);
+    ok &= expect(only_key(s, pad::kKeyHome), "unified: Home still routes to host");
+    s = step(0u, true, 80u, true);
+    s = step(pad::kShoulderLeft, true, 90u, true);
+    ok &= expect(only_key(s, pad::kKeyPreviousPage), "unified: LB still switches tabs");
+    s = step(0u, true, 100u, true);
+    s = step(pad::kShoulderRight, true, 110u, true);
+    ok &= expect(only_key(s, pad::kKeyNextPage), "unified: RB still switches tabs");
+    s = step(0u, true, 120u, true);
+    s = step(pad::kY, true, 130u, true);
+    ok &= expect(only_key(s, pad::kKeyApply), "unified: Y still applies on the host");
+    s = step(0u, true, 140u, true);
+    s = step(pad::kX, true, 150u, true);
+    ok &= expect(only_key(s, pad::kKeyRevert), "unified: X still reverts on the host");
+    s = step(0u, true, 160u, true);
+    s = step(pad::kDown, true, 170u, true);
+    ok &= expect(only_key(s, pad::kKeyDown), "unified: D-pad still navigates on the host");
+    s = step(0u, true, 180u, true);
+    s = step(pad::kA, true, 190u, true);
+    ok &= expect(s.key_count == 0u && s.game_buttons == pad::kA && s.game_neutral,
+                 "unified: A reaches the game for Star Pointer, not kKeyAccept");
+    s = step(pad::kA, true, 200u, true);
+    ok &= expect(s.key_count == 0u && s.game_buttons == pad::kA,
+                 "unified: held A stays on the game for dragging");
+    galaxy::input::NativeSettingsPadState host_state;
+    s = galaxy::input::native_settings_pad_step(host_state, 0u, 0.0f, 0.0f, true, 300u, false);
+    s = galaxy::input::native_settings_pad_step(host_state, pad::kA, 0.0f, 0.0f, true, 310u, false);
+    ok &= expect(only_key(s, pad::kKeyAccept), "non-unified: A still maps to kKeyAccept for host settings");
+
+    NativeSettingsOverlayMotion motion{};
+    motion.axes = {0.5f, -0.4f, 0.8f, -0.7f, 0.3f, 0.2f};
+    motion.gyro_x = 0.11f;
+    motion.gyro_y = -0.22f;
+    motion.touch_dx = 3.0f;
+    motion.touch_dy = -4.0f;
+    motion.shake_remote = true;
+    motion.shake_nunchuk = true;
+    neutralize_native_settings_overlay_motion(motion, true);
+    ok &= expect_close(motion.axes[0], 0.0f, 1e-6f, "unified motion: left stick X cleared") &&
+           expect_close(motion.axes[1], 0.0f, 1e-6f, "unified motion: left stick Y cleared") &&
+           expect_close(motion.axes[2], 0.8f, 1e-6f, "unified motion: right stick X kept") &&
+           expect_close(motion.axes[3], -0.7f, 1e-6f, "unified motion: right stick Y kept") &&
+           expect_close(motion.gyro_x, 0.11f, 1e-6f, "unified motion: gyro X kept") &&
+           expect_close(motion.gyro_y, -0.22f, 1e-6f, "unified motion: gyro Y kept") &&
+           expect_close(motion.touch_dx, 3.0f, 1e-6f, "unified motion: touch dx kept") &&
+           expect_close(motion.touch_dy, -4.0f, 1e-6f, "unified motion: touch dy kept") &&
+           motion.shake_remote && motion.shake_nunchuk;
+    neutralize_native_settings_overlay_motion(motion, false);
+    ok &= expect_close(motion.axes[2], 0.0f, 1e-6f, "full neutral: right stick cleared") &&
+           expect_close(motion.gyro_x, 0.0f, 1e-6f, "full neutral: gyro cleared") && !motion.shake_remote;
+    return ok;
+}
+
 bool normalizes_xinput_axes() {
     constexpr std::int16_t kDeadzone = 7849;
     return expect(
@@ -479,7 +559,10 @@ bool real_wiimote_handoff() {
 int main(int argc, char** argv) {
     bool ok = true;
     const bool base_only = argc > 1 && std::string_view(argv[1]) == "--base";
-    if (!base_only) ok &= settings_pad_toggles_navigates_and_hides_buttons();
+    if (!base_only) {
+        ok &= settings_pad_toggles_navigates_and_hides_buttons();
+        ok &= settings_pad_unified_pointer_routing();
+    }
     ok &= normalizes_xinput_axes();
     ok &= player_buttons_are_bits();
     ok &= virtual_pointer_and_motion();
