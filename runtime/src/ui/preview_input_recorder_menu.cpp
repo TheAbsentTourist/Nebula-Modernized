@@ -3,7 +3,6 @@
 
 #include "galaxy/native_settings_pad.h"
 #include "galaxy/preview_input_rec_run.h"
-#include "galaxy/preview_recorder_run.h"
 #include "galaxy/virtual_keys.h"
 #include <atomic>
 #include <cstdio>
@@ -49,8 +48,7 @@ void close() noexcept { s_open.store(false, std::memory_order_relaxed); }
 bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::preview_input_rec::running(); }
 
 bool fill(render::NativeSettingsView& view) {
-    // The run hides the scene's overlays while it captures clip frames, but the recorder's own bar stays: it is how the
-    // player sees that recording runs and saves or cancels it.
+    // The recorder status bar stays visible while input script capture runs so the player can save or cancel.
     if (!up()) return false;
     std::string line;
     if (!galaxy::preview_input_rec::live_status(line)) {
