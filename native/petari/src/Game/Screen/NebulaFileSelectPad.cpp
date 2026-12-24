@@ -1,6 +1,7 @@
 #include "Game/Screen/NebulaFileSelectPad.hpp"
 
-#include "Game/LiveActor/Nerve.hpp"
+#include "Game/LiveActor/LiveActorGroup.hpp"
+#include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
@@ -123,8 +124,8 @@ void offerCornerButtons(NebulaFileSelectButton* pQuit, NebulaFileSelectButton* p
     }
 }
 
-void updateMenuFocus(FileSelector* pSelector) {
-    if (!NebulaMenuFocus::isActive() || !pSelector->isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
+void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
+    if (!NebulaMenuFocus::isActive() || !isChoosing) {
         pSelector->mFocusWanted = nullptr;
         return;
     }
@@ -169,8 +170,8 @@ void updateMenuFocus(FileSelector* pSelector) {
     }
 }
 
-void handlePadShortcuts(FileSelector* pSelector) {
-    if (!pSelector->isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
+void handlePadShortcuts(FileSelector* pSelector, bool isChoosing) {
+    if (!isChoosing) {
         return;
     }
     if (pSelector->mIsAskingQuit || pSelector->mSettingsFrames >= 0) {

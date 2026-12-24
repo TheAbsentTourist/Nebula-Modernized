@@ -56,7 +56,6 @@ namespace {
     // The save's user files (SaveDataHandler's cUserFiles).
     const s32 cUserFileNum = 6;
     const f32 cSlopeDegree = 20.0f;
-    const f32 cItemPosRadius = 5000.0f;
     const f32 cSelectEffectOffset = 1000.0f;
     const char* const cLuigiNameMessageID = "System_FileSelect_Icon001";
     const char* const cMarioNameMessageID = "System_FileSelect_Icon000";
@@ -398,7 +397,7 @@ void FileSelector::offerFilesToMenuFocus() {
             NebulaMenuFocus::offerTarget(pItem, screen);
         }
     }
-    NebulaFileSelectPad::updateMenuFocus(this);
+    NebulaFileSelectPad::updateMenuFocus(this, isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)));
 }
 
 // The quit question; true while it holds the file select.
@@ -1135,7 +1134,7 @@ void FileSelector::exeFileSelect() {
         if (updateQuitQuestion() || updateSettings()) {
             return;
         }
-        NebulaFileSelectPad::handlePadShortcuts(this);
+        NebulaFileSelectPad::handlePadShortcuts(this, true);
         offerFilesToMenuFocus();
         updateFileInfo();
     }
