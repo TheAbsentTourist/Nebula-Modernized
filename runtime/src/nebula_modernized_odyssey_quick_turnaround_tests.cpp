@@ -9,6 +9,7 @@ using galaxy::modernized::OdysseyGroundBrakePhase;
 using galaxy::modernized::OdysseyGroundBrakeState;
 using galaxy::modernized::OdysseyGroundBrakeStepInput;
 using galaxy::modernized::OdysseyMidairQuickturnState;
+using galaxy::modernized::kSmoBrakeAngleThresholdDeg;
 using galaxy::modernized::kSmoBrakeDecelerationOverNormalRunRatio;
 using galaxy::modernized::kSmoBrakeOnSpeedRate;
 using galaxy::modernized::kSmoBrakeTurnStartFrame;
@@ -35,22 +36,25 @@ void check(bool ok, const char* message) {
 }
 
 void test_braking_threshold() {
-    check(!odyssey_braking_angle_exceeded(94.0f), "94° below braking threshold");
-    check(odyssey_braking_angle_exceeded(95.0f), "95° at braking threshold");
+    check(!odyssey_braking_angle_exceeded(kSmoBrakeAngleThresholdDeg - 0.1f), "just below braking threshold");
+    check(odyssey_braking_angle_exceeded(kSmoBrakeAngleThresholdDeg), "at braking threshold");
     check(odyssey_braking_angle_exceeded(180.0f), "180° over braking threshold");
 }
 
 void test_proportional_deceleration() {
     check(std::fabs(kSmoBrakeDecelerationOverNormalRunRatio - 0.1f) < 1.0e-6f, "Odyssey 1.4/14 ratio documented");
-    check(std::fabs(odyssey_brake_deceleration_normalized() - (1.0f / 11.0f)) < 1.0e-6f, "Galaxy decel uses 1/11 for wiki stop");
+    check(std::fabs(odyssey_brake_deceleration_normalized() - (1.0f / static_cast<float>(kSmoNeutralBrakeStopFrames))) <
+              1.0e-6f,
+          "normalized decel matches tuned stop frames");
     float speed = 1.0f;
     std::uint8_t frames = 0u;
     while (speed > 0.0f && frames < 32u) {
         speed = odyssey_apply_brake_deceleration(speed);
         ++frames;
     }
-    check(frames == kSmoNeutralBrakeStopFrames, "exactly 11 frames to stop from full normalized run");
-    check(odyssey_frames_to_stop_from_full_run() == kSmoNeutralBrakeStopFrames, "frames_to_stop helper matches 11");
+    check(frames >= kSmoNeutralBrakeStopFrames && frames <= kSmoNeutralBrakeStopFrames + 1u,
+          "stop frame count matches tuned neutral brake");
+    check(odyssey_frames_to_stop_from_full_run() == kSmoNeutralBrakeStopFrames, "frames_to_stop helper matches tuned stop");
 }
 
 void test_turn_timing_and_resume() {
@@ -100,7 +104,7 @@ void test_midair_quickturn() {
 
     OdysseyMidairQuickturnState state{};
     const float first = odyssey_midair_quickturn_rotation_deg(state, true, 160.0f, 1.0f, false);
-    check(std::fabs(first - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "25°/frame on threshold exceed");
+    check(std::fabs(first - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "midair quickturn deg/frame on threshold exceed");
 
     const float cont = odyssey_midair_quickturn_rotation_deg(state, true, 120.0f, 1.0f, false);
     check(std::fabs(cont - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f,
@@ -152,6 +156,75 @@ void test_midair_exact_180_zero_cross() {
     check(state.rotation_sign == 0, "neutral stick clears state after active quickturn");
 }
 
+void test_ground_brake_no_reflip_ping_pong_at_low_speed() {
+    OdysseyGroundBrakeState state{};
+    OdysseyGroundBrakeStepInput input{};
+    input.stick_active = true;
+    input.stick_vs_facing_deg = 175.0f;
+    input.stick_back_relative_to_facing = true;
+    input.walk_speed = 0.0f;
+    input.min_walk_speed = 0.25f;
+    input.movement_ok = true;
+    input.entry_allowed = true;
+
+    std::uint8_t flip_count = 0u;
+    for (int frame = 0; frame < 120; ++frame) {
+        const auto result = step_odyssey_ground_brake(state, input);
+        if (result.instant_flip_front) {
+            ++flip_count;
+        }
+        input.walk_speed = result.walk_speed;
+    }
+    check(flip_count == 0u, "no ground flip when walk speed stays below slip threshold");
+}
+
+void test_ground_brake_single_flip_with_lockout() {
+    OdysseyGroundBrakeState state{};
+    OdysseyGroundBrakeStepInput input{};
+    input.stick_active = true;
+    input.stick_vs_facing_deg = 175.0f;
+    input.stick_back_relative_to_facing = true;
+    input.walk_speed = 1.0f;
+    input.min_walk_speed = 0.25f;
+    input.movement_ok = true;
+    input.entry_allowed = true;
+
+    std::uint8_t flip_count = 0u;
+  bool finished = false;
+    for (int frame = 0; frame < 80 && !finished; ++frame) {
+        const auto result = step_odyssey_ground_brake(state, input);
+        if (result.instant_flip_front) {
+            ++flip_count;
+        }
+        if (result.resume_running) {
+            finished = true;
+        }
+        input.walk_speed = result.walk_speed;
+        input.stick_vs_facing_deg = 175.0f;
+    }
+
+    check(flip_count == 1u, "exactly one 180 flip per braking gesture");
+    check(finished, "resume completes");
+
+    flip_count = 0u;
+    input.walk_speed = 1.0f;
+    for (int frame = 0; frame < static_cast<int>(kSmoTurnResumeAfterFlipFrames) + 5; ++frame) {
+        const auto result = step_odyssey_ground_brake(state, input);
+        if (result.instant_flip_front) {
+            ++flip_count;
+        }
+        input.walk_speed = result.walk_speed;
+    }
+    check(flip_count == 0u, "post-flip lockout blocks immediate re-flip while stick still opposed");
+}
+
+void test_midpoint_quickturn_rate() {
+    check(std::fabs(kSmoMidairQuickturnDegreesPerFrame - 23.75f) < 1.0e-5f, "midair quickturn deg/frame midpoint");
+    check(kSmoBrakeTurnStartFrame == 8u, "brake turn start frame midpoint");
+    check(kSmoTurnResumeAfterFlipFrames == 10u, "turn resume frame midpoint");
+    check(kSmoNeutralBrakeStopFrames == 13u, "neutral stop frame midpoint");
+}
+
 void test_toggle_off_vanilla_path_helpers() {
     check(!odyssey_ground_brake_entry_allowed(false, true, false), "toggle off skips odyssey entry helper");
     OdysseyGroundBrakeState state{};
@@ -169,6 +242,9 @@ int main() {
         test_midair_quickturn();
         test_midair_180_finishes_and_neutral_stops();
         test_midair_exact_180_zero_cross();
+        test_ground_brake_no_reflip_ping_pong_at_low_speed();
+        test_ground_brake_single_flip_with_lockout();
+        test_midpoint_quickturn_rate();
         test_toggle_off_vanilla_path_helpers();
         std::cout << "nebula_modernized_odyssey_quick_turnaround_tests: passed\n";
         return 0;

@@ -13,39 +13,91 @@ inline constexpr float kPi = 3.14159265f;
 inline constexpr float kDegToRad = kPi / 180.0f;
 inline constexpr float kRadToDeg = 180.0f / kPi;
 
-// Running turn (verbatim °/frame from smo.wiki/Running).
-inline constexpr float kRunningTurnCapDegMin = 6.5f;
-inline constexpr float kRunningTurnCapDegMax = 8.5f;
+inline constexpr float midpoint(float galaxy_vanilla, float odyssey) {
+    return (galaxy_vanilla + odyssey) * 0.5f;
+}
+
+inline constexpr std::uint8_t midpoint_u8(std::uint8_t galaxy_vanilla, std::uint8_t odyssey) {
+    return static_cast<std::uint8_t>((static_cast<unsigned>(galaxy_vanilla) + static_cast<unsigned>(odyssey) + 1u) / 2u);
+}
+
+// --- Galaxy vanilla references (Super Mario Galaxy, MarioConst / procMove) ---
+inline constexpr float kGalaxyVanillaTurnAngleSpeed2Rad = 0.15f;         // mTurnAngleSpeed2 at fast run
+inline constexpr float kGalaxyVanillaTurnAngleSpeedSlowWalkRad = 0.04f;  // mTurnAngleSpeedSlowWalk
+inline constexpr float kGalaxyVanillaMaxTurnSnapDeg = 22.5f;             // vecBlendSphere fallback step
+inline constexpr float kGalaxyVanillaPivotEnterStickAngleDeg = 90.0f;    // large standstill turn threshold
+inline constexpr std::uint8_t kGalaxyVanillaStandingTurnFrames = 10u;   // mStandingTurnTime
+inline constexpr std::uint8_t kGalaxyVanillaPivotWaitFrames = 0u;      // no Odyssey-style pivot wait
+inline constexpr float kGalaxyVanillaPivotAngularScale = 0.1f;          // ~1 / mStandingTurnTime
+inline constexpr float kGalaxyVanillaAirAccelRatioUnified = 1.0f;      // no directional vectoring
+inline constexpr float kGalaxyVanillaMidairSoftCapDegMaxRad = 0.15f;     // ~mTurnAngleSpeed2 rad cap
+
+// --- Odyssey references (smo.wiki verbatim, pre-retune) ---
+inline constexpr float kOdysseyRunningTurnCapDegMin = 6.5f;
+inline constexpr float kOdysseyRunningTurnCapDegMax = 8.5f;
 inline constexpr float kRunningTurnOdysseySpeedLowUfr = 14.0f;
 inline constexpr float kRunningTurnOdysseySpeedHighUfr = 16.0f;
 inline constexpr float kRunningTurnOdysseyCapLerpPivot = 22.5f;
-inline constexpr float kRunningTurnStickAlignDeadzoneDeg = 0.5f;
-inline constexpr float kRunningTurnRampZone1MaxDeg = 45.0f;
-inline constexpr float kRunningTurnRampZone2MaxDeg = 95.0f;
-inline constexpr float kRunningTurnRampSlowDivisor = 20.0f;
-inline constexpr float kRunningTurnRampFastDivisor = 5.0f;
+inline constexpr float kOdysseyRunningTurnStickAlignDeadzoneDeg = 0.5f;
+inline constexpr float kOdysseyRunningTurnRampZone1MaxDeg = 45.0f;
+inline constexpr float kOdysseyRunningTurnRampZone2MaxDeg = 95.0f;
+inline constexpr float kOdysseyRunningTurnRampSlowDivisor = 20.0f;
+inline constexpr float kOdysseyRunningTurnRampFastDivisor = 5.0f;
+inline constexpr std::uint8_t kOdysseyPivotWaitFrames = 2u;
+inline constexpr std::uint8_t kOdysseyPivotMaxFrames = 10u;
+inline constexpr float kOdysseyPivotAngularScale = 0.1f;
+inline constexpr float kOdysseyPivotSnapThresholdDeg = 5.0f;
+inline constexpr float kOdysseyPivotEnterStickAngleDeg = 95.0f;
+inline constexpr float kOdysseyMidairQuickTurnStickAngleDeg = 135.0f;
+inline constexpr float kOdysseyMidairSoftCapStickScale = 7.5f;
+inline constexpr float kOdysseyMidairSoftCapDegMin = 1.5f;
+inline constexpr float kOdysseyMidairSoftCapDegMax = 6.0f;
+inline constexpr float kOdysseyMidairRampDivisor = 20.0f;
+inline constexpr float kOdysseyMidairDecayDegPerFrameSq = 2.5f;
+inline constexpr float kOdysseyMidairNeutralDecayDegPerFrame = 0.6f;
+inline constexpr float kOdysseyMidairNeutralStickDeadzoneDeg = 1.0f;
+inline constexpr float kOdysseyAirAccelRatioForward = 0.5f;
+inline constexpr float kOdysseyAirAccelRatioBackward = 1.0f;
+inline constexpr float kOdysseyAirAccelRatioSideways = 0.3f;
 
-// Standstill pivot (verbatim frames / multipliers from smo.wiki/Pivot).
-inline constexpr std::uint8_t kPivotWaitFrames = 2u;
-inline constexpr std::uint8_t kPivotMaxFrames = 10u;
-inline constexpr float kPivotAngularScale = 0.1f;
-inline constexpr float kPivotSnapThresholdDeg = 5.0f;
-inline constexpr float kPivotEnterStickAngleDeg = 95.0f;
+// --- Active tuned values: halfway between Galaxy vanilla and Odyssey ---
+inline constexpr float kGalaxyRunningTurnCapDegFast = kGalaxyVanillaTurnAngleSpeed2Rad * kRadToDeg;
+inline constexpr float kGalaxyRunningTurnCapDegSlow = kGalaxyVanillaTurnAngleSpeedSlowWalkRad * kRadToDeg;
+inline constexpr float kGalaxyMidairSoftCapDegMax = kGalaxyVanillaMidairSoftCapDegMaxRad * kRadToDeg;
 
-// Midair facing (verbatim from smo.wiki/Midair_facing_angle); quickturn ≥135° owned elsewhere.
-inline constexpr float kMidairQuickTurnStickAngleDeg = 135.0f;
-inline constexpr float kMidairSoftCapStickScale = 7.5f;
-inline constexpr float kMidairSoftCapDegMin = 1.5f;
-inline constexpr float kMidairSoftCapDegMax = 6.0f;
-inline constexpr float kMidairRampDivisor = 20.0f;
-inline constexpr float kMidairDecayDegPerFrameSq = 2.5f;
-inline constexpr float kMidairNeutralDecayDegPerFrame = 0.6f;
-inline constexpr float kMidairNeutralStickDeadzoneDeg = 1.0f;
+// std::clamp(..., min, max): min pairs Galaxy/Odyssey slow-end caps; max pairs fast-end caps.
+inline constexpr float kRunningTurnCapDegMin = midpoint(kGalaxyRunningTurnCapDegSlow, kOdysseyRunningTurnCapDegMin);
+inline constexpr float kRunningTurnCapDegMax = midpoint(kGalaxyRunningTurnCapDegFast, kOdysseyRunningTurnCapDegMax);
+inline constexpr float kRunningTurnStickAlignDeadzoneDeg = kOdysseyRunningTurnStickAlignDeadzoneDeg;
+inline constexpr float kRunningTurnRampZone1MaxDeg = kOdysseyRunningTurnRampZone1MaxDeg;
+inline constexpr float kRunningTurnRampZone2MaxDeg = kOdysseyRunningTurnRampZone2MaxDeg;
+inline constexpr float kRunningTurnRampSlowDivisor =
+    midpoint(static_cast<float>(kGalaxyVanillaStandingTurnFrames), kOdysseyRunningTurnRampSlowDivisor);
+inline constexpr float kRunningTurnRampFastDivisor =
+    midpoint(static_cast<float>(kGalaxyVanillaStandingTurnFrames) * 0.5f, kOdysseyRunningTurnRampFastDivisor);
 
-// Air vectoring acceleration ratios (verbatim from smo.wiki/Vectoring).
-inline constexpr float kAirAccelRatioForward = 0.5f;
-inline constexpr float kAirAccelRatioBackward = 1.0f;
-inline constexpr float kAirAccelRatioSideways = 0.3f;
+inline constexpr std::uint8_t kPivotWaitFrames = midpoint_u8(kGalaxyVanillaPivotWaitFrames, kOdysseyPivotWaitFrames);
+inline constexpr std::uint8_t kPivotMaxFrames =
+    midpoint_u8(kGalaxyVanillaStandingTurnFrames, kOdysseyPivotMaxFrames);
+inline constexpr float kPivotAngularScale = midpoint(kGalaxyVanillaPivotAngularScale, kOdysseyPivotAngularScale);
+inline constexpr float kPivotSnapThresholdDeg = kOdysseyPivotSnapThresholdDeg;
+inline constexpr float kPivotEnterStickAngleDeg =
+    midpoint(kGalaxyVanillaPivotEnterStickAngleDeg, kOdysseyPivotEnterStickAngleDeg);
+
+inline constexpr float kMidairQuickTurnStickAngleDeg = kOdysseyMidairQuickTurnStickAngleDeg;
+inline constexpr float kMidairSoftCapStickScale = kOdysseyMidairSoftCapStickScale;
+inline constexpr float kMidairSoftCapDegMin = kOdysseyMidairSoftCapDegMin;
+inline constexpr float kMidairSoftCapDegMax = midpoint(kGalaxyMidairSoftCapDegMax, kOdysseyMidairSoftCapDegMax);
+inline constexpr float kMidairRampDivisor = kOdysseyMidairRampDivisor;
+inline constexpr float kMidairDecayDegPerFrameSq = kOdysseyMidairDecayDegPerFrameSq;
+inline constexpr float kMidairNeutralDecayDegPerFrame = kOdysseyMidairNeutralDecayDegPerFrame;
+inline constexpr float kMidairNeutralStickDeadzoneDeg = kOdysseyMidairNeutralStickDeadzoneDeg;
+
+inline constexpr float kAirAccelRatioForward = midpoint(kGalaxyVanillaAirAccelRatioUnified, kOdysseyAirAccelRatioForward);
+inline constexpr float kAirAccelRatioBackward =
+    midpoint(kGalaxyVanillaAirAccelRatioUnified, kOdysseyAirAccelRatioBackward);
+inline constexpr float kAirAccelRatioSideways =
+    midpoint(kGalaxyVanillaAirAccelRatioUnified, kOdysseyAirAccelRatioSideways);
 
 // Galaxy horizontal speed at full run uses mWalkSpeed (ratio) * mWalkSpeed table (13 u/fr) ≈ Odyssey 14 u/fr at stick 1.
 inline constexpr float kGalaxyFullRunSpeedUfr = 13.0f;
@@ -167,12 +219,15 @@ struct PivotState {
     bool active = false;
     std::uint8_t wait_frames = 0u;
     std::uint8_t pivot_frame = 0u;
+    // Signed stick-vs-facing angle captured when the pivot begins; constant per pivot gesture.
+    float latched_angle_diff_deg = 0.0f;
 };
 
 inline void reset_pivot_state(PivotState& state) {
     state.active = false;
     state.wait_frames = 0u;
     state.pivot_frame = 0u;
+    state.latched_angle_diff_deg = 0.0f;
 }
 
 struct PivotStep {
@@ -201,6 +256,10 @@ inline PivotStep step_pivot(PivotState& state, float angle_diff_deg) {
         return step;
     }
 
+    if (state.latched_angle_diff_deg == 0.0f) {
+        state.latched_angle_diff_deg = angle_diff_deg;
+    }
+
     if (state.pivot_frame >= kPivotMaxFrames) {
         step.rotation_deg = angle_diff_deg;
         step.snapped = true;
@@ -210,22 +269,36 @@ inline PivotStep step_pivot(PivotState& state, float angle_diff_deg) {
     }
 
     state.pivot_frame = static_cast<std::uint8_t>(state.pivot_frame + 1u);
-    step.rotation_deg = kPivotAngularScale * static_cast<float>(state.pivot_frame) * angle_diff_deg;
 
-    if (abs_deg(step.rotation_deg) >= abs_diff - kPivotSnapThresholdDeg) {
+    // Odyssey pivot advances at kPivotAngularScale * latchedAngle per frame; apply that increment only (not cumulative
+    // total), so rotating the facing vector each frame cannot overshoot and flip the signed angle.
+    const float frame_step_deg = kPivotAngularScale * state.latched_angle_diff_deg;
+    const float cumulative_after_deg = static_cast<float>(state.pivot_frame) * frame_step_deg;
+    const float latched_abs = abs_deg(state.latched_angle_diff_deg);
+    const float remaining_latched =
+        latched_abs - abs_deg(cumulative_after_deg - frame_step_deg);
+
+    if (remaining_latched <= kPivotSnapThresholdDeg ||
+        abs_deg(cumulative_after_deg) >= latched_abs - kPivotSnapThresholdDeg) {
         step.rotation_deg = angle_diff_deg;
         step.snapped = true;
         step.finished = true;
         reset_pivot_state(state);
+        return step;
     }
+
+    const float max_step_this_frame =
+        std::max(kPivotSnapThresholdDeg, std::min(abs_deg(frame_step_deg), abs_diff));
+    step.rotation_deg = (frame_step_deg >= 0.0f ? 1.0f : -1.0f) * max_step_this_frame;
 
     return step;
 }
 
-inline void begin_pivot(PivotState& state) {
+inline void begin_pivot(PivotState& state, float angle_diff_deg) {
     state.active = true;
     state.wait_frames = kPivotWaitFrames;
     state.pivot_frame = 0u;
+    state.latched_angle_diff_deg = angle_diff_deg;
 }
 
 struct MidairFacingState {

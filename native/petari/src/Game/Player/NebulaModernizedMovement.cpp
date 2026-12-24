@@ -23,6 +23,9 @@ namespace {
         state.active = mario.mModernizedPivotActive;
         state.wait_frames = mario.mModernizedPivotWaitFrames;
         state.pivot_frame = mario.mModernizedPivotFrame;
+        if (state.active) {
+            state.latched_angle_diff_deg = mario.mModernizedRunningTurnSpeedDeg;
+        }
         return state;
     }
 
@@ -30,6 +33,9 @@ namespace {
         mario.mModernizedPivotActive = state.active;
         mario.mModernizedPivotWaitFrames = state.wait_frames;
         mario.mModernizedPivotFrame = state.pivot_frame;
+        if (state.active) {
+            mario.mModernizedRunningTurnSpeedDeg = state.latched_angle_diff_deg;
+        }
     }
 
     float horizontalForwardSpeedUfr(const Mario& mario) {
@@ -73,14 +79,24 @@ namespace {
 
     void loadOdysseyGroundBrakeState(const Mario& mario, OdysseyGroundBrakeState& state) {
         state.phase = static_cast<OdysseyGroundBrakePhase>(mario.mModernizedOdysseyBrakePhase);
-        state.phaseFrame = mario.mModernizedOdysseyBrakePhaseFrame;
         state.entrySpeed = mario.mModernizedOdysseyBrakeEntrySpeed;
         state.turnResumeSpeed = mario.mModernizedOdysseyTurnResumeSpeed;
+        if (state.phase == OdysseyGroundBrakePhase::Idle) {
+            state.postFlipLockoutFrames = mario.mModernizedOdysseyBrakePhaseFrame;
+            state.phaseFrame = 0u;
+        } else {
+            state.phaseFrame = mario.mModernizedOdysseyBrakePhaseFrame;
+            state.postFlipLockoutFrames = 0u;
+        }
     }
 
     void storeOdysseyGroundBrakeState(Mario& mario, const OdysseyGroundBrakeState& state) {
         mario.mModernizedOdysseyBrakePhase = static_cast<u8>(state.phase);
-        mario.mModernizedOdysseyBrakePhaseFrame = state.phaseFrame;
+        if (state.phase == OdysseyGroundBrakePhase::Idle) {
+            mario.mModernizedOdysseyBrakePhaseFrame = state.postFlipLockoutFrames;
+        } else {
+            mario.mModernizedOdysseyBrakePhaseFrame = state.phaseFrame;
+        }
         mario.mModernizedOdysseyBrakeEntrySpeed = state.entrySpeed;
         mario.mModernizedOdysseyTurnResumeSpeed = state.turnResumeSpeed;
     }
@@ -169,19 +185,19 @@ bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& 
         return false;
     }
 
-    galaxy_snappier::PivotState pivot = loadPivotState(mario);
-    if (!pivot.active) {
-        galaxy_snappier::begin_pivot(pivot);
-    }
-
     Vec3f frontOnShadow{};
     MR::vecKillElement(mario.mFrontVec, *mario.getGravityVec(), &frontOnShadow);
     MR::normalizeOrZero(&frontOnShadow);
 
-    const float turnSign = turnSignTowardStick(mario, frontOnShadow, moveDirOnShadow);
-    const float angleDiffDeg = turnSign * turnDeg;
+    const float signedAngleDeg =
+        MR::diffAngleSignedHorizontal(frontOnShadow, moveDirOnShadow, *mario.getGravityVec()) * galaxy_snappier::kRadToDeg;
 
-    const galaxy_snappier::PivotStep pivotStep = galaxy_snappier::step_pivot(pivot, angleDiffDeg);
+    galaxy_snappier::PivotState pivot = loadPivotState(mario);
+    if (!pivot.active) {
+        galaxy_snappier::begin_pivot(pivot, signedAngleDeg);
+    }
+
+    const galaxy_snappier::PivotStep pivotStep = galaxy_snappier::step_pivot(pivot, signedAngleDeg);
     storePivotState(mario, pivot);
 
     applyYawRotationRadians(mario, pivotStep.rotation_deg * galaxy_snappier::kDegToRad, keepFront);
