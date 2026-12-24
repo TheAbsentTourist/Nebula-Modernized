@@ -4,8 +4,7 @@
 #include <galaxy/smo_snappier_movement.h>
 
 #include <cstdint>
-
-struct Vec3f;
+#include <nebula_geometry.hpp>
 
 class Mario;
 class MarioActor;
