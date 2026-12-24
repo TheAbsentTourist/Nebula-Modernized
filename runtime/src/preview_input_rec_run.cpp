@@ -15,6 +15,12 @@
 #include <filesystem>
 #include <mutex>
 
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+#include <atomic>
+#include <chrono>
+#include <thread>
+#endif
+
 namespace galaxy::preview_input_rec {
 namespace {
 
@@ -95,18 +101,20 @@ bool save_script() noexcept {
     return galaxy::io::write_file_atomically(path, json);
 }
 
-void finish(const bool saved) {
+void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
     restore_settings();
     galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
     galaxy::ui::preview_recorder::request_release_preview_camera();
     galaxy::preview_scene_pose::clear();
     g_ending.store(true, std::memory_order_release);
     g_resets_asked.fetch_add(1u, std::memory_order_release);
-    if (void (*ended)(bool) = g_state.options.ended; ended != nullptr) {
-        ended(saved);
-    }
+    void (*ended)(bool) = g_state.options.ended;
     g_running.store(false, std::memory_order_release);
     g_stop.store(false, std::memory_order_relaxed);
+    lock.unlock();
+    if (ended != nullptr) {
+        ended(saved);
+    }
 }
 
 }  // namespace
@@ -161,8 +169,11 @@ void abort_run() noexcept {
     if (!running()) {
         return;
     }
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    finish(false);
+    try {
+        std::unique_lock<std::mutex> lock(g_mutex);
+        finish(lock, false);
+    } catch (...) {
+    }
 }
 
 bool gameplay_input_active() noexcept {
@@ -192,9 +203,9 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
     if (!running()) {
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
-    const std::lock_guard<std::mutex> lock(g_mutex);
+    std::unique_lock<std::mutex> lock(g_mutex);
     if (g_stop.load(std::memory_order_relaxed) && g_state.phase != Phase::Done) {
-        finish(save_script());
+        finish(lock, save_script());
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
     ++g_state.phase_frames;
@@ -230,7 +241,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         } else if (!g_state.arrived && current_stage == galaxy::ui::preview_recorder::kRecordStageId) {
             g_state.arrived = true;
         } else if (g_state.phase_frames >= kArriveFrames || g_state.phase_frames >= kPlayWaitFrames) {
-            finish(false);
+            finish(lock, false);
         }
         break;
     case Phase::Position:
@@ -247,14 +258,14 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
             g_state.record_frame = 0u;
             g_state.script.keys.clear();
         } else if (g_state.phase_frames >= kPoseWaitFrames) {
-            finish(false);
+            finish(lock, false);
         }
         break;
     case Phase::Record:
         ++g_state.record_frame;
         if (g_state.record_frame >= kMaxRecordFrames) {
             g_state.phase = Phase::Done;
-            finish(save_script());
+            finish(lock, save_script());
         }
         break;
     case Phase::Done:
@@ -323,5 +334,46 @@ bool live_status(std::string& line) noexcept {
     }
     return true;
 }
+
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+namespace galaxy::preview_input_rec::testing {
+
+bool probe_abort_unlocks_before_ended(galaxy::preview_rec::testing::EndedProbe& out) noexcept {
+    out = {};
+    if (running()) {
+        return false;
+    }
+    std::atomic<bool> ended_ran{false};
+    Options options;
+    options.target.setting_key = "movement.quick_turnaround";
+    options.target.state = "on";
+    options.ended = [&out, &ended_ran](bool) {
+        out.running_before_ended = running();
+        out.run_mutex_free_in_ended = g_mutex.try_lock();
+        if (out.run_mutex_free_in_ended) {
+            g_mutex.unlock();
+        }
+        std::string line;
+        out.live_progress_in_ended = live_status(line);
+        out.abort_reentrant_in_ended = false;
+        abort_run();
+        ended_ran.store(true, std::memory_order_release);
+    };
+    if (!start(options)) {
+        return false;
+    }
+    std::thread hold_run_mutex([&out]() {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        out.hold_thread_locked = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds{30});
+    });
+    abort_run();
+    hold_run_mutex.join();
+    return ended_ran.load(std::memory_order_acquire) && !out.running_before_ended && out.run_mutex_free_in_ended &&
+           !out.live_progress_in_ended && !out.abort_reentrant_in_ended;
+}
+
+}  // namespace galaxy::preview_input_rec::testing
+#endif
 
 }  // namespace galaxy::preview_input_rec

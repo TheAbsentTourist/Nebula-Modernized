@@ -5076,7 +5076,7 @@ bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::Clip
     options.ended = [](bool saved) {
         log_line("host:", saved ? "input script saved" : "input script recording stopped");
         galaxy::ui::preview_input_recorder_menu::close();
-        galaxy::render::native_settings_input(galaxy::render::NativeSettingsInput::Close, 0);
+        galaxy::render::request_native_settings_close();
     };
     if (!galaxy::preview_input_rec::start(options)) return false;
     galaxy::ui::preview_input_recorder_menu::open();
@@ -5094,7 +5094,7 @@ bool start_preview_recording_here() {
     options.ended = [](bool complete) {
         log_line("host:", complete ? "preview recording finished" : "preview recording stopped");
         galaxy::ui::preview_recorder_menu::close();
-        galaxy::render::native_settings_input(galaxy::render::NativeSettingsInput::Close, 0);
+        galaxy::render::request_native_settings_close();
     };
     if (!galaxy::preview_rec::start(options)) return false;
     galaxy::ui::preview_recorder_menu::open();

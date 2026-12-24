@@ -383,6 +383,8 @@ struct NativeSettingsView {
 // host extension holds, galaxy::extensions::holds_menus).
 enum class NativeSettingsInput : unsigned { Open = 1, Close, SelectPage, SelectRow, Change, Apply, Revert, Press, MoveMod, SetValue, CloseUnseen };
 void native_settings_input(NativeSettingsInput input, int arg);
+// Close the overlay when nothing still needs Escape routed through recorder abort logic (preview recording ended, etc.).
+void request_native_settings_close();
 void native_settings_reopen_held();
 
 // GPU time by pass (the settings overlay's SYSTEM page): off at every start; while it is on, the renderer writes a timestamp at
