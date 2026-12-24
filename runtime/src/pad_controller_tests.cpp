@@ -851,12 +851,12 @@ void test_device_list() {
     expect(!list.entries[0].active && !list.entries[1].active && !list.entries[2].active && list.entries[3].active &&
                !list.entries[4].active,
            "the active controller is marked");
+    expect(list.entries[3].key == DeviceKey{ControlScheme::PlayStation, 1}, "entries carry scheme and slot");
     const std::array<ControllerInfo, 1> classic2015{
         controller(ControlScheme::Steam, 0, ControllerLink::Wireless, "Steam Controller (2015)"),
     };
     build_device_list(classic2015, std::nullopt, list);
     expect(label_of(list, 1) == "Steam Controller (2015) (wireless)", "2015 Steam Controller keeps the link suffix");
-    expect(list.entries[3].key == DeviceKey{ControlScheme::PlayStation, 1}, "entries carry scheme and slot");
 
     build_device_list(mixed, DeviceKey{ControlScheme::Keyboard, kKeyboardSlot}, list);
     expect(list.entries[0].active && !list.entries[1].active, "the keyboard can be the active device");
