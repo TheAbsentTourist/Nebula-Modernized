@@ -7,6 +7,7 @@
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 #include <Game/Ui/Pane.hpp>
+#include "Game/System/NebulaHost.hpp"
 #include "Game/System/NebulaInput.hpp"
 #include "Game/Util/Array.hpp"
 
@@ -101,6 +102,35 @@ namespace {
     void toVector(Direction direction, f32* pX, f32* pY) {
         *pX = direction == NebulaMenuFocus::Direction_Right ? 1.0f : direction == NebulaMenuFocus::Direction_Left ? -1.0f : 0.0f;
         *pY = direction == NebulaMenuFocus::Direction_Up ? 1.0f : direction == NebulaMenuFocus::Direction_Down ? -1.0f : 0.0f;
+    }
+
+    // The leftmost focus target (smallest layout X; ties keep the first offered).
+    const Entry* findLeftmost() {
+        const Entry* pBest = nullptr;
+        f32 bestX = 0.0f;
+        for (s32 i = 0; i < sEntryCount; i++) {
+            Vec2f centre;
+            if (!getCentre(sEntries[i], &centre)) {
+                continue;
+            }
+            if (pBest == nullptr || centre.x < bestX - 1.0f) {
+                pBest = &sEntries[i];
+                bestX = centre.x;
+            }
+        }
+        return pBest;
+    }
+
+    bool wantsDefaultPadFocus() {
+        const u32 mode = NebulaHost::option(NEBULA_OPTION_INPUT_MODE);
+        if (mode == NEBULA_INPUT_MODE_KEYBOARD_MOUSE) {
+            return false;
+        }
+        if (mode == NEBULA_INPUT_MODE_CONTROLLER || mode == NEBULA_INPUT_MODE_WII_REMOTE) {
+            return true;
+        }
+        // Auto: highlight when menu navigation is controller-led (the pointer is hidden).
+        return !MR::isStarPointerInScreen(PLAYER_1);
     }
 
     // With nothing highlighted: the button under the pointer, else the place farthest in the pressed direction.
@@ -272,6 +302,14 @@ namespace NebulaMenuFocus {
         if (!sHadEntries) {
             sHadEntries = true;
             holdCurrent(&sRepeat);
+            if (wantsDefaultPadFocus()) {
+                const Entry* const pStart = findLeftmost();
+                if (pStart != nullptr) {
+                    sFocus = getKey(*pStart);
+                    sActive = true;
+                    sPointerAnchor = *MR::getStarPointerScreenPosition(PLAYER_1);
+                }
+            }
             return;
         }
 
