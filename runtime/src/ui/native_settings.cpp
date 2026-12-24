@@ -1522,7 +1522,6 @@ void adjust_native_setting_unlogged(int delta) {
         return;
     }
 
-    RuntimeSettings& settings = s_runtime_draft;
     if (tab == kControlsTab) {
         using galaxy::input::ControlScheme;
         galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
