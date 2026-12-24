@@ -7,6 +7,9 @@
 
 namespace galaxy::ui::settings_list_scroll {
 
+// NebulaSettingsMenu list row height in layout units (NebulaSettingsMenu.cpp cRowHeight).
+inline constexpr float kMenuRowHeightLayout = 38.0f;
+
 inline constexpr float kTrackVisualWidth = 4.0f;
 inline constexpr float kTrackHitHalfWidth = 12.0f;
 inline constexpr float kTrackInsetFromList = 12.0f;
@@ -95,6 +98,15 @@ struct Metrics {
         return Hit::Thumb;
     }
     return Hit::Track;
+}
+
+// Whole rows the settings list shows at once (NebulaSettingsScreen::arrange, listRoom / cRowHeight).
+[[nodiscard]] inline unsigned settings_list_whole_row_count(float list_top, float list_bottom) noexcept {
+    const float list_room = list_top - list_bottom;
+    if (list_room < kMenuRowHeightLayout) {
+        return 1u;
+    }
+    return static_cast<unsigned>(static_cast<std::int32_t>(list_room / kMenuRowHeightLayout));
 }
 
 }  // namespace galaxy::ui::settings_list_scroll

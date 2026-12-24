@@ -42,8 +42,7 @@ inline constexpr float kWheelPerSecond = 1800.0f;
     return (stick_y / magnitude) * scaled * kWheelPerSecond * dt;
 }
 
-// NebulaSettingsMenu list scroll (NebulaSettingsMenu.cpp cRowHeight and wheel scaling).
-inline constexpr float kMenuRowHeightLayout = 38.0f;
+// NebulaSettingsMenu list scroll wheel scaling (row height: settings_list_scroll::kMenuRowHeightLayout).
 inline constexpr float kWheelLayoutDivisor = 1200.0f;
 
 [[nodiscard]] inline float wheel_turn_to_layout_scroll(float wheel_120ths, float layout_screen_height) noexcept {
@@ -51,7 +50,8 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
 }
 
 [[nodiscard]] inline float wheel_turn_to_row_scroll(float wheel_120ths, float layout_screen_height) noexcept {
-    return wheel_turn_to_layout_scroll(wheel_120ths, layout_screen_height) / kMenuRowHeightLayout;
+    return wheel_turn_to_layout_scroll(wheel_120ths, layout_screen_height) /
+           settings_list_scroll::kMenuRowHeightLayout;
 }
 
 // First row index shown after a right-stick scroll (mScrollTarget -= wheel in the game menu).
@@ -120,16 +120,6 @@ template <typename IsHeading>
     return selected;
 }
 }  // namespace settings_pad_scroll
-
-// Whole rows the settings list shows at once (NebulaSettingsScreen::arrange, listRoom / cRowHeight).
-[[nodiscard]] inline unsigned settings_list_whole_row_count(float list_top, float list_bottom) noexcept {
-    const float list_room = list_top - list_bottom;
-    if (list_room < settings_pad_scroll::kMenuRowHeightLayout) {
-        return 1u;
-    }
-    return static_cast<unsigned>(
-        static_cast<std::int32_t>(list_room / settings_pad_scroll::kMenuRowHeightLayout));
-}
 
 // Settings list scrollbar: one layout for draw and hit-test (NebulaSettingsMenu placeRows / readPointer).
 }  // namespace galaxy::ui

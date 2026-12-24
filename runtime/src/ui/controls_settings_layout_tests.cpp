@@ -71,17 +71,18 @@ void right_stick_scroll() {
 }
 
 void settings_list_whole_row_count_matches_menu() {
-    namespace scroll = galaxy::ui::settings_pad_scroll;
-    check(galaxy::ui::settings_list_whole_row_count(100.0f, 100.0f - scroll::kMenuRowHeightLayout * 7.0f) == 7u,
+    namespace list = galaxy::ui::settings_list_scroll;
+    check(list::settings_list_whole_row_count(100.0f, 100.0f - list::kMenuRowHeightLayout * 7.0f) == 7u,
           "seven row-heights yield seven whole rows");
-    check(galaxy::ui::settings_list_whole_row_count(50.0f, 10.0f) == 1u, "tiny list room still counts one row");
+    check(list::settings_list_whole_row_count(50.0f, 10.0f) == 1u, "tiny list room still counts one row");
 }
 
 void pad_scroll_keeps_selection_in_view() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
     constexpr unsigned kVisible = 9u;
     constexpr unsigned kCount = 20u;
-    constexpr float kScreen = scroll::kMenuRowHeightLayout * static_cast<float>(kVisible);
+    constexpr float kScreen =
+        galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(kVisible);
     const auto is_heading = [](unsigned row) { return row == 5u || row == 15u; };
     float first = 0.0f;
     constexpr unsigned kSelected = 2u;

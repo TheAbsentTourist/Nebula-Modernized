@@ -1744,7 +1744,7 @@ float pad_scroll_layout_screen_height() noexcept {
     if (const unsigned lines = layer_2d_lines(); lines != 0u) {
         return static_cast<float>(lines);
     }
-    return settings_pad_scroll::kMenuRowHeightLayout * static_cast<float>(pad_scroll_visible_rows());
+    return galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(pad_scroll_visible_rows());
 }
 
 void sync_pad_list_scroll_to_selection(unsigned selected) {
