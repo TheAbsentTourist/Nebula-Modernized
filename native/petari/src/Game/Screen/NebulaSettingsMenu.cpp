@@ -45,7 +45,7 @@
 #include "Game/System/NebulaInput.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/System/NebulaHost.hpp"
-#include "galaxy/ui/controls_settings_layout.h"
+#include "galaxy/ui/settings_list_scroll.h"
 #include "Game/Render/RenderTexture.hpp"
 #include <nebula_cooked_texture.h>
 
