@@ -6,6 +6,7 @@
 #include "galaxy/host_pointer_events.h"
 #include "galaxy/input_bindings.h"
 #include "galaxy/native_input.h"
+#include "galaxy/pointer_control.h"
 #include "galaxy/input/window_keys.h"
 #include "galaxy/wiimote_speaker.h"
 

@@ -706,7 +706,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     } else {
         const bool pointer_device_active =
             mouse_moved || mouse_button_held || activity.keys;
-        if (galaxy::real_wiimote_in_use()) {
+        if (galaxy::host::real_wiimote_in_use()) {
             s_menu_pointer_pad_suppressed = false;
         } else if (pointer_device_active) {
             s_menu_pointer_pad_suppressed = false;
@@ -720,7 +720,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         }
         menu_pointer_cursor = !s_menu_pointer_pad_suppressed &&
                               galaxy::input::menu_star_pointer_cursor_visible(owner,
-                                                                                galaxy::real_wiimote_in_use());
+                                                                                galaxy::host::real_wiimote_in_use());
         if (!menu_pointer_cursor) {
             pointer_active = false;
         }
