@@ -7,6 +7,12 @@
 #include <cstdint>
 #include <string>
 
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+namespace galaxy::preview_rec::testing {
+struct EndedProbe;
+}
+#endif
+
 namespace galaxy::preview_input_rec {
 
 inline std::atomic<bool> g_running{false};

@@ -352,7 +352,7 @@ bool live_status(std::string& line) noexcept {
 namespace testing {
 namespace {
 
-preview_rec::testing::EndedProbe* g_probe_out = nullptr;
+::galaxy::preview_rec::testing::EndedProbe* g_probe_out = nullptr;
 std::atomic<unsigned> g_ended_call_count{0u};
 
 void probe_preview_input_rec_ended(bool /*saved*/) noexcept {
