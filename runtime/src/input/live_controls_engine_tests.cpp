@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/input/live_controls_engine.h"
+#include "galaxy/runtime_settings.h"
 
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error Live controls tests must not include Windows.h
@@ -247,6 +248,38 @@ void host_controls_and_device_motion() {
 }
 // A resting mouse pointer hides in play after kMouseHideSeconds, and never over the host's menus: the game under them may
 // report no mode (-1, read as play), and the player points at the menu with it.
+void file_select_stick_hides_after_idle() {
+    auto config = default_controls_config();
+    config.tune(ControlScheme::Xbox).pointer_hide_seconds = 30.0f;
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Menu;
+    frame.star_pointer_mode = kStarPointerModeFileSelect;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on, "file select stick pointer starts visible");
+    pad.sample.axes[2] = 0.0f;
+    pad.sample.axes[3] = 0.0f;
+    for (int i = 0; i < 125; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(!result.input.pointer_on, "file select stick pointer hides after two seconds idle");
+    pad.sample.axes[2] = 0.7f;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on, "moving the stick shows the file select pointer again");
+}
+
 void file_select_stick_keeps_pointer_after_pad_button() {
     auto config = default_controls_config();
     LiveControlsEngine engine;
@@ -382,6 +415,63 @@ void resting_mouse_over_host_menu() {
 }
 // No mod's look, no host look work (M-069): the host's look motion is never asked (on Windows it took the raw mouse's
 // lock; on SDL hosts it projected the finger), however many reads.
+class RuntimeSettingsRestore final {
+public:
+    RuntimeSettingsRestore() : saved_(galaxy::get_runtime_settings()) {}
+    ~RuntimeSettingsRestore() { galaxy::set_runtime_settings(saved_); }
+private:
+    galaxy::RuntimeSettings saved_;
+};
+
+void steam_trackpad_shoulder_buttons() {
+    RuntimeSettingsRestore guard;
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Steam;
+    pad.device_slot = 0;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+
+    galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
+    settings.steam_controller.trackpad_touch_cursor = true;
+    galaxy::set_runtime_settings(settings);
+
+    pad.sample.buttons = pad::bit(pad::kLeftShoulderBit);
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad mode: L1 fires Star Bits, not aim");
+    check(result.input.buttons.b, "trackpad mode: L1 maps to Wii B");
+
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad mode: R1 still fires Star Bits");
+
+    settings.steam_controller.trackpad_touch_cursor = false;
+    galaxy::set_runtime_settings(settings);
+    LiveControlsEngine legacy;
+    pad.sample.buttons = pad::bit(pad::kLeftShoulderBit);
+    host.advance();
+    result = legacy.sample(frame, host);
+    check(result.orbit_pad_mouse_right && !result.orbit_pad_mouse_left,
+          "trackpad off: L1 aims (pointer recenter), not Star Bits");
+    check(!result.input.buttons.b, "trackpad off: L1 is not Wii B");
+
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = legacy.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad off: R1 fires Star Bits");
+}
+
 void no_look_no_host_work() {
     auto config = default_controls_config();
     LiveControlsEngine engine; Host host;
@@ -393,7 +483,9 @@ void no_look_no_host_work() {
 int main() {
     try {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
+        steam_trackpad_shoulder_buttons();
         no_look_no_host_work();
+        file_select_stick_hides_after_idle();
         file_select_stick_keeps_pointer_after_pad_button();
         menu_controller_hides_pointer();
         menu_mouse_keeps_pointer();

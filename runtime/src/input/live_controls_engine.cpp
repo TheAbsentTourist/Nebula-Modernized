@@ -296,6 +296,24 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 }
             }
         }
+        if (steam_touch_cursor && use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
+            s_driving_pad != kDrivingNone && s_driving_pad != kDrivingKeyboard &&
+            static_cast<galaxy::input::ControlScheme>((s_driving_pad >> 32u) & 0xFFu) ==
+                galaxy::input::ControlScheme::Steam) {
+            const auto slot = static_cast<std::uint32_t>(s_driving_pad & 0xFFFFFFFFu);
+            for (const LivePad& pad : live_pads) {
+                if (!pad.sample.connected || pad.sample.scheme != galaxy::input::ControlScheme::Steam ||
+                    pad.device_slot != slot) {
+                    continue;
+                }
+                const bool l1 = (pad.sample.buttons & galaxy::input::pad::bit(galaxy::input::pad::kLeftShoulderBit)) != 0u;
+                if (l1) {
+                    pad_logic_all.pressed &= ~galaxy::input::game_input_bit(galaxy::input::GameInput::PointerRecenter);
+                    pad_logic_all.pressed |= galaxy::input::game_input_bit(galaxy::input::GameInput::B);
+                }
+                break;
+            }
+        }
     }
     std::erase_if(s_pad_history, [](const PadHistory& history) { return !history.seen; });
     galaxy::input::LogicalInput keyboard_logic{};
@@ -679,13 +697,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                   owner == galaxy::input::PointerSource::Gyro ||
                                   owner == galaxy::input::PointerSource::Touch ||
                                   (owner == galaxy::input::PointerSource::None && use_pads);
+    float rest_hide_seconds = pointer_hide_seconds;
+    if (galaxy::input::menu_star_pointer_file_select(frame.star_pointer_mode) && controller_owned) {
+        rest_hide_seconds = galaxy::input::kFileSelectPointerHideSeconds;
+    }
     const bool rest_hidden = s_rest_hide.update(
         s_pointer_x, s_pointer_y, now_us, controller_owned,
         recenter.pinned || recenter.released ||
             (owner == galaxy::input::PointerSource::Stick && activity.stick) ||
             (owner == galaxy::input::PointerSource::Touch && activity.touch),
         owner == galaxy::input::PointerSource::Gyro,
-        pointer_hide_seconds, pointer_hide_radius);
+        rest_hide_seconds, pointer_hide_radius);
     if (rest_hidden) {
         pointer_active = false;
     }

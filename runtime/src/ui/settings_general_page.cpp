@@ -307,7 +307,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                             if (delta == 0) return;
                             draft_runtime.debug_mode = !draft_runtime.debug_mode;
                         },
-                        "RECORD CUSTOM INPUT SCRIPTS FOR SETTING PREVIEWS IN THE OBSERVATORY"});
+                        "RECORD SETTING PREVIEW CLIPS AND INPUT SCRIPTS IN THE OBSERVATORY"});
         if (draft_runtime.debug_mode) {
             using preview_recorder::movement_clip_target;
             const auto input_row = [&host](const char* title, const char* key, bool ModernizedMovementSettings::*field) {
@@ -318,7 +318,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                     },
                     {});
             };
-            rows.push_back(settings_subheading("INPUT SCRIPTS"));
+            rows.push_back(settings_subheading("PREVIEW RECORDING"));
             rows.push_back(input_row("QUICK TURNAROUND", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));
             rows.push_back(input_row("GROUND-POUND JUMP", "movement.hip_drop_jump", &ModernizedMovementSettings::hip_drop_jump));
             rows.push_back(input_row("FASTER GROUND POUND", "movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop));

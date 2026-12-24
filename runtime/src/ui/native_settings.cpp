@@ -8184,7 +8184,59 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up();
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up() ||
+           ui::preview_input_recorder_menu::up();
+}
+
+struct ScheduledSettingsReopen {
+    std::mutex lock;
+    unsigned page = ~0u;
+    std::string preview_key;
+    std::string preview_state;
+};
+
+ScheduledSettingsReopen s_scheduled_settings_reopen;
+
+void reload_inspector_preview_if_target(std::string_view key, std::string_view state) {
+    if (key.empty() || state.empty()) {
+        return;
+    }
+    const std::string slug = ui::sanitize_preview_state(state);
+    if (s_inspector_preview.key == key && s_inspector_preview.state == slug) {
+        reset_inspector_preview();
+        s_inspector_preview.key = std::string(key);
+        s_inspector_preview.state = slug;
+        s_inspector_preview.media = ui::find_preview_media(ui::preview_dir(key, slug));
+        s_inspector_preview.frame_ms = 0u;
+        s_inspector_preview.frame_index = 0u;
+    }
+}
+
+void schedule_native_settings_reopen(const unsigned page, const std::string_view preview_setting_key,
+                                     const std::string_view preview_state) {
+    const std::lock_guard<std::mutex> guard(s_scheduled_settings_reopen.lock);
+    s_scheduled_settings_reopen.preview_key = std::string(preview_setting_key);
+    s_scheduled_settings_reopen.preview_state = std::string(preview_state);
+    s_scheduled_settings_reopen.page = page;
+}
+
+void poll_native_settings_reopen() noexcept {
+    std::string key;
+    std::string state;
+    unsigned page = ~0u;
+    {
+        const std::lock_guard<std::mutex> guard(s_scheduled_settings_reopen.lock);
+        page = s_scheduled_settings_reopen.page;
+        if (page == ~0u) {
+            return;
+        }
+        s_scheduled_settings_reopen.page = ~0u;
+        key = std::move(s_scheduled_settings_reopen.preview_key);
+        state = std::move(s_scheduled_settings_reopen.preview_state);
+    }
+    const std::lock_guard<std::recursive_mutex> settings_lock(s_native_settings_mutex);
+    host_window::open_native_settings(page);
+    reload_inspector_preview_if_target(key, state);
 }
 
 void native_settings_reopen_held() {
@@ -8228,7 +8280,7 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
         ui::hdr_calibration::close();
-        if (galaxy::preview_rec::running()) {
+        if (galaxy::preview_rec::running() || galaxy::preview_input_rec::running()) {
             if (!native_settings_asking()) {
                 galaxy::preview_input_rec::abort_run();
                 galaxy::preview_rec::abort_run();

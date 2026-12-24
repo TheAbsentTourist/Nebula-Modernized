@@ -44,6 +44,12 @@ void right_stick_scroll() {
     check(up > 0.0f, "stick up yields positive wheel (mScrollTarget -= wheel scrolls up)");
     const float rate = scroll::right_stick_wheel_delta(-1.0f, 500u, last);
     check(std::fabs(rate - down) < 0.01f, "full deflection scroll rate is stable over time");
+    const std::uint64_t t0 = 600u;
+    last = t0;
+    (void)scroll::right_stick_wheel_delta(-1.0f, t0 + 100u, last);
+    const float per_100ms = scroll::right_stick_wheel_delta(-1.0f, t0 + 200u, last);
+    check(std::fabs(per_100ms + scroll::kWheelPerSecond * 0.1f) < 0.01f,
+          "full deflection wheel delta matches kWheelPerSecond");
 }
 
 void home_menu_escape_back_closes() {

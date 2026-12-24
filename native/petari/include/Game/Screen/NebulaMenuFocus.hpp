@@ -43,5 +43,7 @@ namespace NebulaMenuFocus {
     bool isTargetFocused(const void* pKey);               // the target the D-pad or stick highlights
     Direction getPress();                                 // this frame's press (or repeat) in a menu
     Direction getUnmovedPress();                          // the same, when nothing lay that way (the highlight stayed)
+    const void* getFocusBeforePress();                  // the focus this frame's press started from (until the next update)
     void setFocus(const ButtonPaneController* pButton);   // a menu's own move: the highlight to a button it offers
+    void setTargetFocus(const void* pKey);               // a menu's own move: the highlight to a target it offered
 };  // namespace NebulaMenuFocus

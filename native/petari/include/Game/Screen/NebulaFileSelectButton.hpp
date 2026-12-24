@@ -28,11 +28,16 @@ public:
     bool isPointing() const;
     // Nebula's menu focus: the D-pad or stick's highlight to it, once it waits to be chosen. True when it took it.
     bool takeMenuFocus();
+    void offerMenuFocus();
+    // Controller shortcut: choose this button without the pointer.
+    void padDecide();
+    ButtonPaneController* getButton() const { return mButton; }
 
     static const char16_t* getQuitQuestion();
 
 private:
     void layOut();
+    void setLabelWithPadHint();
 
     ButtonPaneController* mButton;
     Role mRole;

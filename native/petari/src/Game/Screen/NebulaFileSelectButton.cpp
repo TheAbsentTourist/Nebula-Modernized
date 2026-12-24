@@ -1,6 +1,7 @@
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Util/TextRunBuffer.hpp"
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/LayoutAspect.hpp"
 #include "Game/Screen/LayoutManager.hpp"
@@ -26,6 +27,9 @@ namespace {
     // the right and top.
     const char cQuitLayoutName[] = "NebulaQuitButton";
     const char cSettingsLayoutName[] = "NebulaSettingsButton";
+
+    const s32 cGlyphB = '1';
+    const s32 cGlyphPlus = 'H';
 
     // The labels in the played language (NebulaText; the game's own Yes and No answer Quit's question).
     const char16_t* getQuitLabel() {
@@ -106,7 +110,7 @@ void NebulaFileSelectButton::layOut() {
         return;
     }
 
-    MR::setTextBoxMessageRecursive(this, "StartButtonTxt", mRole == Role_Settings ? getSettingsLabel() : getQuitLabel());
+    setLabelWithPadHint();
     Ui::TextBox* pLabel = nullptr;
     for (Ui::Pane* pChild : pTextParent->GetChildList()) {
         Ui::TextBox* pText = asTextBox(pChild);
@@ -195,6 +199,38 @@ bool NebulaFileSelectButton::takeMenuFocus() {
     }
     NebulaMenuFocus::setFocus(mButton);
     return true;
+}
+
+void NebulaFileSelectButton::offerMenuFocus() {
+    if (mButton->isHidden()) {
+        return;
+    }
+    NebulaMenuFocus::offer(mButton);
+}
+
+void NebulaFileSelectButton::padDecide() {
+    if (mButton->isHidden() || mIsDecided) {
+        return;
+    }
+    mIsDecided = true;
+}
+
+void NebulaFileSelectButton::setLabelWithPadHint() {
+    Ui::Pane* pTextParent = MR::getPane(this, "StartButtonTxt");
+    if (pTextParent == nullptr) {
+        return;
+    }
+    const char16_t* pWords = mRole == Role_Settings ? getSettingsLabel() : getQuitLabel();
+    if (pWords == nullptr || pWords[0] == 0) {
+        MR::setTextBoxMessageRecursive(this, "StartButtonTxt", pWords);
+        return;
+    }
+    TextRunBuffer label;
+    const s32 glyph = mRole == Role_Settings ? cGlyphPlus : cGlyphB;
+    label.addTag(MessageTagGroup_Picture, static_cast< u16 >(glyph - '0'), nullptr, 0);
+    label.addCode(u' ');
+    label.addUnits(pWords);
+    MR::setTextBoxMessageRecursive(this, "StartButtonTxt", label.view());
 }
 
 void NebulaFileSelectButton::setShown(bool shown) {

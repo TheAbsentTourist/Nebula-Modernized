@@ -323,7 +323,7 @@ int main() {
             draft.debug_mode = true;
             rows = galaxy::ui::general_page(saved, draft, host);
             check(row(rows, "DEBUG MODE").value == "ON", "debug label follows draft while input script rows show");
-            check(has_subheading(rows, "  INPUT SCRIPTS"), "input script subheading when draft debug on");
+            check(has_subheading(rows, "  PREVIEW RECORDING"), "preview recording subheading when draft debug on");
             for (const char* label :
                  {"QUICK TURNAROUND", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN", "COYOTE TIME",
                   "JUMP BUFFER"}) {

@@ -17,6 +17,7 @@
 #endif
 #endif
 #include "galaxy/benchmark.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/pacing_recorder.h"
 #include "galaxy/profiled_threads.h"
@@ -153,6 +154,9 @@ std::uint32_t g_drawn_game_frame = 0u;
 // two of the game's, so a capture with interpolation on compares with one with it off by its game frames alone.
 std::string present_snapshot_path(std::uint32_t kind) {
     if (kind == NEBULA_EXT_PICTURE_GAME) {
+        if (std::string preview = galaxy::preview_input_rec::capture_ppm_path(); !preview.empty()) {
+            return preview;
+        }
         if (std::string preview = galaxy::preview_rec::capture_ppm_path(); !preview.empty()) {
             return preview;
         }

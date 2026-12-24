@@ -8,6 +8,7 @@
 #include "Game/Util/SoundUtil.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Screen/NebulaFileSelectPad.hpp"
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/System/LumaCore.hpp"
 #include "Game/System/NebulaHost.hpp"
@@ -143,7 +144,8 @@ void StarPointerGuidance::checkRequest1P() {
     // A pad that holds the menu (Nebula's menu focus) needs no pointer, nor does a finger that has it (it points where
     // it touches, never off the screen): the frame asking for it goes.
     const bool isFingerPointer = NebulaHost::option(NEBULA_OPTION_TOUCH_POINTER) >= 2;
-    const bool isPointerWanted = !MR::isStarPointerInScreen(PLAYER_1) && !NebulaMenuFocus::isActive() && !isFingerPointer;
+    const bool isPointerWanted = !MR::isStarPointerInScreen(PLAYER_1) && !NebulaMenuFocus::isActive() && !isFingerPointer &&
+                                 !NebulaFileSelectPad::hidePointerMoveBanner();
     if (isPointerWanted) {
         if (mOutScreenTime > ::hOutScreenTime || mRequestTime1P == 1) {
             if (mSpineGuidance->isCurrentNerve(GET_NERVE(StarPointerGuidance, HostTypeNrvWaitBlueStarGuide))) {

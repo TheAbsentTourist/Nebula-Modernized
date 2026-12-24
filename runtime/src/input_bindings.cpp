@@ -285,8 +285,9 @@ BindingTable gyro_pad_binding_table() {
     return table;
 }
 
-// Steam Controller: left trackpad clicks are the D-pad; LB aims (recenter), RB fires Star Bits; the right
-// stick or trackpad steers the pointer or orbit look, not discrete D-pad camera steps.
+// Steam Controller: left trackpad clicks are the D-pad; LB aims (recenter), RB fires Star Bits (unless trackpad
+// touch cursor is on: then L1 and R1 fire Star Bits in live_controls_engine); the right stick or trackpad steers the
+// pointer or orbit look, not discrete D-pad camera steps.
 BindingTable steam_binding_table() {
     BindingTable table = gyro_pad_binding_table();
     using T = GameInput;

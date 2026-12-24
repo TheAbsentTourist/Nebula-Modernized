@@ -15,7 +15,7 @@ namespace galaxy::ui {
 namespace settings_pad_scroll {
 inline constexpr float kRightStickDeadzone = 0.22f;
 // Wheel delta per second at full deflection (same units as WM_MOUSEWHEEL: 120 per notch; the game's menu scales).
-inline constexpr float kWheelPerSecond = 360.0f;
+inline constexpr float kWheelPerSecond = 1800.0f;
 
 [[nodiscard]] inline float right_stick_wheel_delta(float stick_y, std::uint64_t now_ms,
                                                    std::uint64_t& last_sample_ms) noexcept {
