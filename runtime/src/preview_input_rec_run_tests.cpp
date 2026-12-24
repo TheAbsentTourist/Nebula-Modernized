@@ -2,6 +2,8 @@
 #include "galaxy/preview_input_rec_run.h"
 
 #include "galaxy/input_bindings.h"
+#include "galaxy/launch_args.h"
+#include "galaxy/platform_paths.h"
 #include "galaxy/ui/preview_recorder.h"
 
 #include <cstdio>
@@ -22,6 +24,15 @@ bool expect(const bool value, const char* what) {
 int main() {
     bool ok = true;
     using galaxy::preview_input_rec::testing::Phase;
+
+    // Keep the test off the real data folder: it writes scripts under <data>/previews/scripts.
+    const std::filesystem::path test_data =
+        std::filesystem::temp_directory_path() /
+        ("nebula_preview_input_rec_run_tests_" + std::to_string(galaxy::current_process_id()));
+    std::error_code setup_error;
+    std::filesystem::remove_all(test_data, setup_error);
+    std::filesystem::create_directories(test_data, setup_error);
+    galaxy::g_launch_args.data = test_data;
 
     galaxy::preview_input_rec::Options options;
     options.target.setting_key = "movement.quick_turnaround";
@@ -85,6 +96,7 @@ int main() {
     galaxy::preview_input_rec::abort_run();
     ok &= expect(!galaxy::preview_input_rec::running(), "session ended after save");
 
+    std::filesystem::remove_all(test_data, setup_error);
     std::fprintf(stderr, "%s\n", ok ? "preview_input_rec_run_tests: every case holds" : "preview_input_rec_run_tests: FAILED");
     return ok ? 0 : 1;
 }
