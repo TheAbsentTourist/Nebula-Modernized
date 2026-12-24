@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
+#include <nebula_settings_inspector.h>
 #include <Game/Ui/Layout.hpp>
 #include "Game/System/NebulaInput.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
@@ -1377,8 +1378,8 @@ namespace {
         return isInside(x, y, cx, cy, w + gap, h + cReach * 2.0f);
     }
 
-    bool inspectorHelpStatus(const NebulaSettingsView& rView) {
-        return rView.status == NEBULA_SETTINGS_STATUS_HELP;
+    bool inspectorBrowsingStatus(const NebulaSettingsView& rView) {
+        return nebula_settings_status_shows_inspector(rView.status) != 0;
     }
 };  // namespace
 
@@ -2710,7 +2711,7 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         MR::isEqualString(pShown->help, rView.help) && MR::isEqualString(pShown->status_text, rView.status_text) &&
         MR::isEqualString(pShown->long_text, rView.long_text) && pShown->page == rView.page && pShown->input == rView.input &&
         firstHint(*pShown) == hint && isSameChrome(*pShown, rView);
-    const bool inspectorMissing = mInspectorActive && inspectorHelpStatus(rView) && mInspectorTitleText.c_str()[0] == 0 &&
+    const bool inspectorMissing = mInspectorActive && inspectorBrowsingStatus(rView) && mInspectorTitleText.c_str()[0] == 0 &&
                                   mInspectorBodyText.c_str()[0] == 0;
     if (chromeSame && !inspectorMissing) {
         return;
@@ -2775,10 +2776,12 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     } else {
         translateLine(mStatusText, pStatusText, false);
     }
-    if (mInspectorActive && inspectorHelpStatus(rView)) {
+    if (mInspectorActive && inspectorBrowsingStatus(rView)) {
         fillInspectorTexts(rView);
-        mStatusText.room(1)[0] = 0;
-        statusColor = cSubText;
+        if (rView.status == NEBULA_SETTINGS_STATUS_HELP) {
+            mStatusText.room(1)[0] = 0;
+            statusColor = cSubText;
+        }
     } else {
         mInspectorTitleText.room(1)[0] = 0;
         mInspectorBodyText.room(1)[0] = 0;
@@ -5472,7 +5475,7 @@ void NebulaSettingsScreen::placeRowButtons(const NebulaSettingsView& rView) {
 void NebulaSettingsScreen::fillInspectorTexts(const NebulaSettingsView& rView) {
     mInspectorTitleText.room(1)[0] = 0;
     mInspectorBodyText.room(1)[0] = 0;
-    if (!inspectorHelpStatus(rView)) {
+    if (!inspectorBrowsingStatus(rView)) {
         return;
     }
     const char* pHelp = rView.help;
@@ -5491,7 +5494,7 @@ void NebulaSettingsScreen::fillInspectorTexts(const NebulaSettingsView& rView) {
 
 // The description pane on wide screens: the focused setting's name and wrapped help (the footer keeps only hints).
 void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
-    const bool show = mInspectorActive && inspectorHelpStatus(rView) && !hasModLists(rView) && mQuestionShown < 0;
+    const bool show = mInspectorActive && inspectorBrowsingStatus(rView) && !hasModLists(rView) && mQuestionShown < 0;
     mInspectorPane->SetVisible(show);
     mInspectorTitle->SetVisible(show);
     mInspectorBody->SetVisible(show);
@@ -5811,7 +5814,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     if (mStatusRoom != textRoom) {
         fitStatus(textRoom);
     }
-    const bool footerDescription = !(mInspectorActive && inspectorHelpStatus(rView));
+    const bool footerDescription = !(mInspectorActive && rView.status == NEBULA_SETTINGS_STATUS_HELP);
     mStatus->SetVisible(footerDescription && mStatusText.c_str()[0] != 0);
     const f32 statusScale = squeezeOf(mStatusWidth, textRoom);
     mStatus->mScale = Vec2f(statusScale, 1.0f);
@@ -5943,7 +5946,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
 // The ABOUT window's picture (or the benchmark's graph) from the host's view, copied into the game's own texture when it
 // is another one; none on another screen. Read while the host's pointer is good (the view of this step).
 void NebulaSettingsScreen::takeModPicture(const NebulaSettingsView& rView) {
-    const bool inspector = rView.open && rView.status == NEBULA_SETTINGS_STATUS_HELP && mInspectorActive;
+    const bool inspector = rView.open && mInspectorActive && nebula_settings_status_shows_inspector(rView.status) != 0;
     const u8* const pInspectorFrom = inspector ? rView.picture : nullptr;
     const u32 inspectorWidth = pInspectorFrom != nullptr ? rView.picture_width : 0;
     const u32 inspectorHeight = pInspectorFrom != nullptr ? rView.picture_height : 0;
