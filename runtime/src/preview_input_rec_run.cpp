@@ -159,6 +159,14 @@ bool gameplay_input_active() noexcept {
     return g_state.phase == Phase::Position || g_state.phase == Phase::CapturePose || g_state.phase == Phase::Record;
 }
 
+bool overlay_offers_save() noexcept {
+    if (!running()) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.phase == Phase::Record;
+}
+
 void request_begin_record() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (g_state.phase == Phase::Position) {

@@ -15,14 +15,24 @@ namespace {
 
 constexpr const char* kCameraEvent = "NebulaPreview";
 
+bool g_preview_camera_started = false;
+
 bool player_ready() {
     return MarioAccess::getPlayerActor() != nullptr;
 }
 
 void release_camera() {
-    MR::endGlobalEventCamera(kCameraEvent, -1, true);
+    if (!g_preview_camera_started) {
+        return;
+    }
+    g_preview_camera_started = false;
+    if (MR::isGlobalEventCameraActive(kCameraEvent)) {
+        MR::endGlobalEventCamera(kCameraEvent, -1, true);
+    }
     MR::resetCameraMan();
-    MR::setGameCameraTargetToPlayer();
+    if (player_ready()) {
+        MR::setGameCameraTargetToPlayer();
+    }
 }
 
 void apply_pose(const NebulaPreviewScenePose& pose) {
@@ -60,6 +70,7 @@ void apply_pose(const NebulaPreviewScenePose& pose) {
         const Vec3f target = eye + forward;
         MR::setProgrammableCameraParam(kCameraEvent, eye, target, Vec3f(pose.cam_up_x, pose.cam_up_y, pose.cam_up_z), false);
         MR::startGlobalEventCameraNoTarget(kCameraEvent, -1);
+        g_preview_camera_started = true;
     }
 }
 
@@ -93,7 +104,7 @@ void read_pose(NebulaPreviewScenePose& pose) {
     if (const NebulaHostServices* const host = nebula_host(); host != nullptr && host->orbit_game_look != nullptr) {
         NebulaOrbitGameLook look{};
         host->orbit_game_look(host->user, &look);
-        if (look.on != 0u) {
+        if (look.on != 0u || look.yaw != 0.0f || look.pitch != 0.0f) {
             pose.flags |= NEBULA_PREVIEW_POSE_HAS_ORBIT;
             pose.orbit_yaw = look.yaw;
             pose.orbit_pitch = look.pitch;

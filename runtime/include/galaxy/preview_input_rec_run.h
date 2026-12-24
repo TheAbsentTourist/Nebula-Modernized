@@ -31,6 +31,8 @@ void note_play(bool play) noexcept;
 
 // While true, gameplay sticks/buttons/look reach the scene (settings overlay may stay visible).
 [[nodiscard]] bool gameplay_input_active() noexcept;
+// Overlay Close offers Save (true) during input capture, Skip (false) while loading/positioning.
+[[nodiscard]] bool overlay_offers_save() noexcept;
 void request_begin_record() noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;

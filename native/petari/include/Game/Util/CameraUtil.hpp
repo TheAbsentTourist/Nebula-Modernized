@@ -63,6 +63,7 @@ namespace MR {
     bool isEventCameraActive();
     bool isEventCameraActive(const ActorCameraInfo*, const char*);
     void declareGlobalEventCamera(const char*);
+    bool isGlobalEventCameraActive(const char*);
     void endGlobalEventCamera(const char*, s32, bool);
     void declareGlobalEventCameraAbyss(const char*);
     void declareGlobalEventCameraFixedThere(const char*, bool, f32);

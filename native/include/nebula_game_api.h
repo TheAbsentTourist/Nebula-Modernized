@@ -1322,7 +1322,6 @@ enum {
     NEBULA_PREVIEW_STEP_APPLY = 1,
     NEBULA_PREVIEW_STEP_READ = 2,
     NEBULA_PREVIEW_STEP_RELEASE = 3,
-    NEBULA_PREVIEW_STEP_RELEASE = 3,
 };
 
 /* asset_read_async's status while the read waits, and its errors (a done read's status is its bytes, 0 or more). */

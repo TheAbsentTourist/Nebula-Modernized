@@ -31,12 +31,13 @@ bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::pr
 
 bool fill(render::NativeSettingsView& view) {
     if (!up()) return false;
-  std::string line;
+    std::string line;
     if (!galaxy::preview_input_rec::live_status(line)) {
         return false;
     }
     view.scene_live = true;
     view.status = render::NativeSettingsStatus::InputRecording;
+    view.status_number = galaxy::preview_input_rec::overlay_offers_save() ? 1 : 0;
     view.status_text = line;
     view.footer = render::NativeSettingsFooter::Back;
     return true;
@@ -45,7 +46,11 @@ bool fill(render::NativeSettingsView& view) {
 bool key(const unsigned key, const bool was_down) {
     if (!up()) return false;
     if (!was_down && (key == VK_ESCAPE || key == VK_BACK || key == VK_RETURN)) {
-        galaxy::preview_input_rec::request_stop();
+        if (galaxy::preview_input_rec::overlay_offers_save()) {
+            galaxy::preview_input_rec::request_stop();
+        } else {
+            galaxy::preview_input_rec::abort_run();
+        }
         return true;
     }
     return true;

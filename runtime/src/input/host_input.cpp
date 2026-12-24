@@ -1270,6 +1270,7 @@ galaxy::input::PlayerInput build_live_input(
             g_rumble_host.target = {RumbleTarget::Kind::Hid, slot, scheme};
         }
     }
+    // Input scripts record per-frame look deltas from look_turn (stick/mouse/gyro), not orbit_game_look::on alone.
     if (galaxy::preview_input_rec::running()) {
         galaxy::preview_input_rec::note_player_input(
             result.input.stick_x, result.input.stick_y, galaxy::input::button_bits(result.input.buttons),

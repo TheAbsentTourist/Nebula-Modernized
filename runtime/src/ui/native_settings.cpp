@@ -2052,7 +2052,11 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     }
     if (galaxy::preview_input_rec::running()) {
         if (!was_down && key == VK_ESCAPE) {
-            galaxy::preview_input_rec::request_stop();
+            if (galaxy::preview_input_rec::overlay_offers_save()) {
+                galaxy::preview_input_rec::request_stop();
+            } else {
+                galaxy::preview_input_rec::abort_run();
+            }
             if (!from_pad) {
                 galaxy::host::note_keyboard_input();
             }
@@ -2070,9 +2074,6 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             }
             s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
             return false;
-        }
-        if (!was_down && key == VK_ESCAPE) {
-            galaxy::preview_input_rec::abort_run();
         }
         if (!from_pad) {
             galaxy::host::note_keyboard_input();
