@@ -38,3 +38,12 @@ void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, floa
 [[nodiscard]] bool live_status(std::string& line) noexcept;
 
 }  // namespace galaxy::preview_input_rec
+
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+namespace galaxy::preview_rec::testing {
+struct EndedProbe;
+}
+namespace galaxy::preview_input_rec::testing {
+[[nodiscard]] bool probe_abort_unlocks_before_ended(::galaxy::preview_rec::testing::EndedProbe& out) noexcept;
+}
+#endif

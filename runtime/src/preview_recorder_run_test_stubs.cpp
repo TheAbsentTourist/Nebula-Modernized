@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Minimal render/host stubs so preview recorder run deadlock probes link in unit tests.
+#include "galaxy/render/host_window.h"
+#include "galaxy/render/render_config.h"
+#include "galaxy/render/renderer_common.h"
+#include "galaxy/render/texture_pack.h"
+
+namespace galaxy::render {
+
+namespace {
+RenderConfig g_test_render_config;
+}  // namespace
+
+RenderConfig get_render_config_chosen() { return g_test_render_config; }
+
+void set_render_config(const RenderConfig& cfg) { g_test_render_config = cfg; }
+
+void apply_benchmark_presenting(RenderConfig& cfg) noexcept { cfg.frame_generation = 0u; }
+
+void wait_picture_files() {}
+
+bool write_png(const std::filesystem::path& file, const std::uint32_t width, const std::uint32_t height,
+               const std::uint8_t* rgba) {
+    (void)file;
+    (void)width;
+    (void)height;
+    (void)rgba;
+    return false;
+}
+
+}  // namespace galaxy::render
+
+namespace galaxy::render::host_window {
+std::atomic<bool> quit_request{false};
+}

@@ -243,6 +243,13 @@ galaxy_test(galaxy_setting_previews_tests SOURCES ${rt}/ui/setting_previews_test
 galaxy_test(galaxy_preview_recorder_tests SOURCES ${rt}/ui/preview_recorder_tests.cpp ${rt}/ui/preview_recorder.cpp
     ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp
     LIBS galaxy_runtime_settings)
+galaxy_test(galaxy_preview_recorder_run_deadlock_tests SOURCES ${rt}/preview_recorder_run_deadlock_tests.cpp
+    ${rt}/preview_recorder_run.cpp ${rt}/preview_input_rec_run.cpp ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    ${rt}/preview_recorder_run_test_stubs.cpp
+    LIBS galaxy_runtime_settings)
+target_compile_definitions(galaxy_preview_recorder_run_deadlock_tests PRIVATE NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+target_include_directories(galaxy_preview_recorder_run_deadlock_tests PRIVATE "${galaxy_root}/runtime/src" "${galaxy_root}/native/include")
 # The game thread's place in the render queue (header-only).
 galaxy_test(galaxy_render_queue_tests SOURCES ${render_src}/render_queue_tests.cpp)
 # The vsync grid the Android and Apple display clocks run the game's frames on (header-only).

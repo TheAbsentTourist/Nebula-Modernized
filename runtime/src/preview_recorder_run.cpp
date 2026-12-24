@@ -26,6 +26,12 @@
 #include <utility>
 #include <vector>
 
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+#include <atomic>
+#include <chrono>
+#include <thread>
+#endif
+
 namespace galaxy::preview_rec {
 namespace {
 
@@ -261,9 +267,16 @@ void begin_clip(Run& r) {
     log_phase("apply start pose");
 }
 
-void finish_run(bool complete) {
+struct FinishTail {
+    void (*ended)(bool) = nullptr;
+    bool complete = false;
+    const char* log = nullptr;
+};
+
+FinishTail finish_run_prepare(bool complete) {
+    FinishTail tail{};
     if (g_finishing.exchange(true, std::memory_order_acq_rel)) {
-        return;
+        return tail;
     }
     if (g_run.settings_held) {
         render::set_render_config(g_run.chosen);
@@ -282,7 +295,9 @@ void finish_run(bool complete) {
     }
     galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
     galaxy::preview_scene_pose::clear();
-    void (*ended)(bool) = g_run.options.ended;
+    tail.ended = g_run.options.ended;
+    tail.complete = complete;
+    tail.log = complete ? "done" : stopping() ? "skipped" : "failed";
     const bool here = g_run.options.here;
     g_running.store(false, std::memory_order_release);
     {
@@ -295,9 +310,26 @@ void finish_run(bool complete) {
     } else {
         render::host_window::quit_request.store(true, std::memory_order_release);
     }
-    if (ended != nullptr) ended(complete);
-    log_phase(complete ? "done" : stopping() ? "skipped" : "failed");
     g_finishing.store(false, std::memory_order_release);
+    return tail;
+}
+
+void finish_run_invoke(const FinishTail& tail) {
+    if (tail.ended != nullptr) {
+        tail.ended(tail.complete);
+    }
+    if (tail.log != nullptr) {
+        log_phase(tail.log);
+    }
+}
+
+void finish_run(std::unique_lock<std::mutex>& lock, bool complete) {
+    const FinishTail tail = finish_run_prepare(complete);
+    if (tail.log == nullptr) {
+        return;
+    }
+    lock.unlock();
+    finish_run_invoke(tail);
 }
 
 }  // namespace
@@ -307,9 +339,13 @@ void abort_run() noexcept {
         return;
     }
     try {
-        const std::lock_guard<std::mutex> lock(g_mutex);
+        std::unique_lock<std::mutex> lock(g_mutex);
+        if (!g_running.load(std::memory_order_relaxed) ||
+            g_finishing.load(std::memory_order_acquire)) {
+            return;
+        }
         g_stop_asked.store(true, std::memory_order_relaxed);
-        finish_run(false);
+        finish_run(lock, false);
     } catch (...) {
     }
 }
@@ -378,7 +414,10 @@ void reset_done() noexcept {
 
 int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capacity, std::int32_t* star) {
     if (!running()) return NEBULA_GALAXY_TRAVEL_NONE;
-    const std::lock_guard<std::mutex> lock(g_mutex);
+    std::unique_lock<std::mutex> lock(g_mutex);
+    if (!g_running.load(std::memory_order_relaxed) || g_finishing.load(std::memory_order_acquire)) {
+        return NEBULA_GALAXY_TRAVEL_NONE;
+    }
     Run& r = g_run;
     if (!r.configured) {
         r.configured = true;
@@ -390,7 +429,7 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
     }
     if (r.phase == Phase::Done || r.phase == Phase::Failed) return NEBULA_GALAXY_TRAVEL_NONE;
     if (stopping()) {
-        finish_run(false);
+        finish_run(lock, false);
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
     const std::int64_t now = steady_ns();
@@ -413,7 +452,7 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         if (capacity <= len) {
             r.failure = "stage buffer too small";
             r.phase = Phase::Failed;
-            finish_run(false);
+            finish_run(lock, false);
             return NEBULA_GALAXY_TRAVEL_NONE;
         }
         std::memcpy(stage, stage_id, len + 1u);
@@ -441,12 +480,12 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
             } else if (r.phase_frames >= kArriveFrames || now - r.arrive_start_ns >= kArriveTimeoutNs) {
                 r.failure = "stage did not arrive";
                 r.phase = Phase::Failed;
-                finish_run(false);
+                finish_run(lock, false);
             }
         } else if (r.phase_frames >= kPlayWaitFrames) {
             r.failure = "play not reached";
             r.phase = Phase::Failed;
-            finish_run(false);
+            finish_run(lock, false);
         }
         break;
     case Phase::ApplyStart:
@@ -493,13 +532,13 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         if (!promote_clip(r.active_clip_dir, final_dir)) {
             r.failure = "could not publish clip";
             r.phase = Phase::Failed;
-            finish_run(false);
+            finish_run(lock, false);
             break;
         }
         ++r.clip_index;
         if (r.clip_index >= r.clips.size()) {
             r.phase = Phase::Done;
-            finish_run(true);
+            finish_run(lock, true);
         } else {
             begin_clip(r);
         }
@@ -552,10 +591,68 @@ bool holds_menus() noexcept {
 void at_exit() noexcept {
     if (!running()) return;
     try {
-        const std::lock_guard<std::mutex> lock(g_mutex);
-        finish_run(false);
+        std::unique_lock<std::mutex> lock(g_mutex);
+        if (!g_running.load(std::memory_order_relaxed) ||
+            g_finishing.load(std::memory_order_acquire)) {
+            return;
+        }
+        g_stop_asked.store(true, std::memory_order_relaxed);
+        finish_run(lock, false);
     } catch (...) {
     }
 }
+
+#if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+namespace testing {
+namespace {
+
+EndedProbe* g_probe_out = nullptr;
+std::atomic<unsigned> g_ended_call_count{0u};
+
+void probe_preview_rec_ended(bool /*complete*/) noexcept {
+    if (g_probe_out != nullptr) {
+        g_probe_out->running_before_ended = running();
+        g_probe_out->run_mutex_free_in_ended = g_mutex.try_lock();
+        if (g_probe_out->run_mutex_free_in_ended) {
+            g_mutex.unlock();
+        }
+        LiveProgress progress;
+        g_probe_out->live_progress_in_ended = live_progress(progress);
+    }
+    g_ended_call_count.fetch_add(1u, std::memory_order_relaxed);
+    abort_run();
+}
+
+}  // namespace
+
+bool probe_abort_unlocks_before_ended(EndedProbe& out) noexcept {
+    out = {};
+    if (running()) {
+        return false;
+    }
+    g_probe_out = &out;
+    g_ended_call_count.store(0u, std::memory_order_relaxed);
+    Options options;
+    options.here = false;
+    options.ended = probe_preview_rec_ended;
+    if (!start(options)) {
+        g_probe_out = nullptr;
+        return false;
+    }
+    std::thread hold_run_mutex([&out]() {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        out.hold_thread_locked = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds{30});
+    });
+    abort_run();
+    hold_run_mutex.join();
+    out.ended_call_count = g_ended_call_count.load(std::memory_order_acquire);
+    g_probe_out = nullptr;
+    return out.ended_call_count == 1u && !out.running_before_ended && out.run_mutex_free_in_ended &&
+           !out.live_progress_in_ended;
+}
+
+}  // namespace testing
+#endif
 
 }  // namespace galaxy::preview_rec
