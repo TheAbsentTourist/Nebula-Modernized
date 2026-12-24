@@ -5928,6 +5928,12 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
             shape(mProgressFill, -barWidth * 0.5f + fill * 0.5f, barY, fill, cSliderHeight, cSliderHeight * 0.5f);
         }
         const f32 width = (panelWidth - cQuestionMargin * 2.0f - cButtonGap * (mChoiceCount - 1)) / (mChoiceCount > 0 ? mChoiceCount : 1);
+        if (!mHome && rView.input != NEBULA_SETTINGS_INPUT_KEYBOARD && rView.input != NEBULA_SETTINGS_INPUT_TOUCH && !mPointerMode) {
+            const s32 idx = static_cast< s32 >(rView.selected_button);
+            mFocusButton = idx >= 0 && idx < mChoiceCount ? &mChoices[idx] : nullptr;
+        } else if (!mHome) {
+            mFocusButton = nullptr;
+        }
         for (s32 i = 0; i < mChoiceCount; i++) {
             placeButton(mChoices[i], -panelWidth * 0.5f + cQuestionMargin + width * 0.5f + i * (width + cButtonGap), answersY, width);
         }

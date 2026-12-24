@@ -216,6 +216,22 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
                             static_cast<std::uint32_t>(key & 0xffffffffu)};
 }
 
+bool menu_controller_led() noexcept {
+    using input::ControlScheme;
+    const RuntimeInputMode mode = get_runtime_settings().input_mode;
+    if (mode == RuntimeInputMode::KeyboardMouse) {
+        return false;
+    }
+    if (mode == RuntimeInputMode::Controller || is_wii_remote_mode(mode)) {
+        return true;
+    }
+    const std::optional<input::DeviceKey> device = last_input_device();
+    if (!device.has_value()) {
+        return !keyboard_or_mouse_attached();
+    }
+    return input::scheme_is_gamepad(device->scheme);
+}
+
 void note_keyboard_input() noexcept {
     g_last_input.store(kLastInputKeyboard, std::memory_order_relaxed);
 }

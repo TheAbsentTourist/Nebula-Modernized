@@ -116,6 +116,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/render/device_memory.cpp
     ${rt}/render/renderer_choice.cpp
     ${rt}/ui/native_settings.cpp
+    ${rt}/ui/settings_popup_choice.cpp
     ${rt}/ui/launcher.cpp
     ${rt}/ui/settings_model.cpp
     ${rt}/ui/settings_system_page.cpp

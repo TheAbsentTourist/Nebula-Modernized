@@ -195,6 +195,8 @@ galaxy_test(galaxy_background_writers_tests SOURCES ${rt}/ui/background_writers_
 galaxy_test(galaxy_home_menu_model_tests SOURCES ${rt}/home_menu_model_tests.cpp)
 galaxy_test(galaxy_launcher_model_tests SOURCES ${rt}/ui/launcher_model_tests.cpp)
 galaxy_test(galaxy_settings_lock_tests SOURCES ${rt}/ui/settings_lock_tests.cpp)
+galaxy_test(galaxy_settings_popup_choice_tests SOURCES ${rt}/ui/settings_popup_choice_tests.cpp
+    ${rt}/ui/settings_popup_choice.cpp)
 galaxy_test(galaxy_resolution_fit_tests SOURCES ${render_src}/resolution_fit_tests.cpp)
 galaxy_test(galaxy_benchmark_recommend_tests SOURCES ${rt}/benchmark_recommend_tests.cpp ${rt}/benchmark_recommend.cpp
     ${rt}/strict_json.cpp)

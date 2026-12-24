@@ -98,6 +98,8 @@ void cancel_controller_binding_capture() noexcept;
 std::size_t connected_controllers(std::span<input::ControllerInfo> out) noexcept;
 // The device that last gave input, a controller or the keyboard and mouse.
 [[nodiscard]] std::optional<input::DeviceKey> last_input_device() noexcept;
+// Popups and confirmation dialogs: highlight the leftmost choice when true (controller-led, not keyboard and mouse).
+[[nodiscard]] bool menu_controller_led() noexcept;
 // The game's button icons now (ButtonIcons setting, the controller last used and its bindings); `menu`: a menu shows.
 [[nodiscard]] input::ButtonIconSpec button_icons(bool menu) noexcept;
 // The style the Auto setting shows now (the controller in use; the game's before it first asks).

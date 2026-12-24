@@ -454,6 +454,7 @@ add_library(galaxy_render STATIC
     runtime/src/render/renderer_check_win32.cpp
 runtime/src/render/host_window_win32.cpp
     runtime/src/ui/native_settings.cpp
+    runtime/src/ui/settings_popup_choice.cpp
     runtime/src/ui/launcher.cpp
     runtime/src/ui/settings_model.cpp
     runtime/src/ui/settings_system_page.cpp
@@ -792,6 +793,7 @@ if(NEBULA_VULKAN)
             runtime/src/render/renderer_check_win32.cpp
 runtime/src/render/host_window_win32.cpp
     runtime/src/ui/native_settings.cpp
+    runtime/src/ui/settings_popup_choice.cpp
     runtime/src/ui/launcher.cpp
     runtime/src/ui/settings_model.cpp
     runtime/src/ui/settings_system_page.cpp
@@ -949,6 +951,7 @@ if(NEBULA_D3D11)
         runtime/src/render/renderer_check_win32.cpp
         runtime/src/render/host_window_win32.cpp
         runtime/src/ui/native_settings.cpp
+        runtime/src/ui/settings_popup_choice.cpp
         runtime/src/ui/settings_model.cpp
         runtime/src/ui/settings_system_page.cpp
         runtime/src/ui/settings_benchmark_page.cpp

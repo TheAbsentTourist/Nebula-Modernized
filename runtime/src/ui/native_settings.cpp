@@ -64,6 +64,8 @@
 #include "galaxy/ui/launcher.h"
 #include "galaxy/ui/launcher_model.h"
 #include "galaxy/ui/settings_lock.h"
+#include "galaxy/ui/settings_popup_choice.h"
+#include "galaxy/input/host_input.h"
 #include "galaxy/ui/sentences.h"
 #include "galaxy/ui/settings_model.h"
 #include "galaxy/ui/controls_settings_layout.h"
@@ -186,9 +188,9 @@ bool saves_import_holds_menu();
 unsigned vendor_upscaler();
 bool frame_generation_offered();
 bool dlss_hold_back(RenderConfig& applied, const RenderConfig& live);
-bool dlss_prompt_key(std::uintptr_t key, bool was_down);
-bool restart_ask_key(std::uintptr_t key, bool was_down);
-bool mod_question_key(std::uintptr_t key, bool was_down);
+bool dlss_prompt_key(std::uintptr_t key, bool was_down, bool accept);
+bool restart_ask_key(std::uintptr_t key, bool was_down, bool accept);
+bool mod_question_key(std::uintptr_t key, bool was_down, bool accept);
 bool mod_question_up();
 bool mods_page_key(std::uintptr_t key, bool accept, bool was_down);
 // The MODS page's screen of its own, in the order mods_page_rows picks them (ui::SettingsScreen's Mod ones); None: the
@@ -341,6 +343,44 @@ float s_pad_first_visible_row = 0.0f;
 std::atomic<bool> s_settings_drawn_by_game{false};
 // Leaving with changes not applied asks first: apply them, discard them, or stay. Under s_native_settings_mutex.
 bool s_settings_leave_asking = false;
+galaxy::ui::SettingsPopupChoice s_status_popup_choice;
+
+unsigned popup_choice_count_for_view(NativeSettingsStatus status, int /*status_number*/) {
+    using S = NativeSettingsStatus;
+    switch (status) {
+    case S::Leave: return 3u;
+    case S::KeepDisplay: return 2u;
+    case S::DlssAsk:
+    case S::XessAsk: return 3u;
+    case S::DlssInstalling:
+    case S::XessInstalling: return 1u;
+    case S::DlssRestart:
+    case S::XessRestart:
+    case S::ModsRestartAsk:
+    case S::DiagnosticsAsk:
+    case S::ModsCodeAsk: return 2u;
+    case S::License: return 3u;
+    case S::JoyCon: return 1u;
+    case S::Arrange: return 3u;
+    case S::ModAbout: return 3u;
+    case S::ModRemoveAsk:
+    case S::ModForgetAsk: return 2u;
+    default: return 0u;
+    }
+}
+
+bool popup_choice_turn(std::uintptr_t key, bool was_down, unsigned count) {
+    if (count == 0u || was_down) {
+        return false;
+    }
+    if (key == VK_LEFT) {
+        return s_status_popup_choice.move(-1, count);
+    }
+    if (key == VK_RIGHT) {
+        return s_status_popup_choice.move(1, count);
+    }
+    return false;
+}
 // HDR was just turned on with Apply: the calibration opens by itself once the picture is HDR (the next frame, or when
 // frame generation stops holding it SDR), after any question already up; closing the menu drops it.
 bool s_hdr_calibration_due = false;
@@ -2170,17 +2210,22 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         return true;
     }
     if (galaxy::host::touch_arranging() && s_native_settings_visible.load(std::memory_order_relaxed)) {
+        constexpr unsigned kChoices = 3u;
+        if (popup_choice_turn(key, was_down, kChoices)) {
+            return true;
+        }
         // The on-screen controls' editor: Enter, Space or Y saves the places, Backspace or X puts every control where
         // the game places it (kept with Save), Escape or B cancels. The rest (F1 too) waits; the controls are dragged on
         // the screen itself.
         if (!was_down) {
-            if (key == VK_RETURN || key == VK_SPACE) {
+            const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+            if (key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u))) {
                 galaxy::host::finish_arranging_touch_controls(true);
                 std::cerr << "[settings] ON-SCREEN CONTROLS: SAVE\n";
-            } else if (key == VK_BACK) {
+            } else if (key == VK_BACK || (accept && s_status_popup_choice.highlight && highlighted == 1u)) {
                 galaxy::host::reset_arranged_touch_controls();
                 std::cerr << "[settings] ON-SCREEN CONTROLS: RESET\n";
-            } else if (key == VK_ESCAPE) {
+            } else if (key == VK_ESCAPE || (accept && s_status_popup_choice.highlight && highlighted == 2u)) {
                 galaxy::host::finish_arranging_touch_controls(false);
                 std::cerr << "[settings] ON-SCREEN CONTROLS: CANCEL\n";
             }
@@ -2188,6 +2233,8 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         return true;
     }
     if (s_joycon_pairing && s_native_settings_visible.load(std::memory_order_relaxed)) {
+        constexpr unsigned kChoices = 1u;
+        (void)popup_choice_turn(key, was_down, kChoices);
         // The Pair Joy-Con screen: its one answer (Back) is Escape, B, A, Enter, Space or Backspace; the rest (F1 too)
         // waits (a paired Joy-Con's L and R must not turn the pages meanwhile).
         if (!was_down && (accept || key == VK_ESCAPE || key == VK_RETURN || key == VK_SPACE || key == VK_BACK)) {
@@ -2196,20 +2243,32 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         return true;
     }
     if (s_settings_leave_asking && s_native_settings_visible.load(std::memory_order_relaxed)) {
+        constexpr unsigned kChoices = 3u;
+        if (popup_choice_turn(key, was_down, kChoices)) {
+            return true;
+        }
         // Changes not applied: Enter, Space or Y applies them and closes, Backspace or X discards them and closes,
-        // Escape or B goes back to the page. Every other key (F1 too: MODQA-063) waits for the answer.
+        // Escape or B goes back to the page. A on a controller takes the highlighted choice. Every other key waits.
         if (was_down) {
             return true;
         }
-        if (key == VK_RETURN || key == VK_SPACE) {
-            s_settings_leave_asking = false;
-            apply_native_settings_draft();
-            // A new display waits to be kept, DLSS to be downloaded and new mods to be restarted for, on the page;
-            // anything else closes.
-            const NativeSettingsStatus dlss = dlss_status(galaxy::steady_ms());
-            if (!settings_display_confirming() && dlss != NativeSettingsStatus::DlssAsk && dlss != NativeSettingsStatus::XessAsk &&
-                dlss != NativeSettingsStatus::DlssRestart && dlss != NativeSettingsStatus::XessRestart && !restart_asking()) {
+        auto const highlighted = [&] { return s_status_popup_choice.for_view(kChoices); };
+        if (accept || key == VK_RETURN || key == VK_SPACE) {
+            if (accept && s_status_popup_choice.highlight && highlighted() == 1u) {
+                s_settings_leave_asking = false;
+                revert_native_settings_draft();
                 set_native_settings_visible(false);
+            } else if (accept && s_status_popup_choice.highlight && highlighted() == 2u) {
+                s_settings_leave_asking = false;
+            } else {
+                s_settings_leave_asking = false;
+                apply_native_settings_draft();
+                const NativeSettingsStatus dlss = dlss_status(galaxy::steady_ms());
+                if (!settings_display_confirming() && dlss != NativeSettingsStatus::DlssAsk &&
+                    dlss != NativeSettingsStatus::XessAsk && dlss != NativeSettingsStatus::DlssRestart &&
+                    dlss != NativeSettingsStatus::XessRestart && !restart_asking()) {
+                    set_native_settings_visible(false);
+                }
             }
         } else if (key == VK_BACK) {
             s_settings_leave_asking = false;
@@ -2225,10 +2284,18 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         // the page under the question (its rows, its pages, Undo, F1) while it counts down.
         expire_display_confirmation();
         if (settings_display_confirming()) {
+            constexpr unsigned kChoices = 2u;
+            if (popup_choice_turn(key, was_down, kChoices)) {
+                return true;
+            }
             if (!was_down && key == VK_ESCAPE) {
                 revert_display_settings();
             } else if (!was_down && (key == VK_RETURN || key == VK_SPACE || accept)) {
-                keep_display_settings();
+                if (accept && s_status_popup_choice.highlight && s_status_popup_choice.for_view(kChoices) == 1u) {
+                    revert_display_settings();
+                } else {
+                    keep_display_settings();
+                }
             }
             return true;
         }
@@ -2244,7 +2311,8 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
           ui::preview_input_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key),
                                                  was_down)) ||
          (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
-         mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
+         mod_question_key(key, was_down, accept) || dlss_prompt_key(key, was_down, accept) ||
+         restart_ask_key(key, was_down, accept) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
                                                   show_controls_message)))) {
         // Run benchmark started the run: the menu closes, its draft not applied (the run measures the settings in use).
@@ -6995,7 +7063,7 @@ std::vector<std::string> license_pages(const std::string& text, std::size_t firs
 }
 
 // The vendor questions' keys: Enter/Y, Backspace/X and Esc/B; other keys wait for an answer.
-bool dlss_prompt_key(std::uintptr_t key, bool was_down) {
+bool dlss_prompt_key(std::uintptr_t key, bool was_down, const bool accept) {
     if (!vendor_prompting()) {
         return false;
     }
@@ -7003,16 +7071,19 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down) {
         return true;
     }
     switch (s_vendor_offer) {
-    case VendorOffer::Ask:
-        if (key == VK_ESCAPE) {
+    case VendorOffer::Ask: {
+        constexpr unsigned kChoices = 3u;
+        if (popup_choice_turn(key, was_down, kChoices)) return true;
+        const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+        if (key == VK_ESCAPE || (accept && s_status_popup_choice.highlight && highlighted == 2u)) {
             vendor_revert_draft();
             s_vendor_offer = VendorOffer::None;
-        } else if (key == VK_BACK) {
+        } else if (key == VK_BACK || (accept && s_status_popup_choice.highlight && highlighted == 1u)) {
             host_window::fetch_vendor_license(s_vendor_upscaler);
             s_license_pages.clear();
             s_license_page = 0u;
             s_vendor_offer = VendorOffer::License;
-        } else if (key == VK_RETURN) {
+        } else if (key == VK_RETURN || (accept && (!s_status_popup_choice.highlight || highlighted == 0u))) {
             if (host_window::start_vendor_install(s_vendor_upscaler)) {
                 s_vendor_percent.store(0u, std::memory_order_relaxed);
                 s_vendor_downloading.store(true, std::memory_order_release);
@@ -7023,30 +7094,40 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down) {
             }
         }
         break;
-    case VendorOffer::License:
-        if (key == VK_ESCAPE) {
+    }
+    case VendorOffer::License: {
+        constexpr unsigned kChoices = 3u;
+        if (popup_choice_turn(key, was_down, kChoices)) return true;
+        const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+        if (key == VK_ESCAPE || (accept && s_status_popup_choice.highlight && highlighted == 2u)) {
             s_vendor_offer = VendorOffer::Ask;
-        } else if (key == VK_BACK && s_license_page > 0u) {
+        } else if ((key == VK_BACK && s_license_page > 0u) || (accept && s_status_popup_choice.highlight && highlighted == 0u)) {
             --s_license_page;
-        } else if (key == VK_RETURN && s_license_page + 1u < s_license_pages.size()) {
+        } else if ((key == VK_RETURN && s_license_page + 1u < s_license_pages.size()) ||
+                   (accept && s_status_popup_choice.highlight && highlighted == 1u)) {
             ++s_license_page;
         }
         break;
+    }
     case VendorOffer::Downloading:
         if (key == VK_ESCAPE) {
             host_window::cancel_vendor_install();
         }
         break;
-    case VendorOffer::Ready:
-        if (key == VK_ESCAPE) {
+    case VendorOffer::Ready: {
+        constexpr unsigned kChoices = 2u;
+        if (popup_choice_turn(key, was_down, kChoices)) return true;
+        const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+        if (key == VK_ESCAPE || (accept && s_status_popup_choice.highlight && highlighted == 1u)) {
             s_vendor_offer = VendorOffer::None;
-        } else if (key == VK_RETURN) {
+        } else if (key == VK_RETURN || (accept && (!s_status_popup_choice.highlight || highlighted == 0u))) {
             s_vendor_offer = VendorOffer::None;
             if (host_window::restart_game(host_window::Restart::Start)) {
                 std::cerr << "[download] restarting\n";
             }
         }
         break;
+    }
     default:
         break;
     }
@@ -7056,10 +7137,18 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down) {
 // After changes that take a restart were applied (mods): Enter,
 // Space or Y restarts the game now; Escape, Backspace or B keeps them for the next start. Every other key waits for
 // the answer.
-bool restart_ask_key(std::uintptr_t key, bool was_down) {
+bool restart_ask_key(std::uintptr_t key, bool was_down, const bool accept) {
     if (!restart_asking()) return false;
+    constexpr unsigned kChoices = 2u;
+    if (popup_choice_turn(key, was_down, kChoices)) {
+        return true;
+    }
     if (was_down) return true;
-    if (key == VK_RETURN || key == VK_SPACE) {
+    const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+    const bool accept_restart =
+        key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u));
+    const bool accept_later = accept && s_status_popup_choice.highlight && highlighted == 1u;
+    if (accept_restart) {
         s_mods_restart_ask.store(false, std::memory_order_release);
         const bool record = s_diagnostics_ask.exchange(false, std::memory_order_acq_rel);
         if (host_window::restart_game(record ? host_window::Restart::Diagnostics : host_window::Restart::Start)) {
@@ -7067,7 +7156,7 @@ bool restart_ask_key(std::uintptr_t key, bool was_down) {
         } else {
             show_controls_message("COULD NOT RESTART");
         }
-    } else if (key == VK_ESCAPE || key == VK_BACK) {
+    } else if (accept_later || key == VK_ESCAPE || key == VK_BACK) {
         s_mods_restart_ask.store(false, std::memory_order_release);
         s_diagnostics_ask.store(false, std::memory_order_release);
     }
@@ -7366,7 +7455,7 @@ bool mod_question_up() {
 // The ABOUT window's keys: Enter, Space or Y the next page, Backspace or X the one before, Escape, B or F1 back to the
 // mod's page. REMOVE's: Enter, Space or Y removes it (to the recycle bin where there is one) and goes back to the lists,
 // Escape, Backspace, B or F1 keeps it. Every other key waits.
-bool mod_question_key(std::uintptr_t key, bool was_down) {
+bool mod_question_key(std::uintptr_t key, bool was_down, const bool accept) {
     if (!mod_question_up()) return false;
     std::unique_lock<std::mutex> lock(s_mods_mutex);
     if (s_mod_about) {
@@ -7383,10 +7472,13 @@ bool mod_question_key(std::uintptr_t key, bool was_down) {
         return true;
     }
     if (!s_mod_forget_ask.empty()) {
+        constexpr unsigned kChoices = 2u;
+        if (popup_choice_turn(key, was_down, kChoices)) return true;
         // FORGET's: Enter, Space or Y drops what the removed mod kept (services/mods.md 8: its numbers at once, its
         // saved data at each file's next save; one Note Mods.Forgotten), Escape, Backspace or B keeps it.
         if (was_down) return true;
-        if (key == VK_RETURN || key == VK_SPACE) {
+        const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+        if (key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u))) {
             const std::string id = s_mod_forget_ask;
             s_mod_forget_ask.clear();
             lock.unlock();
@@ -7399,14 +7491,17 @@ bool mod_question_key(std::uintptr_t key, bool was_down) {
             const auto next = std::find_if(after.begin(), after.end(),
                                            [](const SettingsRow& r) { return r.key.rfind("kept:", 0) == 0; });
             if (next != after.end()) select_mods_row(s_settings_draft, next->key);
-        } else if (key == VK_ESCAPE || key == VK_BACK) {
+        } else if ((accept && s_status_popup_choice.highlight && highlighted == 1u) || key == VK_ESCAPE || key == VK_BACK) {
             s_mod_forget_ask.clear();
         }
         return true;
     }
     if (s_mod_remove_ask.empty()) return false;
+    constexpr unsigned kChoices = 2u;
+    if (popup_choice_turn(key, was_down, kChoices)) return true;
     if (was_down) return true;
-    if (key == VK_RETURN || key == VK_SPACE) {
+    const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+    if (key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u))) {
         const std::string id = s_mod_remove_ask;
         s_mod_remove_ask.clear();
         std::string message;
@@ -7425,7 +7520,7 @@ bool mod_question_key(std::uintptr_t key, bool was_down) {
             s_mod_import_message = message;
         }
         if (removed) select_mods_row(s_settings_draft, "buttons");
-    } else if (key == VK_ESCAPE || key == VK_BACK) {
+    } else if ((accept && s_status_popup_choice.highlight && highlighted == 1u) || key == VK_ESCAPE || key == VK_BACK) {
         s_mod_remove_ask.clear();
     }
     return true;
@@ -7843,7 +7938,11 @@ NativeSettingsView build_native_settings_view() {
         }
         view.rows.push_back(std::move(shown));
     }
-    view.selected_button = view.selected < view.rows.size() && view.rows[view.selected].buttons ? selected_settings_button() : 0u;
+    if (view.selected < view.rows.size() && view.rows[view.selected].buttons) {
+        view.selected_button = selected_settings_button();
+    } else {
+        view.selected_button = 0u;
+    }
     for (unsigned row = 0; row < view.rows.size(); ++row) {
         const SliderPlace place = settings_slider(tab, row, page);
         view.rows[row].slider_steps = place.steps;
@@ -7936,6 +8035,11 @@ NativeSettingsView build_native_settings_view() {
         reset_inspector_preview();
     }
     fill_screen_view(view);
+    if (const unsigned popup_choices = popup_choice_count_for_view(view.status, view.status_number); popup_choices > 0u) {
+        s_status_popup_choice.sync(static_cast<std::uint32_t>(view.status), popup_choices,
+                                  galaxy::host::menu_controller_led());
+        view.selected_button = s_status_popup_choice.for_view(popup_choices);
+    }
     view.scene_live = galaxy::preview_rec::running() || galaxy::preview_input_rec::running();
     return view;
 }
