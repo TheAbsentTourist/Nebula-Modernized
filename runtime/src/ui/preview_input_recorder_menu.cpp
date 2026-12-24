@@ -5,7 +5,6 @@
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/virtual_keys.h"
-
 #include <atomic>
 #include <cstdio>
 
@@ -14,6 +13,16 @@ namespace {
 
 std::atomic<bool> s_open{false};
 StartFn s_start = nullptr;
+
+void primary_action() noexcept {
+    if (galaxy::preview_input_rec::overlay_offers_save()) {
+        galaxy::preview_input_rec::request_stop();
+    } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+        galaxy::preview_input_rec::request_begin_record();
+    }
+}
+
+void cancel_action() noexcept { galaxy::preview_input_rec::abort_run(); }
 
 }  // namespace
 
@@ -40,38 +49,47 @@ void close() noexcept { s_open.store(false, std::memory_order_relaxed); }
 bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::preview_input_rec::running(); }
 
 bool fill(render::NativeSettingsView& view) {
-    if (!up() || galaxy::preview_rec::hides_scene_overlays()) return false;
+    // The run hides the scene's overlays while it captures clip frames, but the recorder's own bar stays: it is how the
+    // player sees that recording runs and saves or cancels it.
+    if (!up()) return false;
     std::string line;
     if (!galaxy::preview_input_rec::live_status(line)) {
         return false;
     }
     view.scene_live = true;
     view.status = render::NativeSettingsStatus::InputRecording;
-    view.status_number = galaxy::preview_input_rec::overlay_offers_save() ? 1 : 0;
+    view.status_number = galaxy::preview_input_rec::overlay_status_number();
     view.status_text = line;
-    view.footer = render::NativeSettingsFooter::Back;
+    view.footer = render::NativeSettingsFooter::None;
     return true;
 }
 
-bool key(const unsigned key, const bool was_down, const bool accept) {
+bool settings_action(const render::NativeSettingsInput input) noexcept {
     if (!up()) return false;
-  const bool confirm = !was_down && (accept || key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN ||
-                                       key == VK_SPACE);
-    if (confirm) {
-        if (galaxy::preview_input_rec::overlay_offers_save()) {
-            galaxy::preview_input_rec::request_stop();
-        } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
-            galaxy::preview_input_rec::request_begin_record();
-        }
+    switch (input) {
+    case render::NativeSettingsInput::Apply:
+        primary_action();
+        return true;
+    case render::NativeSettingsInput::Close:
+        cancel_action();
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool key(const unsigned key, const bool was_down, const bool /*accept*/) {
+    if (!up()) return false;
+    if (!was_down && key == VK_F9) {
+        primary_action();
         return true;
     }
-    if (!was_down && (key == VK_ESCAPE || key == VK_BACK)) {
-        if (galaxy::preview_input_rec::overlay_offers_save()) {
-            galaxy::preview_input_rec::request_stop();
-        } else {
-            galaxy::preview_input_rec::abort_run();
-        }
+    if (!was_down && key == VK_ESCAPE) {
+        cancel_action();
         return true;
+    }
+    if (galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
     }
     return true;
 }

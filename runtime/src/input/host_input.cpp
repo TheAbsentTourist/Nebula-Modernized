@@ -48,6 +48,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <array>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -1253,6 +1254,17 @@ galaxy::input::PlayerInput build_live_input(
         }
     }
     const bool capture_finished = service_binding_capture(live_pads);
+    if (galaxy::preview_input_rec::running()) {
+        std::array<std::uint32_t, 8> pad_words{};
+        std::size_t pad_count = 0u;
+        for (const LivePad& pad : live_pads) {
+            if (!pad.sample.connected || pad_count >= pad_words.size()) {
+                continue;
+            }
+            pad_words[pad_count++] = pad.sample.buttons;
+        }
+        galaxy::preview_input_rec::poll_recorder_hotkeys(pad_words.data(), pad_count);
+    }
     if (!galaxy::preview_input_rec::gameplay_input_active()) {
         (void)route_native_settings_pads(live_pads, capture_finished);
     }

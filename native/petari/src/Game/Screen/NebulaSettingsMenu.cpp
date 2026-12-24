@@ -184,7 +184,8 @@ namespace {
     // The questions the host asks over the page (NEBULA_SETTINGS_STATUS_*), with their answers: each one's word, what it
     // sends and the key or button that gives it; and when its status has two, which one its number picks.
     enum { QuestionAny, QuestionNumberOne, QuestionNumberOther, QuestionSendable, QuestionNotSendable, QuestionHdrPeak,
-           QuestionHdrBlack, QuestionHdrPaper, QuestionNumberBelowTwo, QuestionNumberTwo, QuestionNumberThree };
+           QuestionHdrBlack, QuestionHdrPaper, QuestionNumberBelowTwo, QuestionNumberTwo, QuestionNumberThree,
+           QuestionInputRecPosition, QuestionInputRecRecord, QuestionInputRecCapture };
     struct Question {
         u32 mStatus;
         const char* mText;     // with {n}: the status's number
@@ -323,14 +324,18 @@ namespace {
          {"SettingsChoiceSkip", nullptr, nullptr},
          {NEBULA_SETTINGS_CLOSE, 0, 0},
          {KeyBack, 0, 0}},
-        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, "RecordingInput", "RecordingInput", 1,
-         {"SettingsChoiceSave", nullptr, nullptr},
-         {NEBULA_SETTINGS_CLOSE, 0, 0},
-         {KeyBack, 0, 0}, QuestionNumberOne},
-        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, "RecordingInput", "RecordingInput", 1,
-         {"SettingsChoiceSkip", nullptr, nullptr},
-         {NEBULA_SETTINGS_CLOSE, 0, 0},
-         {KeyBack, 0, 0}, QuestionNumberOther},
+        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, nullptr, nullptr, 2,
+         {"RecordingInputRecord", "SettingsChoiceCancel", nullptr},
+         {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
+         {KeyApply, KeyBack, 0}, QuestionInputRecPosition},
+        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, nullptr, nullptr, 2,
+         {"SettingsChoiceSave", "SettingsChoiceCancel", nullptr},
+         {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
+         {KeyApply, KeyBack, 0}, QuestionInputRecRecord},
+        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, nullptr, nullptr, 0,
+         {nullptr, nullptr, nullptr},
+         {0, 0, 0},
+         {0, 0, 0}, QuestionInputRecCapture},
         {NEBULA_SETTINGS_STATUS_HDR_CALIBRATION, "SettingsHdrPeak", "SettingsHdrPeak", 2,
          {"SettingsChoiceNext", "SettingsChoiceCancel", nullptr},
          {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
@@ -348,6 +353,7 @@ namespace {
     // line where the screen has the room; its title and the step's number, what to do, the level with its keys, the
     // slider and the answers, cHdrGap apart.
     const f32 cHdrWidth = 440.0f;
+    const f32 cInputRecBarHeight = 56.0f;
     const f32 cHdrValueSize = 18.0f;
     const f32 cHdrGap = 14.0f;
     // At the black step the window is shaded to this share of its light: a bright window beside a test near black makes a
@@ -418,6 +424,12 @@ namespace {
             return number == 2;
         case QuestionNumberThree:
             return number == 3;
+        case QuestionInputRecPosition:
+            return (number & 0xFFFF) == 0;
+        case QuestionInputRecRecord:
+            return (number & 0xFFFF) == 1;
+        case QuestionInputRecCapture:
+            return (number & 0xFFFF) == 2;
         default:
             return true;
         }
@@ -1474,6 +1486,8 @@ private:
     Picture* readyModPicture(bool shown);
     void fillHdr(const NebulaSettingsView& rView, const Question& rQuestion);
     void placeHdr(const NebulaSettingsView& rView, f32 panelWidth, f32 height);
+    void fillInputRecHud(const NebulaSettingsView& rView, const Question& rQuestion);
+    void placeInputRecHud(f32 panelWidth, f32 height);
     void dragHdr(const NebulaSettingsView& rView, f32 x);
 
     NebulaPaneKit mModalKit;   // SysInfoWindow: the quit question's dimmer, window and shadow
@@ -1702,6 +1716,9 @@ private:
     f32 mHdrKnobFocus;
     bool mHdrHover;
     bool mHdrDragging;
+    f32 mInputRecBarWidth;
+    f32 mInputRecBarHeight;
+    f32 mInputRecBarY;
 
     NebulaSettingsView mRead;   // the host's view this step
     ShownView mShown;           // the host's view as drawn, copied
@@ -1929,6 +1946,9 @@ NebulaSettingsScreen::NebulaSettingsScreen()
     mHdrKnobFocus = 0.0f;
     mHdrHover = false;
     mHdrDragging = false;
+    mInputRecBarWidth = 0.0f;
+    mInputRecBarHeight = 0.0f;
+    mInputRecBarY = 0.0f;
     memset(&mCellBoxes, 0, sizeof(mCellBoxes));
     mCellBoxesMade = 0;
     mRichLayout = nullptr;
@@ -2887,8 +2907,12 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         fillHdr(rView, rQuestion);
         return;
     }
-    if (rView.status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING || rView.status == NEBULA_SETTINGS_STATUS_INPUT_RECORDING) {
+    if (rView.status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
         fillLongQuestion(rView, rQuestion);
+        return;
+    }
+    if (rView.status == NEBULA_SETTINGS_STATUS_INPUT_RECORDING) {
+        fillInputRecHud(rView, rQuestion);
         return;
     }
     if (rView.status == NEBULA_SETTINGS_STATUS_LICENSE || rView.status == NEBULA_SETTINGS_STATUS_MOD_ABOUT) {
@@ -3611,6 +3635,53 @@ void NebulaSettingsScreen::fillHdr(const NebulaSettingsView& rView, const Questi
     mHdrY = roomFoot + mHdrHeight * mHdrScale * 0.5f;
     for (s32 i = 0; i < mChoiceCount; i++) {
         fillKeyCap(mChoices[i].mKey, rQuestion.mKeys[i], rView.input, false);
+    }
+}
+
+// Observatory input recording: a translucent strip along the top (status_text), without dimming the scene.
+void NebulaSettingsScreen::fillInputRecHud(const NebulaSettingsView& rView, const Question& /*rQuestion*/) {
+    hideQuestionExtras();
+    mHdrBlack->SetVisible(false);
+    mHdrShade->SetVisible(false);
+    MR::Text16 text;
+    fromUtf8(text, 0, rView.status_text != nullptr ? rView.status_text : "");
+    setAnchor(mQuestionText, 4);
+    setTextSize(mQuestionText, cFooterSize + 1.0f);
+    setText(mQuestionText, text.c_str());
+    f32 width = 0.0f;
+    f32 height = 0.0f;
+    const f32 barWidth = mWidth - cMargin * 2.0f;
+    breakLines(mQuestionText, text.c_str(), barWidth - cQuestionMargin * 2.0f, &width, &height);
+    mQuestionInk = height - (cCapTop + 1.0f - cBaseline) * (cFooterSize + 1.0f);
+    mInputRecBarWidth = barWidth;
+    const f32 answers = mChoiceCount > 0 ? cButtonHeight + cQuestionMargin : 0.0f;
+    mInputRecBarHeight = mQuestionInk + answers + cQuestionMargin * 2.0f;
+    if (mInputRecBarHeight < cInputRecBarHeight) {
+        mInputRecBarHeight = cInputRecBarHeight;
+    }
+    mInputRecBarY = mHeight * 0.5f - cMargin - mInputRecBarHeight * 0.5f;
+    // No key caps: Enter/A and Esc/B do not drive the bar (A jumps, B spins); L3+R3, F9, Shift+R and Esc do, as the
+    // bar's text says.
+    for (s32 i = 0; i < mChoiceCount; i++) {
+        fillKeyCap(mChoices[i].mKey, -1, rView.input, false);
+    }
+}
+
+void NebulaSettingsScreen::placeInputRecHud(const f32 panelWidth, const f32 height) {
+    mQuestion->mTranslate = Vec3f(0.0f, mInputRecBarY, 0.0f);
+    mQuestion->mScale = Vec2f(1.0f, 1.0f);
+    mQuestionPanel->mSize = Ui::Size(panelWidth, height);
+    mQuestionShadow->mSize = Ui::Size(panelWidth, height);
+    mQuestionPanel->SetAlpha(0.82f);
+    mQuestionDim->SetAlphaByte(0);
+    const f32 top = height * 0.5f - cQuestionMargin;
+    mQuestionText->mTranslate = Vec3f(0.0f, textCentre(top - mQuestionInk * 0.5f, cFooterSize + 1.0f), 0.0f);
+    const f32 answersY = -height * 0.5f + cQuestionMargin + cButtonHeight * 0.5f;
+    const f32 buttonWidth =
+        mChoiceCount > 0 ? (panelWidth - cQuestionMargin * 2.0f - cButtonGap * (mChoiceCount - 1)) / mChoiceCount : 0.0f;
+    for (s32 i = 0; i < mChoiceCount; i++) {
+        placeButton(mChoices[i], -panelWidth * 0.5f + cQuestionMargin + buttonWidth * 0.5f + i * (buttonWidth + cButtonGap),
+                    answersY, buttonWidth);
     }
 }
 
@@ -5718,9 +5789,13 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
 // Where each piece is this frame: the drop, the pages' buttons, the rows or the MODS page's lists, the footer, the
 // question.
 void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
-    mDim->SetAlpha(clamp(mOpen * 1.5f, 0.0f, 1.0f));
+    const bool inputRecHud = rView.status == NEBULA_SETTINGS_STATUS_INPUT_RECORDING;
+    mDim->SetAlpha(inputRecHud ? 0.0f : clamp(mOpen * 1.5f, 0.0f, 1.0f));
     const f32 dropHeight = mHome ? mQuestionPanel->mSize.height : mPanelHeight;
-    const f32 rise = mFading ? 0.0f : (1.0f - easeOut(mOpen)) * (mHeight * 0.5f + dropHeight * 0.5f + 16.0f);
+    f32 rise = mFading ? 0.0f : (1.0f - easeOut(mOpen)) * (mHeight * 0.5f + dropHeight * 0.5f + 16.0f);
+    if (inputRecHud) {
+        rise = 0.0f;
+    }
     mMenu->mTranslate = Vec3f(0.0f, rise, 0.0f);
     mMenu->SetAlpha(mFading ? mOpen : 1.0f);
     if (mHome) {
@@ -5850,7 +5925,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     // The question, centred on the window, its answers along its foot; Pair Joy-Con's picture over its text.
     if (asking) {
         const bool hdr = rView.status == NEBULA_SETTINGS_STATUS_HDR_CALIBRATION;
-        mQuestionDim->SetAlphaByte(arranging || hdr ? 0 : 96);
+        mQuestionDim->SetAlphaByte(arranging || hdr || inputRecHud ? 0 : 96);
         // Pair Joy-Con: from the top, the letters, the halves, the text and the answer, each as far from the next as
         // the answer is from the window's ring (the text by its capitals' tops and its baseline).
         const bool joycon = rView.status == NEBULA_SETTINGS_STATUS_JOYCON;
@@ -5871,9 +5946,14 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         const f32 tallest = mPanelHeight - cLicenseInset * 2.0f;
         const f32 askWidth = mAskWidth > widest ? widest : mAskWidth;
         const f32 askHeight = mAskHeight > tallest ? tallest : mAskHeight;
-        const f32 panelWidth = hdr ? mHdrWidth : license || inResults ? widest : askWidth > 0.0f ? askWidth : cQuestionWidth;
+        const f32 panelWidth = inputRecHud          ? mInputRecBarWidth
+                               : hdr               ? mHdrWidth
+                               : license || inResults ? widest
+                               : askWidth > 0.0f       ? askWidth
+                                                       : cQuestionWidth;
         const f32 resultsHeight = panelWidth * cResultsMostHigh < tallest ? panelWidth * cResultsMostHigh : tallest;
-        const f32 height = hdr                   ? mHdrHeight
+        const f32 height = inputRecHud          ? mInputRecBarHeight
+                           : hdr                   ? mHdrHeight
                            : joycon              ? cQuestionMargin * 2.0f + gap * 2.0f + picture + mQuestionInk + cButtonHeight
                            : results || inResults ? resultsHeight
                            : license              ? tallest
@@ -5894,7 +5974,13 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         const f32 textY = joycon               ? top - picture - gap - mQuestionInk * 0.5f
                           : mChoiceCount == 0 ? 0.0f
                                                : (height * 0.5f + answersY + cButtonHeight * 0.5f) * 0.5f + (bar ? cSliderHeight * 1.5f : 0.0f);
-        if (hdr) {
+        if (inputRecHud) {
+            placeInputRecHud(panelWidth, height);
+        } else {
+            // The recorder's bar draws its panel translucent; every other question draws it solid again.
+            mQuestionPanel->SetAlpha(1.0f);
+        }
+        if (!inputRecHud && hdr) {
             placeHdr(rView, panelWidth, height);
         } else if (results) {
             placeResults(panelWidth, height, answersY);
