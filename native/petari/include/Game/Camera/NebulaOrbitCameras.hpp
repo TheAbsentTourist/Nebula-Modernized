@@ -67,6 +67,20 @@ inline bool orbitYieldsToNativeView(bool has_player, bool pointer_menu, bool yie
     return nativeSceneCamera(kind);
 }
 
+// SphereSelector / galaxy-map pointer modes yield the camera even when the host
+// window-focus flag is stale: the native interpolator owns that view.
+inline bool pointerMenuYieldsCamera(bool host_pointer_menu, bool game_pointer_menu) {
+    return host_pointer_menu || game_pointer_menu;
+}
+
+// Event cameras and sphere-selector menus already interpolate or cut in the
+// native director. Orbit must not blend from a raw pose and hide that ease:
+// releasing the hold lets the interpolator finish, and a later give-back
+// would snap.
+inline bool orbitCutsToNativeInterpolator(bool event_camera, bool pointer_menu) {
+    return event_camera || pointer_menu;
+}
+
 inline bool orbitLookOn(bool enabled, bool has_player, bool game_view, bool mod_holds_main) {
     return enabled && has_player && !game_view && !mod_holds_main;
 }

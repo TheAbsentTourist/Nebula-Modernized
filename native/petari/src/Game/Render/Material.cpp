@@ -856,6 +856,22 @@ u32 MaterialDraw::pipelineOf(s32 formIndex, const NebulaModelFormEntry& rForm, c
     return pState->mPipeline;
 }
 
+void MaterialDraw::preparePipeline(Mesh* pMesh) {
+    Material* pMaterial = getMaterial();
+    if (pMaterial == nullptr || pMesh == nullptr) {
+        return;
+    }
+    if (mForm < 0 || mFormLit != Frame::pixelLit()) {
+        mFormLit = Frame::pixelLit();
+        mForm = resolveForm();
+        if (mForm < 0) {
+            return;
+        }
+    }
+    const NebulaModelFormEntry& rForm = *pMaterial->getForm(mForm);
+    (void)pipelineOf(mForm, rForm, pMesh);
+}
+
 void MaterialDraw::bind(TypedDraw& rDraw) {
     Material* pMaterial = getMaterial();
     if (mForm < 0 || mFormLit != Frame::pixelLit()) {

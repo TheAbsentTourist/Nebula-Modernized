@@ -14,6 +14,8 @@
 #include "Game/Ui/Rect.hpp"
 #include <nebula_module.h>
 #include "Game/Util/MotionSignal.hpp"
+#include "Game/Render/FrameList.hpp"
+#include "Game/Render/TypedDraw.hpp"
 #include <cstring>
 
 namespace {
@@ -504,6 +506,46 @@ namespace Ui {
         if (x != 0.0f || y != 0.0f) {
             TranslateBranch(rOrder, place, x, y);
         }
+    }
+
+    namespace {
+        void preparePanePipelines(Pane* pPane) {
+            if (pPane == nullptr) {
+                return;
+            }
+            if (Window* const pWindow = PaneCast< Window >(pPane); pWindow != nullptr) {
+                if (Material* const pContent = pWindow->GetContentMaterial(); pContent != nullptr) {
+                    pContent->preparePipelines(pWindow->mContent.texCoordAry.GetSize());
+                }
+                for (u32 i = 0; i < pWindow->mFrameNum; i++) {
+                    Material* const pFrame = pWindow->GetFrameMaterial(i);
+                    if (pFrame != nullptr && pFrame->GetTextureNum() != 0) {
+                        pFrame->preparePipelines(1);
+                    }
+                }
+            } else if (Material* const pMaterial = pPane->GetMaterial(); pMaterial != nullptr) {
+                u32 coords = pMaterial->mCoordCount;
+                if (Picture* const pPicture = PaneCast< Picture >(pPane); pPicture != nullptr) {
+                    coords = pPicture->mTexCoordAry.GetSize();
+                }
+                pMaterial->preparePipelines(coords);
+            }
+            if (pPane->mKind == UiPaneKind_TextBox) {
+                SiteMaterial material;
+                material.init(NEBULA_SHADER_FONT_TEXT, SiteMaterial::BLEND_ALPHA, NEBULA_COMPARE_ALWAYS, false,
+                              NEBULA_CULL_NONE);
+                material.mState.depth_test = 0;
+                material.mState.depth_func = NEBULA_COMPARE_NEVER;
+                (void)Frame::glyphPipeline(Frame::finishState(material.mState.word()));
+            }
+            for (Pane* pChild : pPane->GetChildList()) {
+                preparePanePipelines(pChild);
+            }
+        }
+    }  // namespace
+
+    void Layout::preparePipelines() {
+        preparePanePipelines(mpRootPane);
     }
 
     void Layout::Draw(const DrawInfo& rInfo) {

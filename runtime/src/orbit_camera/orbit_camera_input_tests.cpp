@@ -206,6 +206,13 @@ void inject_grab_star_uses_a() {
     check(pointerMenuContext(query), "BlueStar is a pointer select context");
 }
 
+void sphere_selector_modes_are_menu_pointer() {
+    check(orbit_input::pointerMenuMode(16), "mode 16 is sphere selector menu pointer");
+    check(orbit_input::pointerMenuMode(17), "mode 17 is sphere selector finger menu pointer");
+    check(!orbit_input::pointerMenuMode(20), "BlueStar grab is not a menu pointer mode");
+    check(!orbit_input::pointerMenuMode(21), "BlueStarReady grab is not a menu pointer mode");
+}
+
 void sphere_selector_pointer_when_focused() {
     PointerContextQuery query{};
     query.window_focused = true;
@@ -304,6 +311,7 @@ int main() {
         unfocused_not_menu();
         after_dialogue_play_pointer_off();
         inject_grab_star_uses_a();
+        sphere_selector_modes_are_menu_pointer();
         sphere_selector_pointer_when_focused();
         sphere_selector_aim_pointer_held();
         dome_mode_unfocused_suppresses_pointer();

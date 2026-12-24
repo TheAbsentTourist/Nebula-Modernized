@@ -9,6 +9,7 @@
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/System/LumaCore.hpp"
+#include "Game/System/LumaDrawView.hpp"
 
 namespace {
     const Vec cDefaultUp = {0.0f, 1.0f, 0.0f};
@@ -47,7 +48,17 @@ void AstroDomeCameraController::init(const TableIter& /*rIter*/) {
 void AstroDomeCameraController::appear() {
     LiveActor::appear();
 
-    mStartPos.set(MR::getCamPos());
+    // Camera movement runs before MapObj, and a held orbit eye can still sit in
+    // the context. Start from the game camera so the 60-frame ease begins at
+    // the native pose, then write programmable params now: control() runs after
+    // the next camera calc, which would otherwise keep the chunk defaults.
+    Vec3f start = MR::getCamPos();
+    Vec3f game_zdir;
+    if (luma::draw::view::gameCamera(&game_zdir, &start)) {
+        mStartPos.set(start);
+    } else {
+        mStartPos.set(MR::getCamPos());
+    }
     mZoomPos.reset(mStartPos);
     mTargetPos.reset(mZeroPos);
     mUpPos.reset(::cDefaultUp);
@@ -55,6 +66,7 @@ void AstroDomeCameraController::appear() {
     MR::startActorCameraProgrammable(this, SphereSelectorFunction::getSelectStartFrame());
 
     setNerve(GET_NERVE(AstroDomeCameraController, AstroDomeCameraControllerNrvGalaxySelectStart));
+    control();
 }
 
 void AstroDomeCameraController::kill() {

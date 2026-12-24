@@ -186,6 +186,11 @@ bool menuActive() {
     return false;
 }
 
+s32 gameStarPointerMode() {
+    StarPointerOnOffController* const controller = MR::getStarPointerOnOffController();
+    return controller != nullptr ? controller->mMode : -1;
+}
+
 bool pointerMenuContext(const galaxy::orbit_camera::OrbitHostFrame& host) {
     if (!host.window_focused) {
         return false;
@@ -200,6 +205,19 @@ bool pointerMenuContext(const galaxy::orbit_camera::OrbitHostFrame& host) {
         return true;
     }
     return false;
+}
+
+bool sphereSelectorPointerMode(s32 mode) {
+    return mode == StarPointerMode_SphereSelectorOnReaction || mode == StarPointerMode_SphereSelectorFinger;
+}
+
+// Camera yield: sphere-selector modes from the host frame or the game
+// controller, without waiting on window focus. Pause/talk still use the
+// focused pointer-menu context.
+bool cameraPointerMenu(const galaxy::orbit_camera::OrbitHostFrame& host) {
+    return pointerMenuYieldsCamera(pointerMenuContext(host),
+                                   sphereSelectorPointerMode(host.star_pointer_mode) ||
+                                       sphereSelectorPointerMode(gameStarPointerMode()));
 }
 
 bool lockedCamera(CameraDirector* director);
@@ -234,11 +252,15 @@ bool blueStarPullActive() {
 }
 
 bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
-    if (orbitYieldsToNativeView(hasPlayer(), pointerMenuContext(host), yielding(),
+    if (orbitYieldsToNativeView(hasPlayer(), cameraPointerMenu(host), yielding(),
                                 director != nullptr && director->isEventCameraActive(), currentCameraType(director))) {
         return true;
     }
     return blueStarPullActive();
+}
+
+bool cutsToNativeInterpolator(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
+    return orbitCutsToNativeInterpolator(director != nullptr && director->isEventCameraActive(), cameraPointerMenu(host));
 }
 
 CameraPoseParam* currentPose(CameraDirector* director) {
@@ -464,7 +486,7 @@ void publishBridge(const Settings& settings, const galaxy::orbit_camera::OrbitHo
     bridge.menu_click_blocked = sMenuClick.blocked;
     const bool blue_star_pull = blueStarPullActive();
     const bool pointer_scene =
-        pointerMenuContext(host) || pointerSelectCamera(currentCameraType(director)) ||
+        cameraPointerMenu(host) || pointerSelectCamera(currentCameraType(director)) ||
         host.star_pointer_mode == StarPointerMode_BlueStar ||
         host.star_pointer_mode == StarPointerMode_BlueStarReady || blue_star_pull;
     bridge.game_menu_active = menuActive() || pointer_scene;
@@ -555,7 +577,11 @@ void update(CameraDirector* director) {
                 sSavedPlayCam = sCam;
                 sSavedPlayCamValid = true;
             }
-            beginGameViewBlend();
+            if (!cutsToNativeInterpolator(host, director)) {
+                beginGameViewBlend();
+            } else {
+                sBlend = viewBlendIdle();
+            }
         }
         sWasGameView = true;
         publishBridge(settings, host, director, true, false);
@@ -652,11 +678,12 @@ void afterCalcPose(CameraDirector* director) {
         const bool watch_teleport =
             sLastGameViewTargetValid && watchTeleported(sLastGameViewTarget.at, target.at);
         const bool demo_cut = MR::isDemoActive();
-        if ((watch_teleport || demo_cut) && sLastDisplayedValid) {
+        const bool cut_native = cutsToNativeInterpolator(host, director);
+        if ((watch_teleport || demo_cut || cut_native) && (sLastDisplayedValid || sBlend.active || sHolding)) {
             sBlend = viewBlendIdle();
             releaseView();
             sLastDisplayedValid = false;
-        } else if (!sBlend.active && sLastDisplayedValid) {
+        } else if (!cut_native && !sBlend.active && sLastDisplayedValid) {
             const f32 target_jump =
                 sLastGameViewTargetValid ? (target.eye - sLastGameViewTarget.eye).length() : 0.0f;
             if (target_jump > 80.0f) {

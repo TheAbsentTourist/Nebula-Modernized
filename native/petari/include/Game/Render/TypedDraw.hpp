@@ -590,6 +590,10 @@ public:
         return begin(primitive, count, stride, pInputs, inputCount);
     }
 
+    // Registers this site's pipeline without writing vertices, so a load can wait for it.
+    u32 preparePipeline(const NebulaLayoutInput* pInputs, u32 inputCount, u32 stride) const {
+        return pipelineOf(pInputs, inputCount, stride);
+    }
 
 private:
     struct EyeTag {};

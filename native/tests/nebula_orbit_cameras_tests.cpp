@@ -96,6 +96,23 @@ int main() {
     expect(pull_game_view, "guidance cube yields native game view on locked dome camera");
     expect(!orbitLookOn(true, true, pull_game_view, false), "guidance cube drops mouse look for free pointer");
 
+    expect(pointerMenuYieldsCamera(false, true), "game sphere-selector mode yields camera without host menu");
+    expect(pointerMenuYieldsCamera(true, false), "host sphere-selector mode yields camera");
+    expect(!pointerMenuYieldsCamera(false, false), "gameplay pointer modes keep camera yield off");
+
+    const bool selector_yield =
+        orbitYieldsToNativeView(true, pointerMenuYieldsCamera(false, true), false, false, "CAM_TYPE_FOLLOW");
+    expect(selector_yield, "sphere selector yields native view even if host menu context is late");
+    expect(!orbitLookOn(true, true, selector_yield, false), "sphere selector drops mouse look so the cursor is not pinned");
+
+    expect(orbitCutsToNativeInterpolator(true, false), "event camera cuts to the native interpolator");
+    expect(orbitCutsToNativeInterpolator(false, true), "sphere selector cuts to the native interpolator");
+    expect(!orbitCutsToNativeInterpolator(false, false), "talk and pull-star keep the game-view blend");
+
+    const bool locked_play =
+        orbitYieldsToNativeView(true, false, false, false, "CAM_TYPE_POINT_FIX");
+    expect(!locked_play, "PR #37: locked gameplay camera still keeps orbit without selector or event");
+
     if (sFailures != 0) {
         printf("nebula_orbit_cameras_tests: %d failure(s)\n", sFailures);
         return 1;

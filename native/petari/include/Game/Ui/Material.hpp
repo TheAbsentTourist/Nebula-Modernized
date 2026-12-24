@@ -18,6 +18,8 @@ namespace Ui {
 
         virtual ~Material();
         virtual bool Setup(bool, u8);
+        // Setup plus the quad pipeline DrawQuad would register, without drawing.
+        void preparePipelines(u32 coordCount);
         virtual void BindAnimation(AnimTransform*);
         virtual void UnbindAnimation(AnimTransform*);
         virtual void UnbindAllAnimation();

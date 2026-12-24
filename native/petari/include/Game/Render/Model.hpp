@@ -278,6 +278,8 @@ public:
     }
 
     void init(ModelData* pData, u32 flags);
+    // Default material pipelines, registered at init so a dead actor's first play draw does not miss.
+    void preparePipelines();
 
     virtual void update();
     virtual void entry();

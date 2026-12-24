@@ -487,6 +487,23 @@ void Model::init(ModelData* pData, u32 flags) {
         pEntry->addMeshEntry(pShape);
         pEntry->mMaterialID = pMaterial->getID();
     }
+    preparePipelines();
+}
+
+void Model::preparePipelines() {
+    if (mModelData == nullptr || mMaterials == nullptr) {
+        return;
+    }
+    const u32 materialNum = mModelData->getMaterialCount();
+    for (u32 i = 0; i < materialNum; i++) {
+        Material* const pMaterial = mMaterials[i];
+        if (pMaterial == nullptr || pMaterial->getMesh() == nullptr) {
+            continue;
+        }
+        MaterialDraw draw;
+        draw.send(pMaterial);
+        draw.preparePipeline(pMaterial->getMesh());
+    }
 }
 
 void Model::initPose(ModelPose* pPose) {
