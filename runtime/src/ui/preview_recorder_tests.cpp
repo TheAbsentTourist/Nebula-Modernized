@@ -174,6 +174,10 @@ int main() {
         ok &= expect(false, "sparse key script parses");
     }
 
+    ok &= expect(galaxy::ui::preview_recorder::general_preview_row_label("movement.quick_turnaround") == "QUICK TURNAROUND",
+                 "general row label for quick turnaround");
+    ok &= expect(galaxy::ui::preview_recorder::general_preview_row_label("movement.unknown").empty(), "unknown key has no row");
+
     std::filesystem::remove_all(temp_dir, error);
     std::fprintf(stderr, "%s\n", ok ? "preview_recorder_tests: every case holds" : "preview_recorder_tests: FAILED");
     return ok ? 0 : 1;

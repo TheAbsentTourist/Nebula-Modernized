@@ -2025,11 +2025,23 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     if (key == galaxy::input::settings_pad::kKeyMenu) {
         const bool settings = s_native_settings_visible.load(std::memory_order_relaxed) &&
                               !galaxy::bench::running() && !galaxy::preview_rec::running() &&
+                              !galaxy::preview_input_rec::running() &&
                               !s_home_menu.visible.load(std::memory_order_acquire) &&
                               s_settings_drawn_by_game.load(std::memory_order_acquire);
         key = settings ? VK_F1 : VK_ESCAPE;
     }
     if (galaxy::preview_input_rec::running()) {
+        const bool confirm = !was_down &&
+                             (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE);
+        if (confirm) {
+            if (galaxy::preview_input_rec::overlay_offers_save()) {
+                galaxy::preview_input_rec::request_stop();
+            } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+                galaxy::preview_input_rec::request_begin_record();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
+        }
         if (!was_down && key == VK_ESCAPE) {
             if (galaxy::preview_input_rec::overlay_offers_save()) {
                 galaxy::preview_input_rec::request_stop();
@@ -2177,7 +2189,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
                                             accept)) ||
          (key != VK_F1 &&
           ui::preview_input_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key),
-                                                 was_down)) ||
+                                                 was_down, accept)) ||
          (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
          mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
@@ -6106,7 +6118,11 @@ public:
         }
     }
     void record_input_script(const ui::preview_recorder::ClipTarget& target) const override {
-        (void)ui::preview_input_recorder_menu::request_start(target);
+        if (!ui::preview_input_recorder_menu::request_start(target)) {
+            std::fprintf(stderr, "[preview_input_rec] settings row rejected start for %s (%s)\n", target.setting_key.c_str(),
+                         target.state.c_str());
+            std::fflush(stderr);
+        }
     }
     void step_import_target(unsigned file, int delta) const override {
         if (s_saves_step.load(std::memory_order_acquire) != ui::SavesStep::Confirm) return;
@@ -8236,6 +8252,10 @@ void poll_native_settings_reopen() noexcept {
     }
     const std::lock_guard<std::recursive_mutex> settings_lock(s_native_settings_mutex);
     host_window::open_native_settings(page);
+    const std::string row_label = ui::preview_recorder::general_preview_row_label(key);
+    if (!row_label.empty()) {
+        (void)host_window::choose_native_settings_row(row_label);
+    }
     reload_inspector_preview_if_target(key, state);
 }
 

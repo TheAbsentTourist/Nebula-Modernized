@@ -34,6 +34,8 @@ void note_play(bool play) noexcept;
 [[nodiscard]] bool gameplay_input_active() noexcept;
 // Overlay Close offers Save (true) during input capture, Skip (false) while loading/positioning.
 [[nodiscard]] bool overlay_offers_save() noexcept;
+// Position phase: the player may confirm to start clip + input capture (controller A / keyboard).
+[[nodiscard]] bool overlay_can_begin_record() noexcept;
 void request_begin_record() noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;

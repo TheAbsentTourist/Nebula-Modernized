@@ -100,8 +100,8 @@ std::atomic<bool> g_finishing{false};
 std::string g_capture_path;
 
 void log_phase(const char* text) noexcept {
-    std::printf("[preview_rec] %s\n", text);
-    std::fflush(stdout);
+    std::fprintf(stderr, "[preview_rec] %s\n", text);
+    std::fflush(stderr);
 }
 
 std::int64_t steady_ns() noexcept {
@@ -368,12 +368,21 @@ bool live_progress(LiveProgress& out) noexcept {
 
 bool start(const Options& options) {
     const std::lock_guard<std::mutex> lock(g_mutex);
-    if (running()) return false;
-    if (galaxy::ui::preview_recorder::manifest_path().empty()) return false;
+    if (running()) {
+        log_phase("start rejected: already running");
+        return false;
+    }
+    if (galaxy::ui::preview_recorder::manifest_path().empty()) {
+        log_phase("start rejected: previews folder unavailable");
+        return false;
+    }
     reset_run(g_run);
     g_run.options = options;
     g_run.clips = galaxy::ui::preview_recorder::load_clip_suite();
-    if (g_run.clips.empty()) return false;
+    if (g_run.clips.empty()) {
+        log_phase("start rejected: no preview clips configured");
+        return false;
+    }
   g_run.cover_to = 255u;
     g_run.cover_ns = steady_ns();
     galaxy::bench::g_cover_level.store(255u, std::memory_order_relaxed);
@@ -390,8 +399,8 @@ bool start(const Options& options) {
     }
     g_run.saves.clear();
     cleanup_staging();
-    std::printf("[preview_rec] %zu clips (%s)\n", g_run.clips.size(), options.here ? "in game" : "from boot");
-    std::fflush(stdout);
+    std::fprintf(stderr, "[preview_rec] %zu clips (%s)\n", g_run.clips.size(), options.here ? "in game" : "from boot");
+    std::fflush(stderr);
     return true;
 }
 
