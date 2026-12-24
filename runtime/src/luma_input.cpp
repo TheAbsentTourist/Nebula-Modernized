@@ -15,7 +15,6 @@
 #include "galaxy/input_bindings.h"
 #include "galaxy/pointer_control.h"
 #include "galaxy/input/host_input.h"
-#include "galaxy/wiimote_hid.h"
 #include "galaxy/mod_log.h"
 #include "galaxy/mods.h"
 #include "galaxy/orbit_camera/orbit_camera_input.hpp"
@@ -1992,8 +1991,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
         query.star_pointer_mode = host.star_pointer_mode;
         query.menu_active = game.game_menu_active || host.host_menu_open ||
                             orbit_input::pointerMenuMode(host.star_pointer_mode);
-        query.menu_pointer_cursor = galaxy::input::menu_star_pointer_cursor_visible(
-            galaxy::host::live_pointer_owner(), galaxy::real_wiimote_in_use());
+        query.menu_pointer_cursor = galaxy::host::live_menu_pointer_cursor();
         galaxy::orbit_camera::set_orbit_host_pointer_sample(sample->pointer[0], sample->pointer[1]);
         const bool mouse_left = (host.mouse_buttons & LUMA_INPUT_MOUSE_LEFT) != 0u;
         const bool mouse_right = (host.mouse_buttons & LUMA_INPUT_MOUSE_RIGHT) != 0u;

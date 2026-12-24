@@ -700,9 +700,30 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                  mouse_moved || mouse_button_held, now_us)) {
         pointer_active = false;
     }
-    if (menu_star_screen &&
-        !galaxy::input::menu_star_pointer_cursor_visible(owner, galaxy::real_wiimote_in_use())) {
-        pointer_active = false;
+    bool menu_pointer_cursor = true;
+    if (!menu_star_screen) {
+        s_menu_pointer_pad_suppressed = false;
+    } else {
+        const bool pointer_device_active =
+            mouse_moved || mouse_button_held || activity.keys;
+        if (galaxy::real_wiimote_in_use()) {
+            s_menu_pointer_pad_suppressed = false;
+        } else if (pointer_device_active) {
+            s_menu_pointer_pad_suppressed = false;
+        } else if (use_pads) {
+            for (const LivePad& pad : live_pads) {
+                if (pad.sample.connected && pad_has_input(pad.sample)) {
+                    s_menu_pointer_pad_suppressed = true;
+                    break;
+                }
+            }
+        }
+        menu_pointer_cursor = !s_menu_pointer_pad_suppressed &&
+                              galaxy::input::menu_star_pointer_cursor_visible(owner,
+                                                                                galaxy::real_wiimote_in_use());
+        if (!menu_pointer_cursor) {
+            pointer_active = false;
+        }
     }
     if (look_holding) {
         s_pointer_x = 0.0f;
@@ -718,6 +739,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     }
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
     result.pointer_owner = owner;
+    result.menu_pointer_cursor = menu_pointer_cursor;
     {
         PresentState state;
         state.x = s_pointer_x;
