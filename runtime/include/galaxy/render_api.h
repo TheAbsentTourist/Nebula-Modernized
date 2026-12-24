@@ -4,6 +4,7 @@
 // presentation, the game's scene and light reports, and the native settings overlay.
 
 #include "galaxy/render/render_config.h"
+#include "galaxy/render/video_memory_snapshot.h"
 #include "galaxy/render/pointer_response.h"
 #include "galaxy/controller_roster.h"
 #include "galaxy/host_pointer_events.h"
@@ -396,6 +397,9 @@ void set_gpu_timing(bool on) noexcept;
 // The process's use of the GPU's memory and the system's budget for it, in bytes (false before the renderer starts or where
 // the device cannot say). The render thread: the renderer keeps its last reading unguarded.
 [[nodiscard]] bool video_memory(std::uint64_t& usage, std::uint64_t& budget) noexcept;
+
+// The render thread's last video memory reading; false before the renderer starts or when unknown.
+[[nodiscard]] VideoMemorySnapshot cached_video_memory() noexcept;
 
 // The frames the game has shown (display copies) and how the presents met them.
 [[nodiscard]] std::uint64_t pictures_made() noexcept;

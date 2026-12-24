@@ -341,6 +341,7 @@ namespace {
     // The ABOUT window's pictures: the largest side every renderer takes (Vulkan's least maxImageDimension2D; Direct3D
     // and Metal take more). A larger picture is shown scaled down to it, and the log says so (P-211).
     const u32 cModPictureSideMost = 4096;
+    const u32 cInspectorPictureSideMost = 512;
     // The benchmark's two questions: a wider window than the others, as tall as their text.
     const f32 cLongQuestionWidth = 580.0f;
     // The benchmark's results window: its title and the page's number over the page's table and, on the summary, the
@@ -1402,6 +1403,7 @@ private:
     void setQuestion(s32 question);
     void placeJoyCon(f32 top);
     void takeModPicture(const NebulaSettingsView& rView);
+    Picture* readyInspectorPicture(bool shown);
     void placeModPicture(bool shown, f32 width, f32 top, f32 bottom);
     void paintJoyCon(u32 budgetMicros, f32* pPixelsX, f32* pPixelsY) const;
     void fillHome(s32 homeView);
@@ -1484,6 +1486,15 @@ private:
     TextBox* mInspectorBody;
     MR::Text16 mInspectorTitleText;
     MR::Text16 mInspectorBodyText;
+    Picture* mInspectorPicture;
+    Ui::TexMap mInspectorPictureMap;
+    u8* mInspectorPictureRecord;
+    u32 mInspectorPictureRoom;
+    const u8* mInspectorPictureFrom;
+    u32 mInspectorPictureWidth;
+    u32 mInspectorPictureHeight;
+    bool mInspectorPictureReady;
+    bool mInspectorPictureNew;
     bool mInspectorActive;
     f32 mListRight;
     f32 mInspectorLeft;
@@ -1794,7 +1805,9 @@ namespace {
 NebulaSettingsScreen::NebulaSettingsScreen()
     : LayoutActor("NebulaSettingsMenu", true), mBuilt(false), mRoot(nullptr), mDim(nullptr), mMenu(nullptr), mPage(nullptr), mShadow(nullptr),
       mPanel(nullptr), mTitle(nullptr), mCrumb(nullptr), mCrumbWidth(0.0f), mList(nullptr), mHighlight(nullptr), mTabUnderline(nullptr), mInspectorPane(nullptr),
-      mInspectorTitle(nullptr), mInspectorBody(nullptr), mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f), mTrack(nullptr),
+      mInspectorTitle(nullptr), mInspectorBody(nullptr), mInspectorPicture(nullptr), mInspectorPictureRecord(nullptr), mInspectorPictureRoom(0),
+      mInspectorPictureFrom(nullptr), mInspectorPictureWidth(0), mInspectorPictureHeight(0), mInspectorPictureReady(false), mInspectorPictureNew(false),
+      mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f), mTrack(nullptr),
       mThumb(nullptr), mStatus(nullptr),
       mStatusWidth(0.0f), mStatusRoom(-1.0f), mQuestion(nullptr), mQuestionDim(nullptr), mQuestionShadow(nullptr), mQuestionPanel(nullptr),
       mQuestionText(nullptr), mProgressTrack(nullptr), mProgressFill(nullptr), mChoiceCount(0), mJoyCon(nullptr), mJoyConPaired(false), mJoyConBits(0), mQuestionInk(0.0f), mModPicture(nullptr), mModPictureRecord(nullptr), mModPictureRoom(0), mModPictureFrom(nullptr), mModPictureWidth(0), mModPictureHeight(0), mModPictureReady(false), mModPictureNew(false), mOpen(0.0f), mClosing(false), mFading(false), mQuestionShown(-1), mHome(false), mHomeView(-1),
@@ -5395,14 +5408,30 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
     f32 bodyH = 0.0f;
     const f32 bodyTop = top - titleH * 0.5f - 8.0f;
     const f32 bodyRoom = bodyTop - (mListBottom + inset);
+    f32 bodyBottom = bodyTop;
     if (bodyRoom > cInspectorBodySize && mInspectorBodyText.c_str()[0] != 0) {
         breakLines(mInspectorBody, mInspectorBodyText.c_str(), textW, &bodyW, &bodyH);
         bodyH = bodyH > bodyRoom ? bodyRoom : bodyH;
+        bodyBottom = bodyTop - bodyH;
         mInspectorBody->mTranslate =
             Vec3f(mInspectorLeft + inset, textCentre(bodyTop - bodyH * 0.5f, cInspectorBodySize), 0.0f);
     } else {
         setText(mInspectorBody, u"");
         mInspectorBody->mTranslate = Vec3f(mInspectorLeft + inset, textCentre(bodyTop, cInspectorBodySize), 0.0f);
+    }
+    if (Picture* pPic = readyInspectorPicture(show && mInspectorPictureReady)) {
+        const f32 picTop = bodyBottom - 8.0f;
+        const f32 picBottom = mListBottom + inset;
+        const f32 picRoom = picTop - picBottom;
+        if (picRoom > 12.0f && textW > 12.0f) {
+            const f32 w = static_cast< f32 >(mInspectorPictureWidth);
+            const f32 h = static_cast< f32 >(mInspectorPictureHeight);
+            f32 scale = textW / w < picRoom / h ? textW / w : picRoom / h;
+            pPic->mSize = Ui::Size(w * scale, h * scale);
+            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.x * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
+        } else {
+            pPic->SetVisible(false);
+        }
     }
 }
 
@@ -5784,6 +5813,54 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
 // The ABOUT window's picture (or the benchmark's graph) from the host's view, copied into the game's own texture when it
 // is another one; none on another screen. Read while the host's pointer is good (the view of this step).
 void NebulaSettingsScreen::takeModPicture(const NebulaSettingsView& rView) {
+    const bool inspector = rView.open && rView.status == NEBULA_SETTINGS_STATUS_HELP && mInspectorActive;
+    const u8* const pInspectorFrom = inspector ? rView.picture : nullptr;
+    const u32 inspectorWidth = pInspectorFrom != nullptr ? rView.picture_width : 0;
+    const u32 inspectorHeight = pInspectorFrom != nullptr ? rView.picture_height : 0;
+    if (pInspectorFrom != mInspectorPictureFrom || inspectorWidth != mInspectorPictureWidth ||
+        inspectorHeight != mInspectorPictureHeight) {
+        mInspectorPictureFrom = pInspectorFrom;
+        mInspectorPictureWidth = inspectorWidth;
+        mInspectorPictureHeight = inspectorHeight;
+        mInspectorPictureReady = false;
+        if (pInspectorFrom != nullptr && inspectorWidth != 0 && inspectorHeight != 0) {
+            const u32 factor = ScreenCounts::shrinkFactor(inspectorWidth, inspectorHeight, cInspectorPictureSideMost);
+            const u32 w = ScreenCounts::shrunkSide(inspectorWidth, factor);
+            const u32 h = ScreenCounts::shrunkSide(inspectorHeight, factor);
+            const u32 room = NEBULA_TEXTURE_HEADER + w * h * 4;
+            if (mInspectorPictureRecord == nullptr || room > mInspectorPictureRoom) {
+                if (mInspectorPictureRecord != nullptr) {
+                    RenderTexture::forget(reinterpret_cast< uintptr_t >(mInspectorPictureRecord),
+                                          reinterpret_cast< uintptr_t >(mInspectorPictureRecord) + mInspectorPictureRoom);
+                    NebulaArena::free(mInspectorPictureRecord, NebulaArena::root());
+                }
+                mInspectorPictureRecord = static_cast< u8* >(NebulaArena::alloc(room, 16, NebulaArena::root()));
+                mInspectorPictureRoom = mInspectorPictureRecord != nullptr ? room : 0;
+            }
+            if (mInspectorPictureRecord != nullptr) {
+                nebula_texture_init(mInspectorPictureRecord, w, h, 1, NEBULA_TEXTURE_RGBA8, 0);
+                u8* const pTo = mInspectorPictureRecord + NEBULA_TEXTURE_HEADER;
+                if (factor == 1) {
+                    memcpy(pTo, pInspectorFrom, static_cast< size_t >(inspectorWidth) * inspectorHeight * 4);
+                } else {
+                    ScreenCounts::shrinkPicture(pInspectorFrom, inspectorWidth, inspectorHeight, factor, pTo);
+                }
+                mInspectorPictureWidth = w;
+                mInspectorPictureHeight = h;
+                RenderTexture::rewritten(mInspectorPictureRecord, room);
+                mInspectorPictureMap.SetImage(mInspectorPictureRecord);
+                mInspectorPictureMap.SetSize(static_cast< u16 >(w), static_cast< u16 >(h));
+                mInspectorPictureMap.SetTexelFormat(Ui::TexMap::TEXEL_RGBA8);
+                mInspectorPictureMap.SetWrapMode(NEBULA_WRAP_CLAMP, NEBULA_WRAP_CLAMP);
+                mInspectorPictureMap.SetMipMap(false);
+                mInspectorPictureMap.SetFilter(NEBULA_FILTER_LINEAR, NEBULA_FILTER_LINEAR);
+                mInspectorPictureMap.SetLOD(0.0f, 0.0f);
+                mInspectorPictureReady = true;
+                mInspectorPictureNew = true;
+            }
+        }
+    }
+
     const bool about = rView.open && (rView.status == NEBULA_SETTINGS_STATUS_MOD_ABOUT ||
                                       rView.status == NEBULA_SETTINGS_STATUS_BENCHMARK_RESULTS);
     const u8* const pFrom = about ? rView.picture : nullptr;
@@ -5859,6 +5936,31 @@ void NebulaSettingsScreen::placeModPicture(bool shown, f32 width, f32 top, f32 b
 }
 
 // The picture's pane, made when it is first shown, showing the picture last copied; null when it is not shown.
+Picture* NebulaSettingsScreen::readyInspectorPicture(bool shown) {
+    shown = shown && mInspectorPictureReady;
+    if (shown && mInspectorPicture == nullptr) {
+        mInspectorPicture = makePicture(mInspectorPane, "NsInsPic", &mInspectorPictureMap);
+        if (mInspectorPicture == nullptr) {
+            return nullptr;
+        }
+        setInfluencedAlphaRecursive(mInspectorPicture, 0);
+        mInspectorPicture->mBasePosition = 4;
+        mInspectorPictureNew = false;
+    }
+    if (mInspectorPicture == nullptr) {
+        return nullptr;
+    }
+    mInspectorPicture->SetVisible(shown);
+    if (!shown) {
+        return nullptr;
+    }
+    if (mInspectorPictureNew) {
+        mInspectorPicture->GetMaterial()->SetTexture(0, mInspectorPictureMap);
+        mInspectorPictureNew = false;
+    }
+    return mInspectorPicture;
+}
+
 Picture* NebulaSettingsScreen::readyModPicture(bool shown) {
     shown = shown && mModPictureReady;
     if (shown && mModPicture == nullptr) {

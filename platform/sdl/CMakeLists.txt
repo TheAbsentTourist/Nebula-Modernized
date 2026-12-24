@@ -111,6 +111,7 @@ add_custom_target(galaxy_utility_spirv_header DEPENDS "${galaxy_utility_spirv_di
 set(rt "${nebula_root}/runtime/src")
 add_library(galaxy_render_vk STATIC
     ${rt}/render/render_api.cpp
+    ${rt}/render/video_memory_snapshot.cpp
     ${rt}/render/render_config.cpp
     ${rt}/render/device_memory.cpp
     ${rt}/render/renderer_choice.cpp
@@ -125,6 +126,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/ui/settings_display_page.cpp
     ${rt}/ui/settings_general_page.cpp
     ${rt}/ui/settings_graphics_page.cpp
+    ${rt}/ui/setting_previews.cpp
     ${rt}/ui/settings_save_model.cpp
     ${rt}/render/renderer_common.cpp
     ${rt}/render/gpu_upload_ring.cpp

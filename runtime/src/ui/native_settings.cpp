@@ -63,6 +63,7 @@
 #include "galaxy/ui/sentences.h"
 #include "galaxy/ui/settings_model.h"
 #include "galaxy/ui/settings_graphics_page.h"
+#include "galaxy/ui/setting_previews.h"
 #include "galaxy/ui/settings_general_page.h"
 #include "galaxy/ui/settings_display_page.h"
 #include "galaxy/ui/settings_advanced_page.h"
@@ -6402,6 +6403,183 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
     return {};
 }
 
+// Inspector setting previews: <data>/previews/<key>/<state>/ (see setting_previews.h).
+constexpr std::size_t kInspectorSequenceFramesCap = 90u;
+constexpr std::size_t kInspectorPreviewBytesCap = 32u * 1024u * 1024u;
+
+struct InspectorPreview {
+    std::string key;
+    std::string state;
+    PreviewMedia media;
+    std::vector<std::shared_ptr<const NativeSettingsPicture>> sequence;
+    std::shared_ptr<const NativeSettingsPicture> still;
+    std::future<std::vector<std::shared_ptr<const NativeSettingsPicture>>> reading;
+    unsigned frame_index = 0u;
+    std::uint64_t frame_ms = 0u;
+};
+
+InspectorPreview s_inspector_preview;
+
+std::shared_ptr<const NativeSettingsPicture> read_inspector_picture(const std::filesystem::path& file) {
+    return read_menu_picture(file);
+}
+
+std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequence(const PreviewMedia& media) {
+    std::vector<std::shared_ptr<const NativeSettingsPicture>> frames;
+    std::size_t bytes = 0u;
+    for (const std::filesystem::path& file : media.frames) {
+        if (frames.size() >= kInspectorSequenceFramesCap) {
+            break;
+        }
+        std::shared_ptr<const NativeSettingsPicture> pic = read_inspector_picture(file);
+        if (pic == nullptr || pic->rgba.empty()) {
+            continue;
+        }
+        const std::size_t need = pic->rgba.size();
+        if (bytes + need > kInspectorPreviewBytesCap) {
+            break;
+        }
+        bytes += need;
+        frames.push_back(std::move(pic));
+    }
+    return frames;
+}
+
+void reset_inspector_preview() {
+    if (s_inspector_preview.reading.valid()) {
+        s_inspector_preview.reading.wait();
+    }
+    s_inspector_preview = {};
+}
+
+SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
+                                              const std::vector<SettingsRow>& page, const bool page_tab,
+                                              const std::vector<ControlsRowInfo>& controls,
+                                              const RenderConfig& render, const RuntimeSettings& runtime) {
+    SettingsPagePreviewContext ctx;
+    ctx.tab = tab;
+    ctx.row = selected;
+    ctx.render = &render;
+    ctx.runtime = &runtime;
+    if (page_tab && selected < page.size()) {
+        ctx.label = page[selected].label;
+        ctx.value = page[selected].value;
+        ctx.heading = page[selected].heading;
+    } else if (tab == kControlsTab && selected < controls.size()) {
+        const ControlsRowInfo& info = controls[selected];
+        ctx.controls_row_kind = static_cast<unsigned>(info.kind);
+        ctx.controls_scheme = s_controls_scheme;
+        std::string text = controls_row_text(info, {});
+        if (const std::size_t colon = text.find(": "); colon != std::string::npos) {
+            ctx.label = text.substr(0, colon);
+            ctx.value = text.substr(colon + 2u);
+        } else {
+            ctx.label = text;
+        }
+    } else if (tab == kAudioTab) {
+        std::string text = native_settings_row_text(tab, selected, render, runtime, get_render_feature_caps());
+        if (const std::size_t colon = text.find(": "); colon != std::string::npos) {
+            ctx.label = text.substr(0, colon);
+            ctx.value = text.substr(colon + 2u);
+        }
+    }
+    return setting_preview_target(ctx);
+}
+
+void append_graphics_vram_status(std::string& help, const RenderConfig& draft, const RenderFeatureCaps& caps) {
+    const VideoMemorySnapshot snap = galaxy::render::cached_video_memory();
+    if (!snap.available || snap.budget_bytes == 0u) {
+        return;
+    }
+    if (!help.empty()) {
+        help += '\n';
+    }
+    help += format_vram_usage_line(snap.usage_bytes, snap.budget_bytes);
+    const auto [out_w, out_h] = settings_output_size(draft);
+    const std::int64_t delta =
+        draft_scene_vram_delta(get_render_config_chosen(), draft, out_w, out_h, caps.msaa_max_samples);
+    help += format_vram_delta_suffix(delta);
+}
+
+void fill_inspector_preview_picture(NativeSettingsView& view) {
+    if (s_inspector_preview.media.kind == PreviewMediaKind::Mp4 ||
+        s_inspector_preview.media.kind == PreviewMediaKind::None) {
+        return;
+    }
+    if (s_inspector_preview.media.kind == PreviewMediaKind::Still) {
+        if (s_inspector_preview.still == nullptr) {
+            if (s_inspector_preview.reading.valid() &&
+                s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                const std::vector<std::shared_ptr<const NativeSettingsPicture>> one = s_inspector_preview.reading.get();
+                s_inspector_preview.still = one.empty() ? nullptr : one.front();
+            } else if (!s_inspector_preview.reading.valid()) {
+                s_inspector_preview.reading = std::async(
+                    std::launch::async,
+                    [](PreviewMedia media) {
+                        std::vector<std::shared_ptr<const NativeSettingsPicture>> out;
+                        if (media.kind == PreviewMediaKind::Still && !media.still.empty()) {
+                            if (const std::shared_ptr<const NativeSettingsPicture> pic = read_inspector_picture(media.still)) {
+                                out.push_back(pic);
+                            }
+                        }
+                        return out;
+                    },
+                    s_inspector_preview.media);
+            }
+        }
+        view.picture = s_inspector_preview.still;
+        return;
+    }
+    if (!s_inspector_preview.reading.valid() && s_inspector_preview.sequence.empty()) {
+        s_inspector_preview.reading = std::async(std::launch::async, read_inspector_sequence, s_inspector_preview.media);
+    }
+    if (s_inspector_preview.reading.valid() &&
+        s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        s_inspector_preview.sequence = s_inspector_preview.reading.get();
+        s_inspector_preview.frame_ms = galaxy::steady_ms();
+    }
+    if (s_inspector_preview.sequence.size() >= 2u) {
+        const unsigned fps = std::max(1u, s_inspector_preview.media.fps);
+        const std::uint64_t now_ms = galaxy::steady_ms();
+        if (s_inspector_preview.frame_ms == 0u) {
+            s_inspector_preview.frame_ms = now_ms;
+        }
+        const std::uint64_t interval = 1000u / fps;
+        while (now_ms - s_inspector_preview.frame_ms >= interval) {
+            s_inspector_preview.frame_ms += interval;
+            s_inspector_preview.frame_index =
+                (s_inspector_preview.frame_index + 1u) % static_cast<unsigned>(s_inspector_preview.sequence.size());
+        }
+        view.picture = s_inspector_preview.sequence[s_inspector_preview.frame_index];
+    } else if (s_inspector_preview.sequence.size() == 1u) {
+        view.picture = s_inspector_preview.sequence.front();
+    }
+}
+
+void update_inspector_preview(NativeSettingsView& view, const unsigned tab, const unsigned selected, const bool page_tab,
+                              const std::vector<SettingsRow>& page, const std::vector<ControlsRowInfo>& controls,
+                              const RenderConfig& render, const RuntimeSettings& runtime) {
+    if (!view.open || view.status != NativeSettingsStatus::Help) {
+        reset_inspector_preview();
+        return;
+    }
+    const SettingPreviewTarget target =
+        inspector_preview_target(tab, selected, page, page_tab, controls, render, runtime);
+    if (!target.valid()) {
+        reset_inspector_preview();
+        return;
+    }
+    if (target.key != s_inspector_preview.key || target.state != s_inspector_preview.state) {
+        reset_inspector_preview();
+        s_inspector_preview.key = target.key;
+        s_inspector_preview.state = target.state;
+        s_inspector_preview.media = find_preview_media(preview_dir(target.key, target.state));
+        s_inspector_preview.frame_ms = 0u;
+        s_inspector_preview.frame_index = 0u;
+    }
+    fill_inspector_preview_picture(view);
+}
+
 std::string native_settings_row_text(
     unsigned tab, unsigned row,
     const RenderConfig& render, const RuntimeSettings& runtime,
@@ -7627,6 +7805,15 @@ NativeSettingsView build_native_settings_view() {
         view.status = NativeSettingsStatus::GpuRestart;
     } else if (tab == 6u && renderer_change_pending(row_caps)) {
         view.status = NativeSettingsStatus::RendererRestart;
+    }
+    if (view.status == NativeSettingsStatus::Help) {
+        constexpr unsigned kGraphicsTab = 1u;
+        if (tab == kGraphicsTab) {
+            append_graphics_vram_status(view.help, row_render, row_caps);
+        }
+        update_inspector_preview(view, tab, view.selected, page_tab, page, controls, row_render, row_runtime);
+    } else {
+        reset_inspector_preview();
     }
     fill_screen_view(view);
     return view;

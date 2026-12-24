@@ -447,6 +447,7 @@ add_library(galaxy_render STATIC
     runtime/src/render/utility_shaders.cpp
     "${galaxy_utility_shader_dir}/utility_shaders_dxbc.h"
     runtime/src/render/render_api.cpp
+    runtime/src/render/video_memory_snapshot.cpp
     runtime/src/render/render_config.cpp
     runtime/src/render/device_memory.cpp
     runtime/src/render/renderer_choice.cpp
@@ -463,6 +464,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_general_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
+    runtime/src/ui/setting_previews.cpp
     runtime/src/ui/settings_save_model.cpp
     runtime/src/render/vblank_clock_win32.cpp
     runtime/src/render/renderer_d3d12.cpp
@@ -773,6 +775,7 @@ if(NEBULA_VULKAN)
     # galaxy_render on Vulkan: the API-neutral renderer sources with the Vulkan renderer, pipeline cache and texture backend.
     add_library(galaxy_render_vk STATIC
         runtime/src/render/render_api.cpp
+    runtime/src/render/video_memory_snapshot.cpp
             runtime/src/render/render_config.cpp
             runtime/src/render/device_memory.cpp
             runtime/src/render/renderer_choice.cpp
@@ -789,6 +792,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_general_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
+    runtime/src/ui/setting_previews.cpp
     runtime/src/ui/settings_save_model.cpp
         runtime/src/render/vblank_clock_win32.cpp
         runtime/src/render/renderer_common.cpp
@@ -921,6 +925,7 @@ if(NEBULA_D3D11)
     file(GLOB galaxy_render_d3d11_backend CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/render/d3d11/*.cpp")
     add_library(galaxy_render_d3d11 STATIC
         runtime/src/render/render_api.cpp
+    runtime/src/render/video_memory_snapshot.cpp
         runtime/src/render/render_config.cpp
         runtime/src/render/device_memory.cpp
         runtime/src/render/renderer_choice.cpp
@@ -936,6 +941,7 @@ if(NEBULA_D3D11)
         runtime/src/ui/settings_display_page.cpp
         runtime/src/ui/settings_general_page.cpp
         runtime/src/ui/settings_graphics_page.cpp
+    runtime/src/ui/setting_previews.cpp
         runtime/src/ui/settings_save_model.cpp
         runtime/src/ui/launcher.cpp
         runtime/src/render/vblank_clock_win32.cpp

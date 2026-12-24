@@ -86,6 +86,15 @@ namespace galaxy {
 #endif
 }
 
+// User-owned setting preview media: <data>/previews/<setting_key>/<state>/ (not overwritten by updates).
+[[nodiscard]] inline std::filesystem::path previews_folder() {
+    const std::filesystem::path data = nebula_data_directory();
+    if (data.empty()) {
+        return {};
+    }
+    return data / "previews";
+}
+
 // Where --diagnostics writes its files: <data>/diagnostics, made when first asked for; empty without a data folder.
 [[nodiscard]] inline std::filesystem::path nebula_diagnostics_directory() {
     const std::filesystem::path data = nebula_data_directory();
