@@ -47,9 +47,10 @@ inline SettingsRow settings_subheading(std::string label) {
 }
 // Drops section headers and subheadings that have no setting rows under them (after other filters).
 void prune_empty_settings_headers(std::vector<SettingsRow>& rows);
-inline constexpr unsigned kNativeSettingsVisibleRows = 9u;
+// Headless tests and hosts with no game layout yet: safe fallback before settings_list_visible_rows is reported.
+inline constexpr unsigned kNativeSettingsVisibleRowsFallback = 9u;
 std::string game_language_name(std::string_view language);
-unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count);
+unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count, unsigned visible_rows);
 float step_gain(float current, int delta);
 bool display_settings_differ(const RenderConfig& a, const RenderConfig& b);
 float quality_render_fraction(unsigned quality);

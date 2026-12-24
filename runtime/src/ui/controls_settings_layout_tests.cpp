@@ -70,56 +70,80 @@ void right_stick_scroll() {
           "full deflection wheel delta matches kWheelPerSecond");
 }
 
+void settings_list_whole_row_count_matches_menu() {
+    namespace list = galaxy::ui::settings_list_scroll;
+    check(list::settings_list_whole_row_count(100.0f, 100.0f - list::kMenuRowHeightLayout * 7.0f) == 7u,
+          "seven row-heights yield seven whole rows");
+    check(list::settings_list_whole_row_count(50.0f, 10.0f) == 1u, "tiny list room still counts one row");
+}
+
 void pad_scroll_keeps_selection_in_view() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
-    using galaxy::ui::kNativeSettingsVisibleRows;
+    constexpr unsigned kVisible = 9u;
     constexpr unsigned kCount = 20u;
-    constexpr float kScreen = scroll::kMenuRowHeightLayout * static_cast<float>(kNativeSettingsVisibleRows);
+    constexpr float kScreen =
+        galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(kVisible);
     const auto is_heading = [](unsigned row) { return row == 5u || row == 15u; };
     float first = 0.0f;
     constexpr unsigned kSelected = 2u;
     const float row_delta = scroll::wheel_turn_to_row_scroll(-1200.0f, kScreen);
-    first = scroll::advance_first_visible_row(first, row_delta, kCount);
+    first = scroll::advance_first_visible_row(first, row_delta, kCount, kVisible);
     check(first > static_cast<float>(kSelected), "stick down scrolls the list down (larger first row)");
     const unsigned clamped =
-        scroll::clamp_selected_to_pad_visible_window(kSelected, first, kCount, is_heading);
-    const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(first, kCount);
+        scroll::clamp_selected_to_pad_visible_window(kSelected, first, kCount, kVisible, is_heading);
+    const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(first, kCount, kVisible);
     check(clamped >= win_first && clamped <= win_last, "selection moves into the fully visible window");
     check(!is_heading(clamped), "clamped selection skips headings");
-    const unsigned unchanged = scroll::clamp_selected_to_pad_visible_window(9u, 1.0f, kCount, is_heading);
+    const unsigned unchanged = scroll::clamp_selected_to_pad_visible_window(9u, 1.0f, kCount, kVisible, is_heading);
     check(unchanged == 9u, "selection inside the window is unchanged");
 }
 
 void pad_scroll_fractional_view_bounds() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
-    using galaxy::ui::kNativeSettingsVisibleRows;
     constexpr unsigned kCount = 30u;
     const auto not_heading = [](unsigned) { return false; };
-    for (unsigned step = 0u; step <= 100u; ++step) {
-        const float first = static_cast<float>(step) * 0.1f;
-        const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(first, kCount);
-        check(win_last >= win_first, "fully visible window is never empty");
-        check(win_last - win_first + 1u <= kNativeSettingsVisibleRows,
-              "fully visible window never exceeds the viewport row count");
-        if (first > 0.5f) {
-            const unsigned below = win_first > 0u ? win_first - 1u : 0u;
-            const unsigned clamped_below =
-                scroll::clamp_selected_to_pad_visible_window(below, first, kCount, not_heading);
-            check(clamped_below >= win_first && clamped_below <= win_last,
-                  "selection below the window clamps into fully visible rows");
+    const unsigned visible_counts[] = {3u, 7u, 9u, 11u};
+    for (const unsigned visible_rows : visible_counts) {
+        for (unsigned step = 0u; step <= 100u; ++step) {
+            const float first = static_cast<float>(step) * 0.1f;
+            const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(first, kCount, visible_rows);
+            check(win_last >= win_first, "fully visible window is never empty");
+            check(win_last - win_first + 1u <= visible_rows,
+                  "fully visible window never exceeds the viewport row count");
+            if (first > 0.5f) {
+                const unsigned below = win_first > 0u ? win_first - 1u : 0u;
+                const unsigned clamped_below = scroll::clamp_selected_to_pad_visible_window(below, first, kCount,
+                                                                                            visible_rows, not_heading);
+                check(clamped_below >= win_first && clamped_below <= win_last,
+                      "selection below the window clamps into fully visible rows");
+            }
+            const unsigned above = win_last + 1u < kCount ? win_last + 1u : kCount - 1u;
+            const unsigned clamped_above = scroll::clamp_selected_to_pad_visible_window(above, first, kCount,
+                                                                                          visible_rows, not_heading);
+            check(clamped_above >= win_first && clamped_above <= win_last,
+                  "selection above the window clamps into fully visible rows");
         }
-        const unsigned above = win_last + 1u < kCount ? win_last + 1u : kCount - 1u;
-        const unsigned clamped_above =
-            scroll::clamp_selected_to_pad_visible_window(above, first, kCount, not_heading);
-        check(clamped_above >= win_first && clamped_above <= win_last,
-              "selection above the window clamps into fully visible rows");
     }
-    // Fractional scroll must not treat a partially scrolled-off top row as visible (regression).
-    const auto [lo, hi] = scroll::pad_fully_visible_row_indices(9.5f, kCount);
+    constexpr unsigned kNineVisible = 9u;
+    const auto [lo, hi] = scroll::pad_fully_visible_row_indices(9.5f, kCount, kNineVisible);
     check(lo == 10u, "ceil fractional first_visible skips the clipped top row");
-    check(scroll::clamp_selected_to_pad_visible_window(9u, 9.5f, kCount, not_heading) == 10u,
+    check(scroll::clamp_selected_to_pad_visible_window(9u, 9.5f, kCount, kNineVisible, not_heading) == 10u,
           "selection on a clipped top row moves down");
     (void)hi;
+}
+
+void pad_scroll_max_first_tracks_visible_rows() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    constexpr unsigned kCount = 40u;
+    const unsigned visible_counts[] = {3u, 7u, 9u, 11u};
+    for (const unsigned visible_rows : visible_counts) {
+        float first = 0.0f;
+        // Stick down: negative row_delta increases first_visible toward the list bottom.
+        for (unsigned i = 0u; i < 50u; ++i) {
+            first = scroll::advance_first_visible_row(first, -1.0f, kCount, visible_rows);
+        }
+        check(first == static_cast<float>(kCount - visible_rows), "scroll clamp matches the live visible row count");
+    }
 }
 
 void home_menu_escape_back_closes() {
@@ -147,8 +171,10 @@ int main() {
         prune_empty_steam_subheading();
         list_scrollbar();
         right_stick_scroll();
+        settings_list_whole_row_count_matches_menu();
         pad_scroll_keeps_selection_in_view();
         pad_scroll_fractional_view_bounds();
+        pad_scroll_max_first_tracks_visible_rows();
         home_menu_escape_back_closes();
     } catch (const std::exception& ex) {
         std::cerr << "controls_settings_layout_tests FAILED: " << ex.what() << '\n';

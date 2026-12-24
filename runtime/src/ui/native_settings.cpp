@@ -561,8 +561,6 @@ constexpr unsigned kNativeSettingsTabCount = 8;
 // Each language in its own name (UTF-8: Ç, Ñ, 日本語); a disc offers only its own, whose letters its font has.
 using ui::game_language_name;
 using ui::native_settings_first_row;
-using ui::kNativeSettingsVisibleRows;
-
 using ui::step_gain;
 using ui::display_settings_differ;
 
@@ -1738,27 +1736,33 @@ void adjust_native_setting_unlogged(int delta) {
 
 namespace settings_pad_scroll = galaxy::ui::settings_pad_scroll;
 
+unsigned pad_scroll_visible_rows() noexcept {
+    return settings_list_visible_rows();
+}
+
 float pad_scroll_layout_screen_height() noexcept {
     if (const unsigned lines = layer_2d_lines(); lines != 0u) {
         return static_cast<float>(lines);
     }
-    return settings_pad_scroll::kMenuRowHeightLayout * static_cast<float>(kNativeSettingsVisibleRows);
+    return galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(pad_scroll_visible_rows());
 }
 
 void sync_pad_list_scroll_to_selection(unsigned selected) {
     const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
     const unsigned count = native_settings_row_count(tab);
     const unsigned first = static_cast<unsigned>(s_pad_first_visible_row);
+    const unsigned visible_rows = pad_scroll_visible_rows();
     s_pad_first_visible_row =
-        static_cast<float>(native_settings_first_row(first, selected, count));
+        static_cast<float>(native_settings_first_row(first, selected, count, visible_rows));
 }
 
 void reset_pad_list_scroll_for_page() {
     const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
     const unsigned count = native_settings_row_count(tab);
     const unsigned selected = std::min(s_native_settings_row.load(std::memory_order_relaxed), count == 0u ? 0u : count - 1u);
+    const unsigned visible_rows = pad_scroll_visible_rows();
     s_pad_first_visible_row =
-        static_cast<float>(native_settings_first_row(0u, selected, count));
+        static_cast<float>(native_settings_first_row(0u, selected, count, visible_rows));
 }
 
 void apply_native_settings_pad_list_wheel(float wheel_120ths) {
@@ -1785,12 +1789,14 @@ void apply_native_settings_pad_list_wheel(float wheel_120ths) {
     if (turn == 0) {
         return;
     }
+    const unsigned visible_rows = pad_scroll_visible_rows();
     const float row_delta = settings_pad_scroll::wheel_turn_to_row_scroll(static_cast<float>(turn),
                                                                           pad_scroll_layout_screen_height());
-    s_pad_first_visible_row = settings_pad_scroll::advance_first_visible_row(s_pad_first_visible_row, row_delta, count);
+    s_pad_first_visible_row =
+        settings_pad_scroll::advance_first_visible_row(s_pad_first_visible_row, row_delta, count, visible_rows);
     const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
     const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
-        std::min(selected, count - 1u), s_pad_first_visible_row, count,
+        std::min(selected, count - 1u), s_pad_first_visible_row, count, visible_rows,
         [tab](unsigned row) { return native_settings_heading(tab, row); });
     if (clamped != selected) {
         s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
@@ -1915,6 +1921,7 @@ void set_native_settings_visible(bool visible) {
         reset_controls_draft();
         flush_native_settings_if_dirty();
         reset_inspector_preview();
+        note_settings_list_visible_rows(0u);
     }
     if (s_native_settings_visible.exchange(visible, std::memory_order_relaxed) != visible) {
         std::cerr << (visible ? "[settings] overlay open" : "[settings] overlay closed") << std::endl;

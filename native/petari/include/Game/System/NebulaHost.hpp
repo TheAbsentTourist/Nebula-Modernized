@@ -139,6 +139,13 @@ namespace NebulaHost {
         return nebula_host()->layer_2d_lines(nebula_host()->user);
     }
 
+    inline void settingsListVisibleRows(u32 rows) {
+        const NebulaHostServices* const host = nebula_host();
+        if (host != nullptr && host->settings_list_visible_rows != nullptr) {
+            host->settings_list_visible_rows(host->user, rows);
+        }
+    }
+
     inline s32 pointerWheel() {
         return nebula_host()->pointer_wheel(nebula_host()->user);
     }

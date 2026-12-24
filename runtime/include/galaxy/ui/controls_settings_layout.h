@@ -42,8 +42,7 @@ inline constexpr float kWheelPerSecond = 1800.0f;
     return (stick_y / magnitude) * scaled * kWheelPerSecond * dt;
 }
 
-// NebulaSettingsMenu list scroll (NebulaSettingsMenu.cpp cRowHeight and wheel scaling).
-inline constexpr float kMenuRowHeightLayout = 38.0f;
+// NebulaSettingsMenu list scroll wheel scaling (row height: settings_list_scroll::kMenuRowHeightLayout).
 inline constexpr float kWheelLayoutDivisor = 1200.0f;
 
 [[nodiscard]] inline float wheel_turn_to_layout_scroll(float wheel_120ths, float layout_screen_height) noexcept {
@@ -51,22 +50,24 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
 }
 
 [[nodiscard]] inline float wheel_turn_to_row_scroll(float wheel_120ths, float layout_screen_height) noexcept {
-    return wheel_turn_to_layout_scroll(wheel_120ths, layout_screen_height) / kMenuRowHeightLayout;
+    return wheel_turn_to_layout_scroll(wheel_120ths, layout_screen_height) /
+           settings_list_scroll::kMenuRowHeightLayout;
 }
 
 // First row index shown after a right-stick scroll (mScrollTarget -= wheel in the game menu).
-[[nodiscard]] inline float advance_first_visible_row(float first_visible, float row_delta, unsigned row_count) noexcept {
-    if (row_count <= kNativeSettingsVisibleRows) {
+[[nodiscard]] inline float advance_first_visible_row(float first_visible, float row_delta, unsigned row_count,
+                                                     unsigned visible_rows) noexcept {
+    if (row_count <= visible_rows) {
         return 0.0f;
     }
-    const float max_first = static_cast<float>(row_count - kNativeSettingsVisibleRows);
+    const float max_first = static_cast<float>(row_count - visible_rows);
     return std::clamp(first_visible - row_delta, 0.0f, max_first);
 }
 
 // Whole row indices fully inside the list viewport when `first_visible` rows are scrolled above the top edge
 // (same row-scroll space as mScrollTarget / cRowHeight in NebulaSettingsMenu::placeRows).
 [[nodiscard]] inline std::pair<unsigned, unsigned> pad_fully_visible_row_indices(
-    float first_visible, unsigned row_count, unsigned visible_rows = kNativeSettingsVisibleRows) noexcept {
+    float first_visible, unsigned row_count, unsigned visible_rows) noexcept {
     if (row_count == 0u) {
         return {0u, 0u};
     }
@@ -88,14 +89,15 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
 // Keeps `selected` on a selectable row inside the pad scroll window; unchanged when still visible.
 template <typename IsHeading>
 [[nodiscard]] inline unsigned clamp_selected_to_pad_visible_window(unsigned selected, float first_visible,
-                                                                     unsigned row_count, IsHeading is_heading) noexcept {
+                                                                     unsigned row_count, unsigned visible_rows,
+                                                                     IsHeading is_heading) noexcept {
     if (row_count == 0u) {
         return 0u;
     }
-    if (row_count <= kNativeSettingsVisibleRows) {
+    if (row_count <= visible_rows) {
         return selected;
     }
-    const auto [first, last] = pad_fully_visible_row_indices(first_visible, row_count);
+    const auto [first, last] = pad_fully_visible_row_indices(first_visible, row_count, visible_rows);
     if (selected >= first && selected <= last) {
         return selected;
     }

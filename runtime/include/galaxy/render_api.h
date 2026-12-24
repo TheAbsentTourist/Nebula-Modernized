@@ -183,6 +183,9 @@ void request_sharp_2d(bool on) noexcept;
 // The scale the 2D layer was last drawn at (the scene target in use as the scene ended: the output scene target, else the render scene target),
 // in lines; 0 before the first scene ends. Any thread.
 [[nodiscard]] unsigned layer_2d_lines() noexcept;
+// Whole settings-list rows the game last laid out (NebulaSettingsScreen::arrange); 0 before the first report.
+void note_settings_list_visible_rows(unsigned rows) noexcept;
+[[nodiscard]] unsigned settings_list_visible_rows() noexcept;
 // The mouse wheel's turn since the last call, in 120ths of a notch, positive away from the player (host_window's
 // pointer_wheel: the settings menu takes the wheel itself while it shows). Any thread.
 [[nodiscard]] std::int32_t take_pointer_wheel() noexcept;

@@ -32,6 +32,7 @@
 #include "galaxy/render/present_clock.h"
 #include "galaxy/portable.h"
 #include "galaxy/render/render_core.h"
+#include "galaxy/ui/settings_model.h"
 #include "render/core/frame_plan.h"
 #include "render/core/compose_plan.h"
 #include "galaxy/render/compose_rows_shape.h"
@@ -139,6 +140,7 @@ template <class R>
 }
 
 std::atomic<unsigned> s_layer_2d_lines{0u};
+std::atomic<unsigned> s_settings_list_visible_rows{0u};
 
 // lose_gpu_device's request, taken at the renderer's next frame.
 std::atomic<bool> g_lose_device{false};
@@ -2914,6 +2916,14 @@ unsigned layer_2d_lines() noexcept {
     return s_layer_2d_lines.load(std::memory_order_relaxed);
 }
 
+void note_settings_list_visible_rows(unsigned rows) noexcept {
+    s_settings_list_visible_rows.store(rows, std::memory_order_relaxed);
+}
+
+unsigned settings_list_visible_rows() noexcept {
+    const unsigned rows = s_settings_list_visible_rows.load(std::memory_order_relaxed);
+    return rows != 0u ? rows : galaxy::ui::kNativeSettingsVisibleRowsFallback;
+}
 
 // With the frame's list, so that a picture's number is its frame's whatever the render thread is doing.
 }  // namespace galaxy::render
