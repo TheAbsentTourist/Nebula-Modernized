@@ -300,6 +300,8 @@ void finish_run(bool complete) {
     g_finishing.store(false, std::memory_order_release);
 }
 
+}  // namespace
+
 void abort_run() noexcept {
     if (!running()) {
         return;
@@ -311,8 +313,6 @@ void abort_run() noexcept {
     } catch (...) {
     }
 }
-
-}  // namespace
 
 bool live_progress(LiveProgress& out) noexcept {
     if (!running()) return false;
