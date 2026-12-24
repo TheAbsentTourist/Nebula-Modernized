@@ -247,6 +247,35 @@ void host_controls_and_device_motion() {
 }
 // A resting mouse pointer hides in play after kMouseHideSeconds, and never over the host's menus: the game under them may
 // report no mode (-1, read as play), and the player points at the menu with it.
+void file_select_stick_keeps_pointer_after_pad_button() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Menu;
+    frame.star_pointer_mode = kStarPointerModeFileSelect;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Stick && result.menu_pointer_cursor,
+          "file select shows the stick-owned Star Pointer");
+    pad.sample.buttons = pad::bit(pad::kSouthBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    pad.sample.buttons = 0u;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Stick,
+          "after A/B and D-pad, file select stick still moves the pointer");
+}
+
 void menu_controller_hides_pointer() {
     auto config = default_controls_config();
     LiveControlsEngine engine;
@@ -365,6 +394,7 @@ int main() {
     try {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
         no_look_no_host_work();
+        file_select_stick_keeps_pointer_after_pad_button();
         menu_controller_hides_pointer();
         menu_mouse_keeps_pointer();
         menu_mouse_then_pad_button_hides_pointer();

@@ -88,6 +88,63 @@ void inject_star_bits_and_aim() {
     check(starred.pointer_on == 1, "bits turns pointer on");
 }
 
+void inject_aim_keeps_host_pointer_for_pad() {
+    GameControls raw{};
+    raw.pointer_on = 1;
+    raw.pointer_x = 0.42f;
+    raw.pointer_y = -0.18f;
+    OrbitPlayInject play{};
+    play.aiming = true;
+    play.use_host_pointer = false;
+    play.steam_touch_pointer = false;
+    play.pointer_x = 0.55f;
+    play.pointer_y = -0.33f;
+    GameControls out = injectGame(raw, play);
+    check(out.pointer_on == 1, "pad aim turns pointer on");
+    check(std::fabs(out.pointer_x - 0.42f) < 1e-5f, "pad aim keeps live-controls pointer x");
+    check(std::fabs(out.pointer_y + 0.18f) < 1e-5f, "pad aim keeps live-controls pointer y");
+}
+
+void inject_bits_without_aim() {
+    GameControls raw{};
+    raw.buttons = 0;
+    OrbitPlayInject play{};
+    play.bits = true;
+    play.aiming = false;
+    GameControls out = injectGame(raw, play);
+    check((out.buttons & galaxy::input::kButtonB) != 0, "R1/bits maps to B without L1 aim");
+    check(out.pointer_on == 1, "bits turns pointer on without aim");
+}
+
+void inject_steam_touch_pointer() {
+    GameControls raw{};
+    raw.pointer_on = 1;
+    raw.pointer_x = 0.35f;
+    raw.pointer_y = -0.2f;
+    OrbitPlayInject play{};
+    play.steam_touch_pointer = true;
+    GameControls out = injectGame(raw, play);
+    check(out.pointer_on == 1, "steam touch keeps pointer on without aim");
+    check(std::fabs(out.pointer_x - 0.35f) < 1e-5f, "steam touch keeps host pointer x");
+    check(std::fabs(out.pointer_y + 0.2f) < 1e-5f, "steam touch keeps host pointer y");
+    play.steam_touch_pointer = false;
+    out = injectGame(raw, play);
+    check(out.pointer_on == 0, "touch pointer off without steam_touch_pointer flag");
+}
+
+void file_select_menu_stick_pointer() {
+    PointerContextQuery query{};
+    query.holds_player = false;
+    query.star_pointer_mode = orbit_input::kStarPointerModeFileSelect;
+    query.menu_pointer_cursor = true;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 1;
+    raw.pointer_x = 0.1f;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 1, "file select menu inject keeps stick pointer on");
+}
+
 void inject_menu_pointer_on() {
     PointerContextQuery query{};
     query.menu_active = true;
@@ -335,7 +392,11 @@ int main() {
         menu_click_held_into_menu();
         pointer_play_context_warp();
         inject_star_bits_and_aim();
+        inject_aim_keeps_host_pointer_for_pad();
+        inject_bits_without_aim();
+        inject_steam_touch_pointer();
         inject_menu_pointer_on();
+        file_select_menu_stick_pointer();
         file_select_no_player_pointer_on();
         pause_menu_pointer_on_without_raw_on();
         pause_menu_controller_hides_pointer_without_raw_on();

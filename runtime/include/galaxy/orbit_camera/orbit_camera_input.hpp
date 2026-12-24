@@ -50,6 +50,8 @@ struct OrbitPlayInject {
     bool bits = false;
     bool grab = false;
     bool use_host_pointer = false;
+    // Steam trackpad touch cursor mode: the host pointer moves on the picture without holding aim.
+    bool steam_touch_pointer = false;
     float pointer_x = 0.0f;
     float pointer_y = 0.0f;
 };

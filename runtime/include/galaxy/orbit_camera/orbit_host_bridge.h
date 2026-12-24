@@ -48,6 +48,8 @@ struct OrbitGameBridge {
 };
 
 void set_orbit_host_frame(const OrbitHostFrame& frame) noexcept;
+// Controller orbit chords (PointerRecenter / B as mouse right / left) merged in orbit_host_frame(); cleared each sample.
+void set_orbit_host_pad_mouse_buttons(std::uint32_t buttons) noexcept;
 void set_orbit_host_pointer_sample(float x, float y) noexcept;
 [[nodiscard]] OrbitHostFrame orbit_host_frame() noexcept;
 

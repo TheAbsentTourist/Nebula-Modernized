@@ -6,6 +6,7 @@
 
 namespace orbit_input {
 
+inline constexpr std::int32_t kStarPointerModeFileSelect = 5;
 inline constexpr std::int32_t kStarPointerModeBlueStar = 20;
 inline constexpr std::int32_t kStarPointerModeBlueStarReady = 21;
 

@@ -12,6 +12,7 @@ namespace {
 std::atomic<std::uint32_t> g_host_packed{0u};
 std::atomic<std::int32_t> g_host_star_mode{25};
 std::atomic<std::uint32_t> g_host_mouse{0u};
+std::atomic<std::uint32_t> g_host_pad_mouse{0u};
 std::atomic<std::uint32_t> g_host_pointer_x_bits{0u};
 std::atomic<std::uint32_t> g_host_pointer_y_bits{0u};
 
@@ -118,6 +119,10 @@ void set_orbit_host_frame(const OrbitHostFrame& frame) noexcept {
     g_host_mouse.store(frame.mouse_buttons, std::memory_order_release);
 }
 
+void set_orbit_host_pad_mouse_buttons(std::uint32_t buttons) noexcept {
+    g_host_pad_mouse.store(buttons & 0x1Fu, std::memory_order_release);
+}
+
 void set_orbit_host_pointer_sample(float x, float y) noexcept {
     g_host_pointer_x_bits.store(float_bits(x), std::memory_order_release);
     g_host_pointer_y_bits.store(float_bits(y), std::memory_order_release);
@@ -128,7 +133,7 @@ OrbitHostFrame orbit_host_frame() noexcept {
     const std::uint32_t packed = g_host_packed.load(std::memory_order_acquire);
     unpack_host_flags(packed, &out.window_focused, &out.host_menu_open);
     out.star_pointer_mode = g_host_star_mode.load(std::memory_order_acquire);
-    out.mouse_buttons = g_host_mouse.load(std::memory_order_acquire);
+    out.mouse_buttons = g_host_mouse.load(std::memory_order_acquire) | g_host_pad_mouse.load(std::memory_order_acquire);
     out.pointer_x = bits_float(g_host_pointer_x_bits.load(std::memory_order_acquire));
     out.pointer_y = bits_float(g_host_pointer_y_bits.load(std::memory_order_acquire));
     return out;

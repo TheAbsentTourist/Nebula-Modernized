@@ -124,6 +124,7 @@ struct RecenterHold {
 // bubble, 24 base, 25 game. Menus are the modes of screens with a Back action
 // (0-9, 16, 17); everything else, and an unreadable mode, is play.
 inline constexpr std::uint32_t kStarPointerModeCount = 26;
+inline constexpr std::int32_t kStarPointerModeFileSelect = 5;
 // A first-person look (LumaCore input 1.4 look_mode): each pointer source's motion as a view's turn, in radians, yaw
 // right and pitch up positive. A pointer unit is the pointer's (2: the picture's width).
 // - The stick and the pointer keys as fast as they move the pointer: at the default pointer speed (1.6 units a second)
@@ -163,7 +164,16 @@ enum class PlayContext : std::uint8_t { Menu, Play };
 [[nodiscard]] constexpr bool menu_star_pointer_screen(bool host_menu, PlayContext context) noexcept {
     return host_menu || context == PlayContext::Menu;
 }
-[[nodiscard]] constexpr bool menu_star_pointer_cursor_visible(PointerSource owner, bool real_wiimote) noexcept {
+// File select (star_pointer_mode 5) uses the Star Pointer on a controller's right stick like a Wii Remote.
+[[nodiscard]] constexpr bool menu_star_pointer_file_select(std::int32_t star_pointer_mode) noexcept {
+    return star_pointer_mode == kStarPointerModeFileSelect;
+}
+
+[[nodiscard]] constexpr bool menu_star_pointer_cursor_visible(PointerSource owner, bool real_wiimote,
+                                                                std::int32_t star_pointer_mode = -1) noexcept {
+    if (menu_star_pointer_file_select(star_pointer_mode) && owner == PointerSource::Stick) {
+        return true;
+    }
     switch (owner) {
     case PointerSource::Mouse:
     case PointerSource::Keys:

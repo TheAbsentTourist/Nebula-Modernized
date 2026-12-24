@@ -188,6 +188,7 @@ struct WiiRemoteState {
 [[nodiscard]] galaxy::input::PointerSource live_pointer_owner() noexcept;
 // Whether orbit menu inject may force the Star Pointer cursor (matches live_controls pointer_on).
 [[nodiscard]] bool live_menu_pointer_cursor() noexcept;
+[[nodiscard]] bool live_steam_touch_pointer() noexcept;
 // Player 2 (co-star mode), as of the last native_game_input: false while nobody plays it.
 [[nodiscard]] bool native_game_co_star(galaxy::input::PlayerInput* input) noexcept;
 // The game's rumble strength (0-255) to the controller in use, held off in menus (the HOME Menu, pause, error). Renew it with every

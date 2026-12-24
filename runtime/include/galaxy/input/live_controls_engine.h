@@ -97,6 +97,7 @@ struct LiveControlsFrame {
     bool script_pointer_force = false;
     // A menu of the host is open (Settings, the HOME menu): the mods' actions read up (services-input).
     bool host_menu = false;
+    std::int32_t star_pointer_mode = -1;
     galaxy::input::PlayContext context = galaxy::input::PlayContext::Play;
     galaxy::input::tilt::Section tilt_section = galaxy::input::tilt::Section::None;
     // The host's own controls with no binding table (a phone's on-screen buttons and stick), merged with the bindings'.
@@ -123,6 +124,11 @@ struct LiveControlsResult {
     float frame_look_pitch_deg = 0.0f;
     // Menu screens only: mouse, keys, or a real Wii Remote may force the Star Pointer cursor (orbit inject).
     bool menu_pointer_cursor = true;
+    // Native orbit: pad PointerRecenter / B as mouse right / left for aim and Star Bits.
+    bool orbit_pad_mouse_right = false;
+    bool orbit_pad_mouse_left = false;
+    // Steam trackpad touch cursor: pointer on from touch in play (orbit inject).
+    bool steam_touch_pointer = false;
 };
 class LiveControlsEngine {
 public:

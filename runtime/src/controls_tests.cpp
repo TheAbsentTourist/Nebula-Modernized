@@ -1272,6 +1272,10 @@ void test_menu_star_pointer_cursor() {
     expect(menu_star_pointer_cursor_visible(PointerSource::Mouse, false), "mouse shows the menu pointer");
     expect(menu_star_pointer_cursor_visible(PointerSource::Keys, false), "keyboard pointer keys show the menu pointer");
     expect(!menu_star_pointer_cursor_visible(PointerSource::Stick, false), "controller stick hides the menu pointer");
+    expect(menu_star_pointer_cursor_visible(PointerSource::Stick, false, kStarPointerModeFileSelect),
+           "file select shows the stick-owned Star Pointer");
+    expect(!menu_star_pointer_cursor_visible(PointerSource::Stick, false, 2),
+           "pause menu still hides the stick-owned menu pointer");
     expect(!menu_star_pointer_cursor_visible(PointerSource::Touch, false),
            "controller touchpad hides the menu pointer");
     expect(!menu_star_pointer_cursor_visible(PointerSource::Gyro, false), "controller gyro hides the menu pointer");
