@@ -474,12 +474,61 @@ bool real_wiimote_handoff() {
     return ok;
 }
 
+bool settings_pad_unified_pointer_routing() {
+    namespace pad = galaxy::input::settings_pad;
+    galaxy::input::NativeSettingsPadState state;
+    const auto step = [&state](std::uint16_t buttons, bool visible, std::uint64_t ms, bool unified,
+                               float x = 0.0f, float y = 0.0f) {
+        return galaxy::input::native_settings_pad_step(state, buttons, x, y, visible, ms, unified);
+    };
+    const auto only_key = [](const galaxy::input::NativeSettingsPadStep& s, std::uint8_t key) {
+        return s.key_count == 1u && s.keys[0] == key;
+    };
+    bool ok = true;
+    auto s = step(pad::kChord, true, 10u, true);
+    ok &= expect(only_key(s, pad::kKeyToggle) && s.game_buttons == 0u,
+                 "unified menus still toggle on View+Menu");
+    s = step(pad::kChord, true, 20u, true);
+    ok &= expect(s.key_count == 0u, "unified: held chord stays hidden");
+    s = step(pad::kDown, true, 100u, true);
+    ok &= expect(s.key_count == 0u && s.game_buttons == pad::kDown && !s.game_neutral,
+                 "unified: D-pad reaches the game pointer path, not overlay keys");
+    s = step(pad::kA, true, 110u, true);
+    ok &= expect(s.key_count == 0u && s.game_buttons == pad::kA && !s.game_neutral,
+                 "unified: A reaches the game for pointer confirm");
+    s = step(0u, true, 120u, true, 0.0f, 0.7f);
+    ok &= expect(s.key_count == 0u && !s.game_neutral,
+                 "unified: left stick reaches the game, not overlay navigation");
+    state = {};
+    s = step(pad::kDown, true, 100u, false);
+    ok &= expect(only_key(s, pad::kKeyDown) && s.game_neutral,
+                 "keyboard routing unchanged when unified is off");
+    return ok;
+}
+
+bool overlay_pad_neutralize_preserves_pointer_motion() {
+    bool ok = true;
+    galaxy::input::OverlayPadNeutralizeSample pad{
+        {0.5f, -0.5f, 0.3f, -0.3f}, 0.1f, -0.2f, 0.01f, -0.02f, true, false};
+    galaxy::input::neutralize_overlay_pad_sample(pad, true, true);
+    ok &= expect(pad.axes[0] == 0.0f && pad.axes[1] == 0.0f, "neutral clears left stick for gameplay");
+    ok &= expect(pad.axes[2] == 0.3f && pad.axes[3] == -0.3f, "pointer stick kept");
+    ok &= expect(pad.gyro_x == 0.1f && pad.gyro_y == -0.2f && pad.touch_dx == 0.01f && pad.shake_remote,
+                 "gyro, touch and shake kept for pointer");
+    galaxy::input::neutralize_overlay_pad_sample(pad, true, false);
+    ok &= expect(pad.axes[2] == 0.0f && pad.gyro_x == 0.0f && !pad.shake_remote,
+                 "full neutral clears pointer motion");
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     bool ok = true;
     const bool base_only = argc > 1 && std::string_view(argv[1]) == "--base";
     if (!base_only) ok &= settings_pad_toggles_navigates_and_hides_buttons();
+    if (!base_only) ok &= settings_pad_unified_pointer_routing();
+    if (!base_only) ok &= overlay_pad_neutralize_preserves_pointer_motion();
     ok &= normalizes_xinput_axes();
     ok &= player_buttons_are_bits();
     ok &= virtual_pointer_and_motion();

@@ -7606,6 +7606,24 @@ bool native_settings_overlay_visible() noexcept {
     return s_native_settings_visible.load(std::memory_order_relaxed);
 }
 
+bool native_menu_unified_pointer_active() noexcept {
+    if (galaxy::bench::running() || galaxy::ui::launcher_visible()) {
+        return false;
+    }
+    if (s_home_menu.visible.load(std::memory_order_acquire)) {
+        return true;
+    }
+    return s_native_settings_visible.load(std::memory_order_acquire) &&
+           s_settings_drawn_by_game.load(std::memory_order_acquire);
+}
+
+bool native_os_arrow_cursor_visible() noexcept {
+    if (!s_native_settings_visible.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    return !native_menu_unified_pointer_active();
+}
+
 namespace {
 std::atomic<bool> s_sharp_2d_requested{false};
 }  // namespace

@@ -22,6 +22,7 @@
 #include "galaxy/tilt.h"
 #include "galaxy/display_aspect.h"
 #include "galaxy/render_api.h"
+#include "galaxy/render/host_window.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/scope_exit.h"
 
@@ -610,18 +611,40 @@ bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stic
         g_native_settings_visible.load(std::memory_order_acquire);
     const NativeSettingsKeySink sink =
         g_native_settings_key_sink.load(std::memory_order_acquire);
-    if (visible == nullptr || sink == nullptr) {
+    if (visible == nullptr || sink == nullptr || !visible()) {
         return false;
     }
     static galaxy::input::NativeSettingsPadState s_state{};
-    const galaxy::input::NativeSettingsPadStep step =
-        galaxy::input::native_settings_pad_step(
-            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64());
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
+    const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
+        s_state, buttons, stick_x, stick_y, true, GetTickCount64(), unified_pointer);
     for (std::size_t i = 0; i < step.key_count; ++i) {
         sink(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
     }
     buttons = step.game_buttons;
-    return step.game_neutral;
+    return unified_pointer ? false : step.game_neutral;
+}
+
+void apply_overlay_pad_neutralization(LivePad& pad, bool neutral, bool preserve_pointer_motion) {
+    galaxy::input::OverlayPadNeutralizeSample sample{
+        {pad.sample.axes[0], pad.sample.axes[1], pad.sample.axes[2], pad.sample.axes[3]},
+        pad.gyro_x,
+        pad.gyro_y,
+        pad.touch_dx,
+        pad.touch_dy,
+        pad.shake_remote,
+        pad.shake_nunchuk};
+    galaxy::input::neutralize_overlay_pad_sample(sample, neutral, preserve_pointer_motion);
+    pad.sample.axes[0] = sample.axes[0];
+    pad.sample.axes[1] = sample.axes[1];
+    pad.sample.axes[2] = sample.axes[2];
+    pad.sample.axes[3] = sample.axes[3];
+    pad.gyro_x = sample.gyro_x;
+    pad.gyro_y = sample.gyro_y;
+    pad.touch_dx = sample.touch_dx;
+    pad.touch_dy = sample.touch_dy;
+    pad.shake_remote = sample.shake_remote;
+    pad.shake_nunchuk = sample.shake_nunchuk;
 }
 
 // Every connected XInput pad: the slots the presence thread found (xinput_present_mask), so no empty slot is asked
@@ -818,6 +841,7 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         return false;
     }
     std::uint16_t game_word = word;
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
     const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y) || hold_neutral;
     for (LivePad& pad : pads) {
         if (!pad.sample.connected) {
@@ -828,14 +852,9 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         pad.sample.buttons = galaxy::input::unified_from_settings_pad(
             pad.sample.scheme, static_cast<std::uint16_t>(own & game_word),
             neutral ? 0u : pad.sample.buttons);
-        if (neutral) {
-            pad.sample.axes = {};
-            pad.shake_remote = pad.shake_nunchuk = false;
-            pad.gyro_x = pad.gyro_y = 0.0f;
-            pad.touch_dx = pad.touch_dy = 0.0f;
-        }
+        apply_overlay_pad_neutralization(pad, neutral, unified_pointer);
     }
-    return neutral;
+    return neutral && !unified_pointer;
 }
 
 // Returns true on the sample that completes a capture.
@@ -1237,6 +1256,19 @@ galaxy::input::PlayerInput build_live_input(
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused);
     auto result = engine.sample(frame, host);
+    if (frame.host_menu && galaxy::render::native_menu_unified_pointer_active() && result.input.pointer_on != 0u) {
+        const auto provider = g_host_pointer_provider.load(std::memory_order_acquire);
+        if (provider != nullptr) {
+            const HostPointerState pointer = provider();
+            if (pointer.absolute_valid && pointer.client_width > 1 && pointer.client_height > 1) {
+                const float px =
+                    (result.input.pointer_x + 1.0f) * 0.5f * static_cast<float>(pointer.client_width);
+                const float py =
+                    (result.input.pointer_y + 1.0f) * 0.5f * static_cast<float>(pointer.client_height);
+                galaxy::render::host_window::mod_mouse_at(px, py, true);
+            }
+        }
+    }
     hold_mouse_for_look(focused_window,
                         result.mouse_look && window_focused &&
                             !galaxy::render::native_settings_overlay_visible());

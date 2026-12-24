@@ -165,6 +165,10 @@ struct DisplayPresentStats {
 };
 
 [[nodiscard]] bool native_settings_overlay_visible() noexcept;
+// Host menus drawn by the game use the same star pointer as file select (settings after its view is built, HOME Menu).
+[[nodiscard]] bool native_menu_unified_pointer_active() noexcept;
+// Show the OS arrow over the client (boot settings before the game menu exists; not game-drawn pointer menus).
+[[nodiscard]] bool native_os_arrow_cursor_visible() noexcept;
 // Windows: refresh the OS cursor when the native settings overlay opens or closes (keyboard open without WM_SETCURSOR).
 void refresh_native_settings_os_cursor() noexcept;
 // Nebula's screens with small text (the settings menu, the achievement board) ask for the 2D layer at the window's

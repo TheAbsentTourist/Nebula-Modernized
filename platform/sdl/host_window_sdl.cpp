@@ -2161,10 +2161,12 @@ void pump_events(int timeout_ms) noexcept {
             }
             // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button), as on Windows.
             const std::uint16_t buttons = galaxy::input::settings_pad_buttons(sample.scheme, sample.buttons);
+            const bool menu_visible = galaxy::render::native_settings_overlay_visible() ||
+                                      galaxy::render::home_menu_visible() ||
+                                      galaxy::ui::launcher_visible() || galaxy::bench::running();
             const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
-                g_menu_pad, buttons, sample.axes[0], sample.axes[1],
-                galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
-                    galaxy::ui::launcher_visible() || galaxy::bench::running(), galaxy::steady_ms());
+                g_menu_pad, buttons, sample.axes[0], sample.axes[1], menu_visible, galaxy::steady_ms(),
+                menu_visible && galaxy::render::native_menu_unified_pointer_active());
             for (std::size_t i = 0; i < step.key_count; ++i) {
                 galaxy::render::native_settings_post_key(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
             }

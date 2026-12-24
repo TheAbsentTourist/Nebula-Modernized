@@ -269,8 +269,8 @@ void maybe_hide_os_cursor() {
     if (!focused) {
         return;
     }
-    if (galaxy::render::native_settings_overlay_visible()) {
-        // A first-person look can still clip the cursor until the game thread clears it; the menu needs the pointer free.
+    if (galaxy::render::native_os_arrow_cursor_visible()) {
+        // Boot settings before the game menu exists: the OS arrow is shown. Game-drawn menus use the star pointer only.
         if (!galaxy::host::native_mouse_look_wanted()) {
             (void)ClipCursor(nullptr);
         }
@@ -1148,7 +1148,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             s_pointer_focused.load(std::memory_order_relaxed) ||
             GetForegroundWindow() == hwnd;
         if (focused) {
-            if (galaxy::render::native_settings_overlay_visible()) {
+            if (galaxy::render::native_os_arrow_cursor_visible()) {
                 SetCursor(LoadCursorA(nullptr, IDC_ARROW));
             } else {
                 SetCursor(nullptr);

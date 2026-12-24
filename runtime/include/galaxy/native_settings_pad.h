@@ -83,13 +83,16 @@ struct NativeSettingsPadStep {
 
 // One controller poll. `overlay_visible` is the overlay's published state;
 // emitted keys reach it asynchronously, and the hidden set covers that gap.
+// Game-drawn menus (file-select style pointer): View+Menu still toggles host menus; other pad input reaches the game's
+// pointer path unchanged.
 [[nodiscard]] inline NativeSettingsPadStep native_settings_pad_step(
     NativeSettingsPadState& state,
     std::uint16_t buttons,
     float stick_x,
     float stick_y,
     bool overlay_visible,
-    std::uint64_t now_ms) noexcept {
+    std::uint64_t now_ms,
+    bool unified_pointer = false) noexcept {
     using namespace settings_pad;
     NativeSettingsPadStep step{};
     const auto emit = [&step](std::uint8_t key, bool repeat = false) {
@@ -114,6 +117,18 @@ struct NativeSettingsPadStep {
         return step;
     }
     if (overlay_visible) {
+        if (unified_pointer) {
+            if ((held & kChord) == kChord && (pressed & kChord) != 0u) {
+                emit(kKeyToggle);
+                state.hidden = buttons;
+                state.repeat = 0u;
+                return step;
+            }
+            state.repeat = 0u;
+            state.hidden = static_cast<std::uint16_t>(state.hidden & buttons);
+            step.game_buttons = static_cast<std::uint16_t>(buttons & ~state.hidden);
+            return step;
+        }
         if ((pressed & kHome) != 0u) {
             emit(kKeyHome);
             state.repeat = 0u;
@@ -151,6 +166,34 @@ struct NativeSettingsPadStep {
     state.hidden = static_cast<std::uint16_t>(state.hidden & buttons);
     step.game_buttons = static_cast<std::uint16_t>(buttons & ~state.hidden);
     return step;
+}
+
+// Shared by host_input routing and unit tests: gameplay sticks cleared; pointer motion optional.
+struct OverlayPadNeutralizeSample {
+    float axes[4]{};
+    float gyro_x = 0.0f;
+    float gyro_y = 0.0f;
+    float touch_dx = 0.0f;
+    float touch_dy = 0.0f;
+    bool shake_remote = false;
+    bool shake_nunchuk = false;
+};
+
+inline void neutralize_overlay_pad_sample(OverlayPadNeutralizeSample& pad, bool neutral,
+                                          bool preserve_pointer_motion) noexcept {
+    if (!neutral) {
+        return;
+    }
+    pad.axes[0] = 0.0f;
+    pad.axes[1] = 0.0f;
+    if (preserve_pointer_motion) {
+        return;
+    }
+    pad.axes[2] = 0.0f;
+    pad.axes[3] = 0.0f;
+    pad.shake_remote = pad.shake_nunchuk = false;
+    pad.gyro_x = pad.gyro_y = 0.0f;
+    pad.touch_dx = pad.touch_dy = 0.0f;
 }
 
 }  // namespace galaxy::input
