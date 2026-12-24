@@ -31,6 +31,9 @@ struct LivePad {
     galaxy::input::tilt::Vec3 gravity{0.0f, 1.0f, 0.0f};
     // XInput user index or Switch worker slot (with the scheme: identity).
     std::uint32_t device_slot = galaxy::input::kKeyboardSlot;
+    // Motion from a DSU server (dsu_client.h) when this pad has no native sensors (for example Steam Input's Xbox pad).
+    bool dsu_motion = false;
+    bool dsu_gyro_pointer = false;
 };
 
 

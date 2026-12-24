@@ -63,6 +63,8 @@ galaxy_runtime_lib_options(galaxy_host_pointer_events)
 
 add_library(galaxy_native_input STATIC
     ${galaxy_rt}/controller_roster.cpp
+    ${galaxy_rt}/dsu_protocol.cpp
+    ${galaxy_rt}/dsu_motion_attach.cpp
     ${galaxy_rt}/generic_hid.cpp
     ${galaxy_rt}/input/wiimote_input.cpp
     ${galaxy_rt}/input/wiimote_motion.cpp

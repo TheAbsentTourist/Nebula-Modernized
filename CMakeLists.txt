@@ -242,6 +242,7 @@ add_library(galaxy_native_host STATIC
     runtime/src/crash_report.cpp
     runtime/src/discord_presence.cpp
     runtime/src/controller_hid.cpp
+    runtime/src/dsu_client.cpp
     runtime/src/switch2_ble_win.cpp
     runtime/src/wiimote_hid.cpp
     runtime/src/wiimote_link_win32.cpp
@@ -270,6 +271,7 @@ target_link_libraries(galaxy_native_host
         setupapi
         cfgmgr32
         xinput9_1_0
+        ws2_32
 )
 galaxy_host_options(galaxy_native_host)
 # The host's diagnostics report modes (diag_report.h).

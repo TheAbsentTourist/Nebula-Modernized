@@ -201,6 +201,30 @@ The Steam column of the default controls covers the Steam Deck's controls and bo
 
 When Steam starts Nebula as a game, Steam Input reads its own controllers and passes them to Nebula as an Xbox controller. Nebula leaves those controllers to Steam, so a press never counts twice. When you start Nebula outside Steam with Steam's controller support on, Steam keeps its desktop layout on Nebula's window. Auto mode ignores the keys and mouse movement that layout makes while a controller is connected.
 
+### Motion through Steam Input (SC2DSU and other DSU servers)
+
+Steam Input's virtual Xbox pad has no gyro or accelerometer. A Steam Controller started from Steam can still point, shake and tilt if a cemuhook DSU server feeds its motion into Nebula — for example [SC2DSU](https://github.com/KillerPixelCrew/sc2dsu). Buttons and sticks stay on Steam Input; only motion comes from DSU.
+
+1. Start SC2DSU (it serves on `127.0.0.1:26760` by default). Leave its axis mapping at the defaults.
+2. Start Nebula from Steam. Turn the controller: the pointer follows. Right-stick click recenters it.
+
+DSU motion goes only to the active controller that has no sensors of its own. A controller Nebula reads directly (a Steam Controller without Steam Input, a DualSense, a Switch Pro) keeps its own gyro. BetterJoy, DS4Windows, JoyShockMapper and other DSU servers work the same way.
+
+Settings live in `dsu.ini` in Nebula's data folder (`%LOCALAPPDATA%\Nebula` on Windows). Nebula writes the file with defaults on first use and reloads it while the game runs.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `1` | `0` turns the client off (`NEBULA_DSU=0` does too) |
+| `server`, `port` | `127.0.0.1`, `26760` | DSU server (`NEBULA_DSU_SERVER=host:port` overrides) |
+| `slot` | `auto` | Server slot 0–3, or `auto` for the first slot that sends motion |
+| `gyro_pointer` | `1` | Point with the gyro |
+| `gyro_sensitivity` | `1.0` | Picture width per 40° at 1.0 (0.2–5) |
+| `shake`, `shake_sensitivity` | `remote`, `3` | Wii Remote or Nunchuk shake (`off` to disable), 1 strong .. 5 light |
+| `tilt` | `1` | Tilt sections steer by controller tilt |
+| `invert_pitch`, `invert_yaw`, `invert_roll`, `invert_accel` | `0` | Flip an axis for servers that send it reversed |
+
+Log lines start with `[dsu]` (server contact, the slot in use, and about every ten seconds a sample count).
+
 8BitDo controllers work in every mode:
 
 * X-input works as an Xbox controller.
