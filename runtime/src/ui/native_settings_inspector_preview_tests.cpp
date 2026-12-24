@@ -30,7 +30,7 @@ unsigned general_page_index(const galaxy::render::NativeSettingsView& view) {
             return i;
         }
     }
-    return view.pages.size();
+    return static_cast<unsigned>(view.pages.size());
 }
 
 int row_for_label(const galaxy::render::NativeSettingsView& view, const std::string& label) {
