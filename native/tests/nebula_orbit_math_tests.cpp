@@ -803,7 +803,93 @@ int main() {
         const Vec3f held = holdGravityUp(v3(0.0f, -1.0f, 0.0f), v3(0.0f, 0.0f, 0.0f));
         expect(dot3(held, v3(0.0f, -1.0f, 0.0f)) > 0.999f, "degenerate raw up keeps the previous inverted up");
         const Vec3f picked = selectContinuousUp(v3(0.0f, 1.0f, 0.0f), v3(1.0f, 0.0f, 0.0f), v3(0.0f, 1.0f, 0.0f));
-        expect(dot3(picked, v3(0.0f, 1.0f, 0.0f)) > 0.999f, "competing samples keep the continuous source");
+        expect(dot3(picked, v3(1.0f, 0.0f, 0.0f)) > 0.999f, "competing samples follow primary game gravity");
+        const Vec3f fallback = selectContinuousUp(v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 0.0f), v3(0.0f, -1.0f, 0.0f));
+        expect(dot3(fallback, v3(0.0f, -1.0f, 0.0f)) > 0.999f, "missing primary falls back to the alternate up");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), v3(0.0f, 1.0f, 0.0f));
+        Vec3f prev_up = cam.up;
+        for (s32 i = 0; i < 48; i++) {
+            const Vec3f chosen = selectContinuousUp(tracker.up, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 1.0f, 0.0f));
+            expect(dot3(chosen, v3(1.0f, 0.0f, 0.0f)) > 0.999f, "face switch keeps primary after alternate stays stale");
+            tracker = gravityTrackerStep(tracker, chosen, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+            expect(dot3(cam.up, prev_up) > 0.0f, "face switch camera up stays continuous");
+            prev_up = cam.up;
+        }
+        expect(dot3(tracker.up, v3(1.0f, 0.0f, 0.0f)) > 0.95f, "face switch tracker reaches the new primary");
+        expect(dot3(cam.up, v3(1.0f, 0.0f, 0.0f)) > 0.90f, "face switch camera reaches the new primary");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), v3(0.0f, 1.0f, 0.0f));
+        f32 max_lag = 0.0f;
+        for (s32 i = 1; i <= 30; i++) {
+            const f32 ang = (static_cast< f32 >(i) / 30.0f) * (120.0f * kPi / 180.0f);
+            Vec3f raw = v3(sinf(ang), cosf(ang), 0.0f);
+            tracker = gravityTrackerStep(tracker, raw, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            const f32 lag = acosf(FloatUtil::clamp(dot3(cam.up, raw), -1.0f, 1.0f));
+            if (lag > max_lag) {
+                max_lag = lag;
+            }
+            expect(finiteVec(tracker.omega), "planetoid swing omega stays finite");
+            expect(fabsf(tracker.omega.dot(tracker.up)) < 0.02f, "planetoid swing omega stays tangent after transport");
+        }
+        expect(max_lag < 0.90f, "120 degree planetoid swing in 0.5s keeps lag under 52 degrees");
+        for (s32 i = 0; i < 24; i++) {
+            tracker = gravityTrackerStep(tracker, v3(0.8660254f, -0.5f, 0.0f), cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+        }
+        expect(dot3(cam.up, v3(0.8660254f, -0.5f, 0.0f)) > 0.99f, "planetoid swing settles after the gravity move ends");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, -1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        expect(dot3(tracker.up, v3(0.0f, -1.0f, 0.0f)) > 0.999f, "reset tracker snaps to the new raw up");
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 40.0f, 400.0f), tracker.up);
+        expect(dot3(cam.up, tracker.up) > 0.999f, "camera snap after tracker reset matches gravity up");
+        cam = smoothCamUp(cam, tracker.up, cam.dir);
+        expect(dot3(cam.up, tracker.up) > 0.999f, "snapped camera up stays with the reset tracker");
+    }
+
+    {
+        const Vec3f look = v3(0.0f, 1.0f, 0.0f);
+        const Vec3f pole = v3(0.0f, 1.0f, 0.0f);
+        const Vec3f resolved = displayPictureUp(look, pole, pole, v3(1.0f, 0.0f, 0.0f));
+        expect(resolved.length() > 0.99f, "picture up fallback stays unit when look matches pic and last up");
+        expect(finiteVec(resolved), "picture up fallback stays finite when look matches pic and last up");
+        expect(fabsf(resolved.dot(look)) < 0.02f, "picture up fallback is orthogonal to look");
+        const Vec3f from_right = displayPictureUp(look, pole, v3(0.0f, 0.0f, 0.0f), v3(1.0f, 0.0f, 0.0f));
+        expect(from_right.length() > 0.99f, "picture up fallback uses camera right when last up is empty");
+        expect(fabsf(from_right.dot(look)) < 0.02f, "right-handed picture up fallback stays orthogonal to look");
+    }
+
+    {
+        const Vec3f watch = v3(0.0f, 0.0f, 0.0f);
+        const Pose from = poseFromOrbit(watch, v3(0.0f, 0.0f, 1.0f), 400.0f, v3(0.0f, 1.0f, 0.0f));
+        const Pose to = poseFromOrbit(watch, v3(0.0f, 0.0f, 1.0f), 400.0f, v3(0.0f, -1.0f, 0.0f));
+        ViewBlend blend = viewBlendBegin(from);
+        Pose last = from;
+        for (s32 i = 0; i < kViewBlendTotal + 2; i++) {
+            const ViewBlendStep stepped = viewBlendStep(blend, to);
+            expect((stepped.pose.up - last.up).length() < 0.35f, "blend-out inverted up stays continuous");
+            expect(finiteVec(stepped.pose.up), "blend-out inverted up stays finite");
+            last = stepped.pose;
+            blend = stepped.blend;
+        }
+        expect(!blend.active, "blend-out inverted up finishes");
+        expect(dot3(last.up, to.up) > 0.99f, "blend-out inverted up reaches the target");
     }
 
     {

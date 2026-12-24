@@ -234,6 +234,9 @@ GravityTracker stepGravityTracker(const GravityTracker& now, const Vec3f& raw_in
     if (step_len > 1.0e-8f) {
         const Vec3f step_axis = unitOrDefault(step, axis);
         from = unitOrDefault(rotateAround(from, step_axis, step_len), to);
+        // Parallel-transport omega with the same rotation that moved `from`.
+        // Re-projecting alone drops the component that left the old tangent plane.
+        omega = rotateAround(omega, step_axis, step_len);
     }
     omega = omega - from * omega.dot(from);
 
@@ -381,26 +384,17 @@ Vec3f holdGravityUp(const Vec3f& previous, const Vec3f& raw) {
 
 Vec3f selectContinuousUp(const Vec3f& previous, const Vec3f& primary, const Vec3f& alternate) {
     const bool primary_ok = finiteVec(primary) && primary.squared() > 1.0e-8f;
-    const bool alternate_ok = finiteVec(alternate) && alternate.squared() > 1.0e-8f;
-    if (!primary_ok && !alternate_ok) {
-        return holdGravityUp(previous, previous);
-    }
-    if (!primary_ok) {
-        return unitOrDefault(alternate, holdGravityUp(previous, previous));
-    }
-    if (!alternate_ok) {
+    if (primary_ok) {
+        // Primary is Mario's continuity-filtered gravity (or the bee position sample).
+        // Voting against a stale alternate locked the camera on the previous face after
+        // a real cube/wall switch: once alternate matched `previous`, primary never won.
+        // Oscillating lips are rejected by the spherical tracker, not by this selector.
         return unitOrDefault(primary, holdGravityUp(previous, previous));
     }
-    const Vec3f a = unitOrDefault(primary, primary);
-    const Vec3f b = unitOrDefault(alternate, alternate);
-    if (a.dot(b) >= kGravityAgreeDot) {
-        return a;
+    if (finiteVec(alternate) && alternate.squared() > 1.0e-8f) {
+        return unitOrDefault(alternate, holdGravityUp(previous, previous));
     }
-    if (!finiteVec(previous) || previous.squared() < 1.0e-8f) {
-        return a;
-    }
-    const Vec3f prev = unitOrDefault(previous, previous);
-    return a.dot(prev) >= b.dot(prev) ? a : b;
+    return holdGravityUp(previous, previous);
 }
 
 GravityTracker gravityTrackerStep(const GravityTracker& now, const Vec3f& raw_in, const Vec3f& ref_dir) {
@@ -741,6 +735,30 @@ Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& pr
         up = keepHemisphere(up, prev_up);
     }
     return up;
+}
+
+Vec3f displayPictureUp(const Vec3f& look_in, const Vec3f& pic, const Vec3f& prev_pic, const Vec3f& prev_right) {
+    Vec3f look = look_in;
+    if (look.squared() < 1.0e-8f) {
+        look = Vec3f(0.0f, 0.0f, 1.0f);
+    } else {
+        look = unitOrDefault(look, look);
+    }
+    Vec3f projected = projectOnPlane(pic, look);
+    if (projected.squared() > 1.0e-8f) {
+        return unitOrDefault(projected, pic);
+    }
+    projected = projectOnPlane(prev_pic, look);
+    if (projected.squared() > 1.0e-8f) {
+        return unitOrDefault(projected, prev_pic);
+    }
+    if (prev_right.squared() > 1.0e-8f) {
+        projected = prev_right.cross(look);
+        if (projected.squared() > 1.0e-8f) {
+            return unitOrDefault(projected, prev_pic.squared() > 1.0e-8f ? prev_pic : pic);
+        }
+    }
+    return stablePerp(look, prev_pic.squared() > 1.0e-8f ? prev_pic : pic);
 }
 
 OrbitCam stabilizeCamBasis(const OrbitCam& cam) {

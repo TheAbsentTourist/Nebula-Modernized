@@ -30,10 +30,9 @@ constexpr f32 kPullSmoothTime = 0.10f;
 constexpr f32 kPitchSettleStep = 0.08f;
 constexpr f32 kBasisTwistRate = 0.28f;
 constexpr f32 kBasisTwistMaxStep = 0.12f;
-constexpr f32 kGravitySmoothTime = 0.20f;  // critically damped spherical track of camera gravity-up
-constexpr f32 kGravitySampleRate = 0.28f;  // spherical low-pass of the raw gravity sample
+constexpr f32 kGravitySmoothTime = 0.12f;  // critically damped spherical track of camera gravity-up
+constexpr f32 kGravitySampleRate = 0.32f;  // spherical low-pass of the raw gravity sample
 constexpr f32 kGravityMaxOmega = kUpSmoothMaxStep / kCamStepDt;
-constexpr f32 kGravityAgreeDot = 0.9f;  // MarioActor::updateGravityVec center/position continuity
 constexpr s32 kViewBlendTotal = 27;
 constexpr s32 kIdleGraceFrames = 240;
 constexpr s32 kIdleRampFrames = 165;
@@ -138,6 +137,7 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up);
 Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUpStable(const Vec3f& dir, const Vec3f& gravity_up, const Vec3f& prev_up, const Vec3f& prev_right);
+Vec3f displayPictureUp(const Vec3f& look, const Vec3f& pic, const Vec3f& prev_pic, const Vec3f& prev_right);
 OrbitCam stabilizeCamBasis(const OrbitCam& cam);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis);

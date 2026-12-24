@@ -121,12 +121,10 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
     bool have_primary = false;
     bool have_alternate = false;
 
-    if (MR::isPlayerInBind()) {
-        if (MtxPtr const mtx = MR::getPlayerBaseMtx(); mtx != nullptr) {
-            primary.set(mtx[0][1], mtx[1][1], mtx[2][1]);
-            have_primary = finiteVec(primary) && primary.squared() > 1.0e-8f;
-        }
-    } else if (MR::isPlayerElementModeBee()) {
+    // Bind/rush yields orbit view (`isPlayerInRush`). Pose Y from `getPlayerBaseMtx`
+    // spins through Launch Star / pull-star / tumble animations, so gravity-up stays
+    // on Mario's gravity even if a bind frame is sampled.
+    if (MR::isPlayerElementModeBee()) {
         have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
         have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
     } else {
@@ -157,11 +155,11 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
 }
 
 Vec3f gravityUp() {
-    const Vec3f previous = sGravity.ready ? sGravity.up : Vec3f(0.0f, 1.0f, 0.0f);
-    const Vec3f raw = queryPlayerGravityUp(previous);
     if (sGravity.ready && sGravityTick == sCamTick) {
         return sGravity.up;
     }
+    const Vec3f previous = sGravity.ready ? sGravity.up : Vec3f(0.0f, 1.0f, 0.0f);
+    const Vec3f raw = queryPlayerGravityUp(previous);
     // Camera-kind changes and game-view exits also ask for gravity in the same
     // tick as afterCalcPose; advancing twice doubled the inversion rate.
     const Vec3f ref = sCam.dir.squared() > 1.0e-8f ? sCam.dir : Vec3f(0.0f, 0.0f, 1.0f);
@@ -683,6 +681,10 @@ void afterCalcPose(CameraDirector* director) {
     sLastGameViewTargetValid = false;
 
     if (sCam.ready && watchTeleported(sCam.watch, pose->mWatchPos)) {
+        // Warp/respawn: snap tracker and camera together. Resetting only the
+        // tracker left sCam.up on the old planet while gravity jumped.
+        sCam.ready = false;
+        sBlend = viewBlendIdle();
         sGravity = gravityTrackerStart();
         sGravityTick = 0xffffffffu;
     }
@@ -715,16 +717,9 @@ void afterCalcPose(CameraDirector* director) {
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
     }
-    Vec3f look = sCam.watch - eye;
-    if (look.squared() > 1.0e-8f && pic.squared() > 1.0e-8f) {
-        look = look * (1.0f / look.length());
-        Vec3f projected = pic - look * pic.dot(look);
-        if (projected.squared() > 1.0e-8f) {
-            pic = projected * (1.0f / projected.length());
-        } else if (sLastDisplayedValid && sLastDisplayed.up.squared() > 1.0e-8f) {
-            pic = sLastDisplayed.up;
-        }
-    }
+    const Vec3f look = sCam.watch - eye;
+    const Vec3f prev_pic = sLastDisplayedValid ? sLastDisplayed.up : sCam.pic_up;
+    pic = displayPictureUp(look, pic, prev_pic, sCam.right);
     orbit_pose.eye = eye;
     luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov);
     sHolding = true;
