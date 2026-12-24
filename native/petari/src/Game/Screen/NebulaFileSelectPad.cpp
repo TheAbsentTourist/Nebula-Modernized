@@ -147,11 +147,12 @@ void updateMenuFocus(FileSelector* pSelector) {
         }
     }
 
-    if (pSelector->mPointCandidate != nullptr && press == NebulaMenuFocus::Direction_Up) {
-        const s32 idx = slotIndexOfItem(pSelector, pSelector->mPointCandidate);
-        if (idx == 0) {
+    if (press == NebulaMenuFocus::Direction_Up) {
+        const FileSelectItem* const pBeforeItem = itemForFocusKey(pSelector, NebulaMenuFocus::getFocusBeforePress());
+        const s32 from = slotIndexOfItem(pSelector, pBeforeItem);
+        if (from == 0) {
             pSelector->mFocusWanted = pSelector->mQuitButton;
-        } else if (idx == 1) {
+        } else if (from == 1) {
             pSelector->mFocusWanted = pSelector->mSettingsButton;
         } else {
             pSelector->mFocusWanted = nullptr;
