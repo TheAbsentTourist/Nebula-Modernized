@@ -351,7 +351,7 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (label == "BLOOM") {
             return by_key("bloom", std::to_string(std::min(r.bloom, 200u)));
         }
-        if (label == "TEXTURE PACKS" && !value.empty()) {
+        if (label == "USE PACKS" && !value.empty()) {
             return by_key("texture_packs", graphics_texture_packs_state(r));
         }
         if (label == "DUMP TEXTURES") {

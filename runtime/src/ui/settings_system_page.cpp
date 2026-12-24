@@ -148,6 +148,7 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
                                      const GpuTimingView* timing, const GpuPickerView* gpus, const UpdatesView* updates,
                                      const BenchmarkView* benchmark, const RendererPickerView* renderers) {
     std::vector<SettingsRow> rows;
+    rows.push_back({"HARDWARE", {}, nullptr, {}, true});
     {
         const auto shown_name = [](const std::string& text) {
             std::string name = mods_ui_text(text, 32u);
@@ -182,6 +183,7 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
     }
     if (renderers != nullptr) renderer_rows(rows, *renderers);
 #if defined(_WIN32)
+    rows.push_back(settings_subheading("NVIDIA"));
     // NVIDIA's features run on Windows only (Direct3D 12 and Vulkan): no other system shows their rows. Reflex and DLSS
     // frame generation are in no renderer of this version.
     const bool streamline_running =
@@ -199,8 +201,9 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
 #endif
     if (const std::size_t colon = post.find(": "); colon != std::string::npos) post.erase(0, colon + 2u);
     rows.push_back({"POST-PROCESS", post, nullptr, "ANTI-ALIASING, FSR 1 AND SHARPENING"});
+    rows.push_back({"DIAGNOSTICS", {}, nullptr, {}, true});
     if (record_diagnostics != nullptr) {
-        rows.push_back(button_row("DIAGNOSTICS", {"RECORD"}, [record_diagnostics](RenderConfig&, unsigned) { record_diagnostics(); },
+        rows.push_back(button_row("RECORD DIAGNOSTICS", {"RECORD"}, [record_diagnostics](RenderConfig&, unsigned) { record_diagnostics(); },
                                   "RESTARTS AND RECORDS A SHORT SESSION FOR BUG REPORTS"));
     }
     if (benchmark != nullptr) benchmark_rows(rows, *benchmark);

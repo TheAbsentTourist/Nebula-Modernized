@@ -69,6 +69,7 @@
 #include "galaxy/ui/settings_graphics_page.h"
 #include "galaxy/ui/setting_previews.h"
 #include "galaxy/ui/settings_general_page.h"
+#include "galaxy/ui/settings_audio_page.h"
 #include "galaxy/ui/settings_display_page.h"
 #include "galaxy/ui/settings_advanced_page.h"
 #include "galaxy/ui/settings_system_page.h"
@@ -215,14 +216,18 @@ void poll_dlss_download();
 std::string dlss_footer(std::uint64_t now_ms, bool& error);
 NativeSettingsStatus dlss_status(std::uint64_t now_ms);
 
+constexpr unsigned kControlsTab = 2u;
+constexpr unsigned kGeneralTab = 4u;
+constexpr unsigned kModsTab = 5u;
+
 // Settings pages built from rows (DISPLAY, GRAPHICS, GAME, MODS, SYSTEM: settings_page): a label, the
 // value for the draft, how left/right change the draft (none: the row is fixed) and a help line; a
-// heading starts a section and is never selected. CONTROLS and AUDIO keep their own rows.
+// heading starts a section and is never selected. CONTROLS keeps its own rows.
 using ui::SettingsRow;
 using ui::button_row;
 std::vector<SettingsRow> settings_page(unsigned tab, const RenderConfig& draft, const RuntimeSettings& runtime,
                                        const RenderFeatureCaps& caps);
-bool settings_page_tab(unsigned tab) { return tab != 2u && tab != 3u; }
+bool settings_page_tab(unsigned tab) { return tab != kControlsTab; }
 
 // The temporal upscaler this configuration runs (2 FSR 3, 3 DLSS, 4 XeSS, 5 SGSR 2, 6 MetalFX's temporal scaler), 0 none.
 unsigned temporal_upscaler(const RenderConfig& render) {
@@ -391,7 +396,7 @@ unsigned shown_position(unsigned tab) {
 // The GRAPHICS page's rows for what is not built natively yet. Each goes with its feature.
 bool graphics_row_hidden(const char* label) {
     static constexpr const char* kHidden[] = {
-        "TEXTURE PACKS", "  REPLACEMENTS", "DUMP TEXTURES", "TEXTURE DUMPS FOLDER",
+        "TEXTURE PACKS", "USE PACKS", "  REPLACEMENTS", "DUMP TEXTURES", "TEXTURE DUMPS FOLDER",
     };
     for (const char* hidden : kHidden) {
         if (std::strcmp(label, hidden) == 0) return true;
@@ -477,12 +482,6 @@ constexpr std::uint64_t kDisplayConfirmMs = 15000u;
 // pages. The edited device (keyboard and mouse or an attached controller) selects the scheme whose table the rows
 // show. A binding row waiting for an input is s_capture_target (kGameInputCount: none). Guarded by
 // s_native_settings_mutex.
-constexpr unsigned kControlsTab = 2u;
-constexpr unsigned kAudioTab = 3u;
-constexpr unsigned kAudioSpeakersRow = 7u;  // after the seven volumes
-constexpr unsigned kAudioResetRow = 8u;     // after the seven volumes and the speakers
-constexpr unsigned kGeneralTab = 4u;
-constexpr unsigned kModsTab = 5u;
 galaxy::input::ControlsConfig s_controls_draft = galaxy::input::default_controls_config();
 RuntimeInputMode s_input_mode_draft = RuntimeInputMode::Auto;
 galaxy::input::ControlScheme s_controls_scheme = galaxy::input::ControlScheme::Keyboard;
@@ -878,12 +877,14 @@ enum class ControlsRow {
     OrbitWallPull,
     SteamTrackpadTouchCursor,
     Reset,
+    Heading,  // section title; `heading_text` is the label
 };
 
 struct ControlsRowInfo {
     ControlsRow kind = ControlsRow::Reset;
     galaxy::input::GameInput target = galaxy::input::GameInput::A;
     std::uint32_t action = 0;
+    std::string heading_text;
     friend bool operator==(const ControlsRowInfo&, const ControlsRowInfo&) = default;
 };
 
@@ -980,38 +981,50 @@ std::vector<ControlsRow> controls_tail_rows() {
 
 void refresh_controls_devices(bool force);
 
+void push_controls_heading(std::vector<ControlsRowInfo>& rows, std::string text) {
+    rows.push_back({ControlsRow::Heading, galaxy::input::GameInput::A, 0u, std::move(text)});
+}
+
+void push_controls_subheading(std::vector<ControlsRowInfo>& rows, const char* text) {
+    push_controls_heading(rows, std::string("  ") + text);
+}
 
 // The CONTROLS page's rows top to bottom: the input mode; PAIR JOY-CON while a Joy-Con half is connected (Auto,
 // Controller only); then, but in the Wii Remote mode (its buttons are its own), the device being set up and, while
 // there is one, its bindings (the jump/back row after A and B) and its settings.
 std::vector<ControlsRowInfo> controls_rows() {
     using galaxy::input::GameInput;
-    std::vector<ControlsRowInfo> rows{{ControlsRow::InputMode}};
+    std::vector<ControlsRowInfo> rows;
+    push_controls_heading(rows, "INPUT");
+    rows.push_back({ControlsRow::InputMode});
     const galaxy::host::JoyConStatus joycons = galaxy::host::joycon_status();
     if ((s_input_mode_draft == RuntimeInputMode::Auto || s_input_mode_draft == RuntimeInputMode::Controller) &&
         joycons.lefts + joycons.rights != 0u) {
         rows.push_back({ControlsRow::PairJoyCon});
     }
-    // Co-Star: one setting for every controller, so it sits with the input mode (every host: input/co_star.h).
     rows.push_back({ControlsRow::CoStar});
+    push_controls_heading(rows, "CAMERA");
     rows.push_back({ControlsRow::OrbitEnabled});
     rows.push_back({ControlsRow::OrbitLookSpeed});
     rows.push_back({ControlsRow::OrbitInvertYaw});
     rows.push_back({ControlsRow::OrbitInvertPitch});
     rows.push_back({ControlsRow::OrbitWallPull});
     if (galaxy::is_wii_remote_mode(s_input_mode_draft)) {
+        push_controls_heading(rows, "WII REMOTE");
         rows.push_back({ControlsRow::WiimoteStatus});
         return rows;
     }
     if (s_controls_devices.count == 0u) {
+        push_controls_heading(rows, "DEVICE");
         rows.push_back({ControlsRow::Device});
         return rows;
     }
-    if (s_controls_devices.count != 1u || !galaxy::input::is_phone(s_controls_devices.entries[0].key)) {
-        rows.push_back({ControlsRow::Device});
-    }
-    // The phone's own controls are arranged and sized, not bound.
     if (galaxy::input::is_phone(s_controls_device)) {
+        if (s_controls_devices.count != 1u || !galaxy::input::is_phone(s_controls_devices.entries[0].key)) {
+            push_controls_heading(rows, "DEVICE");
+            rows.push_back({ControlsRow::Device});
+        }
+        push_controls_heading(rows, "TOUCH");
         rows.push_back({ControlsRow::ArrangeTouch});
         if (galaxy::host::touch_controls_present()) {
             for (const ControlsRow kind : {ControlsRow::TouchSize, ControlsRow::TouchOpacity, ControlsRow::TouchVibration,
@@ -1021,6 +1034,11 @@ std::vector<ControlsRowInfo> controls_rows() {
         }
         return rows;
     }
+    push_controls_heading(rows, "DEVICE");
+    if (s_controls_devices.count != 1u || !galaxy::input::is_phone(s_controls_devices.entries[0].key)) {
+        rows.push_back({ControlsRow::Device});
+    }
+    push_controls_heading(rows, "KEYBINDINGS");
     for (unsigned index = 0; index < galaxy::input::kGameInputCount; ++index) {
         const GameInput target = index == 2u ? GameInput::JumpBack
                                  : index > 2u ? static_cast<GameInput>(index - 1u)
@@ -1028,10 +1046,35 @@ std::vector<ControlsRowInfo> controls_rows() {
         rows.push_back({ControlsRow::Binding, target});
     }
     const std::size_t actions = mod_action_list().size();
-    for (std::uint32_t action = 0; action < actions; ++action) {
-        rows.push_back({ControlsRow::ModAction, GameInput::A, action});
+    if (actions != 0u) {
+        push_controls_subheading(rows, "MOD ACTIONS");
+        for (std::uint32_t action = 0; action < actions; ++action) {
+            rows.push_back({ControlsRow::ModAction, GameInput::A, action});
+        }
     }
+    push_controls_heading(rows, "LOOK");
+    bool rumble_heading = false;
+    bool pointer_heading = false;
+    bool motion_heading = false;
+    bool steam_heading = false;
     for (const ControlsRow kind : controls_tail_rows()) {
+        if (kind == ControlsRow::Reset) {
+            push_controls_heading(rows, "ACTIONS");
+        } else if ((kind == ControlsRow::Vibration || kind == ControlsRow::VibrationStrength) && !rumble_heading) {
+            push_controls_subheading(rows, "RUMBLE");
+            rumble_heading = true;
+        } else if ((kind == ControlsRow::Pointer || kind == ControlsRow::GyroSensitivity ||
+                    kind == ControlsRow::TouchSensitivity) &&
+                   !pointer_heading) {
+            push_controls_subheading(rows, "POINTER");
+            pointer_heading = true;
+        } else if ((kind == ControlsRow::MotionShake || kind == ControlsRow::ShakeSensitivity) && !motion_heading) {
+            push_controls_subheading(rows, "MOTION");
+            motion_heading = true;
+        } else if (kind == ControlsRow::SteamTrackpadTouchCursor && !steam_heading) {
+            push_controls_subheading(rows, "STEAM");
+            steam_heading = true;
+        }
         rows.push_back({kind});
     }
     return rows;
@@ -1225,14 +1268,15 @@ unsigned native_settings_row_count(unsigned tab) {
         return static_cast<unsigned>(
             settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps()).size());
     }
-    return tab == 2u ? controls_row_count() : kAudioResetRow + 1u;
+    return controls_row_count();
 }
 
 // A heading row (never selected).
 bool native_settings_heading(unsigned tab, unsigned row) {
     tab %= kNativeSettingsTabCount;
-    if (!settings_page_tab(tab)) {
-        return false;
+    if (tab == kControlsTab) {
+        const std::vector<ControlsRowInfo> rows = controls_rows();
+        return row < rows.size() && rows[row].kind == ControlsRow::Heading;
     }
     const auto page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
     return row < page.size() && page[row].heading;
@@ -1478,7 +1522,6 @@ void adjust_native_setting_unlogged(int delta) {
         return;
     }
 
-    RuntimeSettings& settings = s_runtime_draft;
     if (tab == kControlsTab) {
         using galaxy::input::ControlScheme;
         galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
@@ -1644,6 +1687,7 @@ void adjust_native_setting_unlogged(int delta) {
             if (delta > 0) s_touch_draft.reset_places = !s_touch_draft.reset_places;
             return;
         case ControlsRow::WiimoteStatus:
+        case ControlsRow::Heading:
             return;
         case ControlsRow::Reset:
             if (delta > 0) {
@@ -1659,20 +1703,6 @@ void adjust_native_setting_unlogged(int delta) {
             return;
         }
         return;
-    }
-    if (tab == 3u) {
-        float* const gains[] = {&settings.audio.master, &settings.audio.music,
-                                &settings.audio.sfx, &settings.audio.voice,
-                                &settings.audio.ambience, &settings.audio.cutscene,
-                                &settings.audio.wiimote_speaker};
-        if (row == std::size(gains)) {
-            // The values the device's speakers can play, in both directions (speaker_law.h).
-            settings.audio.speakers =
-                galaxy::audio::next_offered_speakers(settings.audio.speakers, delta, galaxy::audio::device_speakers());
-            return;
-        }
-        if (row >= std::size(gains)) return;
-        *gains[row] = step_gain(*gains[row], delta);
     }
 }
 
@@ -1890,9 +1920,6 @@ std::size_t selected_settings_buttons() {
                    ? 1u
                    : 0u;
     }
-    if (tab == kAudioTab) {
-        return row == kAudioResetRow ? 1u : 0u;
-    }
     if (!settings_page_tab(tab)) {
         return 0u;
     }
@@ -1926,14 +1953,6 @@ void press_settings_button(unsigned button) {
         adjust_native_setting(1);
         return;
     }
-    if (tab == kAudioTab) {
-        if (row == kAudioResetRow) {
-            // Every volume and the output as a new install has them; saved with Apply.
-            s_runtime_draft.audio = RuntimeAudioSettings{};
-            std::cerr << "[settings] AUDIO: RESET\n";
-        }
-        return;
-    }
     if (!settings_page_tab(tab) || settings_display_confirming()) {
         return;
     }
@@ -1961,18 +1980,11 @@ SliderPlace settings_slider(unsigned tab, unsigned row, const std::vector<Settin
         }
         return place;
     }
+    if (tab != kControlsTab) return place;
     const auto along = [&place](float value, float first, float step, float last) {
         place.steps = static_cast<unsigned>(std::lround((last - first) / step));
         place.at = static_cast<unsigned>(std::clamp(std::lround((value - first) / step), 0l, static_cast<long>(place.steps)));
     };
-    if (tab == 3u) {
-        const RuntimeSettings& settings = s_runtime_draft;
-        const float gains[] = {settings.audio.master, settings.audio.music, settings.audio.sfx, settings.audio.voice,
-                               settings.audio.ambience, settings.audio.cutscene, settings.audio.wiimote_speaker};
-        if (row < std::size(gains)) along(gains[row], 0.0f, 0.05f, 2.0f);
-        return place;
-    }
-    if (tab != kControlsTab) return place;
     const galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
     switch (controls_row(row).kind) {
     case ControlsRow::PointerSpeed: along(tuning.pointer_speed, 0.2f, 0.2f, 6.0f); break;
@@ -2009,17 +2021,7 @@ void set_slider(unsigned target) {
     const std::string before = text();
     SliderPlace now = place();
     target = std::min(target, now.steps);
-    if (tab == 3u && now.steps != 0u && now.at != target) {
-        // A volume straight to its step.
-        RuntimeSettings& settings = s_runtime_draft;
-        float* const gains[] = {&settings.audio.master, &settings.audio.music,    &settings.audio.sfx,
-                                &settings.audio.voice,  &settings.audio.ambience, &settings.audio.cutscene,
-                                &settings.audio.wiimote_speaker};
-        if (row < std::size(gains)) {
-            *gains[row] = static_cast<float>(target) * 0.05f;
-        }
-    }
-    for (unsigned guard = 0u; tab != 3u && now.steps != 0u && now.at != target && guard < 64u; ++guard) {
+    for (unsigned guard = 0u; now.steps != 0u && now.at != target && guard < 64u; ++guard) {
         adjust_native_setting_unlogged(now.at < target ? 1 : -1);
         const unsigned was = now.at;
         now = place();
@@ -6295,6 +6297,7 @@ std::vector<SettingsRow> settings_page(unsigned tab, const RenderConfig& draft, 
         rows = graphics_page(draft);
         std::erase_if(rows, [](const SettingsRow& row) { return graphics_row_hidden(std::string(row.label).c_str()); });
         break;
+    case 3: rows = ui::audio_page(runtime, s_runtime_draft); break;
     case 4: rows = game_page(runtime); break;
     case 5: rows = mods_page(draft); break;
     case 6: rows = system_page(caps); break;
@@ -6456,6 +6459,8 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
         return std::string("BUTTON PLACES: ") + (s_touch_draft.reset_places ? "KEEP" : "RESET");
     case ControlsRow::Reset:
         return std::string("RESET ") + galaxy::input::control_scheme_label(s_controls_scheme) + " TO DEFAULTS";
+    case ControlsRow::Heading:
+        return info.heading_text;
     }
     return {};
 }
@@ -6541,12 +6546,6 @@ ui::SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selecte
             ctx.value = text.substr(colon + 2u);
         } else {
             ctx.label = text;
-        }
-    } else if (tab == kAudioTab) {
-        std::string text = native_settings_row_text(tab, selected, render, runtime, get_render_feature_caps());
-        if (const std::size_t colon = text.find(": "); colon != std::string::npos) {
-            ctx.label = text.substr(0, colon);
-            ctx.value = text.substr(colon + 2u);
         }
     }
     return ui::setting_preview_target(ctx);
@@ -6679,31 +6678,11 @@ std::string native_settings_row_text(
                                                                            : std::vector<galaxy::input::mod_actions::Listed>{});
     }
     case 3:
-        switch (row) {
-        case 0: return std::string("MASTER: ") + percent_text(runtime.audio.master);
-        case 1: return std::string("MUSIC: ") + percent_text(runtime.audio.music);
-        case 2: return std::string("SFX: ") + percent_text(runtime.audio.sfx);
-        case 3: return std::string("VOICE: ") + percent_text(runtime.audio.voice);
-        case 4: return std::string("AMBIENCE: ") + percent_text(runtime.audio.ambience);
-        case 5: return std::string("CUTSCENE: ") + percent_text(runtime.audio.cutscene);
-        case 6: return std::string("WIIMOTE SOUNDS: ") + percent_text(runtime.audio.wiimote_speaker);
-        case 7:
-            // The stored choice, also one the device cannot play now (it plays as Auto until a device that can returns).
-            switch (runtime.audio.speakers) {
-            case SpeakerChoice::Mono: return "SPEAKERS: MONO";
-            case SpeakerChoice::Stereo: return "SPEAKERS: STEREO";
-            case SpeakerChoice::Encoded: return "SPEAKERS: ENCODED STEREO";
-            case SpeakerChoice::Layout31: return std::string("SPEAKERS: ") + "3.1";
-            case SpeakerChoice::Layout51: return std::string("SPEAKERS: ") + "5.1";
-            case SpeakerChoice::Layout71: return std::string("SPEAKERS: ") + "7.1";
-            default: return "SPEAKERS: AUTO";
-            }
-        case kAudioResetRow: return "AUDIO DEFAULTS: RESET";
-        default: return {};
-        }
+        break;
     default:
         return {};
     }
+    return {};
 }
 
 enum class VendorOffer : std::uint8_t { None, Ask, License, Downloading, Ready, Failed };
@@ -7652,6 +7631,10 @@ NativeSettingsView build_native_settings_view() {
                 view.help = page[row].help;
                 view.help_as_is = (page[row].names & 4u) != 0u;
             }
+        } else if (tab == kControlsTab && controls[row].kind == ControlsRow::Heading) {
+            shown.heading = true;
+            shown.label = controls[row].heading_text;
+            shown.changes = false;
         } else {
             shown.label = tab == kControlsTab ? controls_row_text(controls[row], actions)
                                               : native_settings_row_text(tab, row, row_render, row_runtime, row_caps);
@@ -7662,7 +7645,7 @@ NativeSettingsView build_native_settings_view() {
         }
         shown.name = shown.name || (tab == 0u && shown.label == "MONITOR") ||
                      (tab == 4u && (shown.label == "GALAXY" || shown.label == "STAR"));
-        if (tab == kControlsTab) {
+        if (tab == kControlsTab && controls[row].kind != ControlsRow::Heading) {
             // The controller being set up by its own name (the overlay's row has it in capitals), and the bindings as
             // lists of inputs.
             const ControlsRowInfo& info = controls[row];
@@ -7783,25 +7766,6 @@ NativeSettingsView build_native_settings_view() {
                 default: break;
                 }
             }
-        }
-        if (tab == kAudioTab && row == view.selected) {
-            switch (row) {
-            case 0: view.help = "OVERALL LOUDNESS OF EVERY MIXED SOUND"; break;
-            case 1: view.help = "BACKGROUND MUSIC IN LEVELS AND GALAXIES"; break;
-            case 2: view.help = "JUMPS, COLLECTS, HITS AND OTHER GAME SOUNDS"; break;
-            case 3: view.help = "DIALOGUE FROM LUMA, ROSALINA AND OTHER SPEAKERS"; break;
-            case 4: view.help = "WIND, WATER AND OTHER ENVIRONMENTAL LOOPS"; break;
-            case 5: view.help = "PRE-RENDERED CUTSCENE AND BRIEFING AUDIO"; break;
-            case 6: view.help = "SOUNDS PLAYED THROUGH A CONNECTED WIIMOTE SPEAKER"; break;
-            case kAudioSpeakersRow:
-                view.help = "OUTPUT LAYOUT MATCHED TO YOUR DEVICE; AUTO USES WHAT IT REPORTS";
-                break;
-            default: break;
-            }
-        }
-        if (tab == kAudioTab && row == kAudioResetRow) {
-            shown.buttons = true;
-            if (row == view.selected) view.help = "RESTORES EVERY VOLUME AND SPEAKER CHOICE WHEN YOU APPLY";
         }
         view.rows.push_back(std::move(shown));
     }

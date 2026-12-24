@@ -314,7 +314,7 @@ std::vector<SettingsRow> graphics_page(const RenderConfig& render, const Graphic
     }
     // Texture packs (the enabled mods') apply with the settings above; the folders of dumped textures and movies.
     rows.push_back({"TEXTURE PACKS", {}, nullptr, {}, true});
-    rows.push_back({"TEXTURE PACKS", !render.texture_packs ? "OFF" : render.texture_pack_preload ? "PRELOAD" : "ON",
+    rows.push_back({"USE PACKS", !render.texture_packs ? "OFF" : render.texture_pack_preload ? "PRELOAD" : "ON",
                     [&host](RenderConfig& draft, int delta) {
                         const int mode = !draft.texture_packs ? 0 : draft.texture_pack_preload ? 2 : 1;
                         const unsigned next = settings_step(static_cast<unsigned>(mode), 3u, delta);

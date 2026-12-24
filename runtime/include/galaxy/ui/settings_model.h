@@ -38,6 +38,13 @@ struct SettingsRow {
 
 SettingsRow button_row(std::string label, std::vector<std::string> buttons,
                        std::function<void(RenderConfig&, unsigned)> press, std::string help);
+// Indented section title (not selected); prefix with two spaces for game menu layout.
+inline SettingsRow settings_subheading(std::string label) {
+    if (label.size() < 2u || label[0] != ' ' || label[1] != ' ') {
+        label.insert(label.begin(), 2u, ' ');
+    }
+    return SettingsRow{std::move(label), {}, nullptr, {}, true};
+}
 inline constexpr unsigned kNativeSettingsVisibleRows = 9u;
 std::string game_language_name(std::string_view language);
 unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count);

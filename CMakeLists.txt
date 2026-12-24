@@ -463,6 +463,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_advanced_page.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_general_page.cpp
+    runtime/src/ui/settings_audio_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
@@ -797,6 +798,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_advanced_page.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_general_page.cpp
+    runtime/src/ui/settings_audio_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
@@ -952,6 +954,7 @@ if(NEBULA_D3D11)
         runtime/src/ui/settings_advanced_page.cpp
         runtime/src/ui/settings_display_page.cpp
         runtime/src/ui/settings_general_page.cpp
+    runtime/src/ui/settings_audio_page.cpp
         runtime/src/ui/settings_graphics_page.cpp
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
