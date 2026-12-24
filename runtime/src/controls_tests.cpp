@@ -1074,7 +1074,7 @@ void test_rest_hide_gyro() {
     const double S = kDefaultPointerHideSeconds;
     const double held = gyro_hide_time(S + 2.0, 0.0, 0.0);
     expect(held >= S - 0.05 && held <= S + 0.3, "hand-held gyro (tremor + small jerks) hides at about the default time");
-    expect(gyro_hide_time(8.0, 3.0, 8.0) < 0.0, "a slow 3 deg/s pan never hides while it lasts");
+    expect(gyro_hide_time(8.0, 6.0, 8.0) < 0.0, "a slow 6 deg/s pan never hides while it lasts");
 }
 
 std::uint8_t rb_default_strength() { return galaxy::input::rumble::kDefaultStrength; }
@@ -1456,7 +1456,7 @@ void test_defaults_and_migration() {
                "a changed version-3 crouch binding stays");
         expect(v3.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds &&
                    v3.tune(ControlScheme::SwitchPro).pointer_hide_radius == kDefaultPointerHideRadius,
-               "version-3 still-pointer timing moves to 4 s / 0.12");
+               "version-3 still-pointer timing moves to the current defaults");
         expect(v3.tune(ControlScheme::Xbox).pointer_hide_seconds == 7.0f &&
                    v3.tune(ControlScheme::Xbox).pointer_hide_radius == kDefaultPointerHideRadius,
                "a changed hide time stays");
@@ -1475,7 +1475,7 @@ void test_defaults_and_migration() {
         expect(migrate_legacy_controls(v4, 4u) > 0u, "version-4 defaults migrate");
         expect(v4.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds &&
                    v4.tune(ControlScheme::SwitchPro).rumble == rb_default_strength(),
-               "version-4 still pointer and vibration move to 4 s and 50%");
+               "version-4 still pointer and vibration move to the current defaults and 50%");
         expect(v4.tune(ControlScheme::Xbox).rumble == 30u && v4.tune(ControlScheme::SwitchPro2).pointer_hide_seconds == 9.0f,
                "changed version-4 values stay");
         expect(v4 == [&] {
@@ -1483,6 +1483,19 @@ void test_defaults_and_migration() {
             (void)migrate_legacy_controls(again, kControlsVersion);
             return again;
         }(), "a current file does not migrate");
+    }
+    // A version-8 file: the 5 s still-pointer default moves to 1 s. A value the player chose stays.
+    {
+        ControlsConfig v8 = default_controls_config();
+        for (std::size_t i = 0; i < kControlSchemeCount; ++i) {
+            if (!scheme_is_gamepad(static_cast<ControlScheme>(i))) continue;
+            v8.tuning[i].pointer_hide_seconds = kVersion8PointerHideSeconds;
+        }
+        v8.tune(ControlScheme::Xbox).pointer_hide_seconds = 3.0f;
+        expect(migrate_legacy_controls(v8, 8u) > 0u, "version-8 pointer hide defaults migrate");
+        expect(v8.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds,
+               "version-8 still-pointer timing moves to 1 s");
+        expect(v8.tune(ControlScheme::Xbox).pointer_hide_seconds == 3.0f, "a changed hide time stays");
     }
     // A version-2 file: its defaults move. The gyro switch the player turned off stays off.
     ControlsConfig v2{};

@@ -163,12 +163,12 @@ void test_pointer() {
         pointer.apply(in, turn(-up, 0, 0), t += 10'000);
     }
     expect(in.pointer_y < -0.3f, "tipping the nose up moves it up (y down positive)");
-    // Five seconds still: hidden, and still hidden after a move, until 2.
-    for (int i = 0; i < 520; ++i) {
+    // One second still: hidden, and still hidden after a move, until 2.
+    for (int i = 0; i < 120; ++i) {
         in = level();
         pointer.apply(in, turn(0, 0, 0), t += 10'000);
     }
-    expect(!in.pointer_on, "it hides after five seconds at rest");
+    expect(!in.pointer_on, "it hides after one second at rest");
     for (int i = 0; i < 20; ++i) {
         in = level();
         pointer.apply(in, turn(0, 0, rate), t += 10'000);

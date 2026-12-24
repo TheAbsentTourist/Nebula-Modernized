@@ -43,7 +43,7 @@ In the **INPUT: WII REMOTE (MOTION)** mode, the pointer works like the gyro poin
 
 * Press <kbd>2</kbd> to start the pointer. The pointer is hidden until the first press of <kbd>2</kbd> after the remote connects.
 * Press <kbd>2</kbd> to recenter. The pointer moves to the middle of the picture and stays there while you hold <kbd>2</kbd>. When you release it, the pointer follows the remote from where it now points.
-* Hold still to hide it. The pointer hides after 5 seconds within 2.4 degrees of one place, and stays hidden until you press <kbd>2</kbd>.
+* Hold still to hide it. The pointer hides after 1 second within 2.4 degrees of one place, and stays hidden until you press <kbd>2</kbd>.
 * Point past the screen to leave it. The pointer leaves the picture when the remote turns past the screen, and comes back where the remote points when it turns back, up to a picture's width past each edge.
 * Hold the remote upright for the Star Ball. The pointer stays on while the remote is upright.
 

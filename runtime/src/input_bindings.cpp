@@ -574,6 +574,11 @@ unsigned migrate_legacy_controls(ControlsConfig& config, unsigned version) noexc
             tuning.pointer_hide_seconds = current_tuning.pointer_hide_seconds;
             ++changed;
         }
+        if (version < 9u && scheme_is_gamepad(scheme) && tuning.pointer_hide_seconds == kVersion8PointerHideSeconds &&
+            current_tuning.pointer_hide_seconds != kVersion8PointerHideSeconds) {
+            tuning.pointer_hide_seconds = current_tuning.pointer_hide_seconds;
+            ++changed;
+        }
     }
     return changed;
 }
