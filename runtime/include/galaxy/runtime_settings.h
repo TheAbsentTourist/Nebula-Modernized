@@ -79,7 +79,7 @@ struct OrbitCameraSettings {
 };
 
 struct SteamControllerSettings {
-    // Right trackpad touch shows the Star Pointer in play; lifting hides it. Menus keep the pointer up.
+    // Right trackpad touch shows the Star Pointer in play; lifting hides it. L1 and R1 fire Star Bits (no L1 aim).
     bool trackpad_touch_cursor = true;
 
     friend bool operator==(const SteamControllerSettings&, const SteamControllerSettings&) = default;

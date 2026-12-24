@@ -296,6 +296,24 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 }
             }
         }
+        if (steam_touch_cursor && use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
+            s_driving_pad != kDrivingNone && s_driving_pad != kDrivingKeyboard &&
+            static_cast<galaxy::input::ControlScheme>((s_driving_pad >> 32u) & 0xFFu) ==
+                galaxy::input::ControlScheme::Steam) {
+            const auto slot = static_cast<std::uint32_t>(s_driving_pad & 0xFFFFFFFFu);
+            for (const LivePad& pad : live_pads) {
+                if (!pad.sample.connected || pad.sample.scheme != galaxy::input::ControlScheme::Steam ||
+                    pad.device_slot != slot) {
+                    continue;
+                }
+                const bool l1 = (pad.sample.buttons & galaxy::input::pad::bit(galaxy::input::pad::kLeftShoulderBit)) != 0u;
+                if (l1) {
+                    pad_logic_all.pressed &= ~galaxy::input::game_input_bit(galaxy::input::GameInput::PointerRecenter);
+                    pad_logic_all.pressed |= galaxy::input::game_input_bit(galaxy::input::GameInput::B);
+                }
+                break;
+            }
+        }
     }
     std::erase_if(s_pad_history, [](const PadHistory& history) { return !history.seen; });
     galaxy::input::LogicalInput keyboard_logic{};
