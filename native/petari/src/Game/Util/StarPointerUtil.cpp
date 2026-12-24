@@ -159,6 +159,10 @@ namespace MR {
         StarPointerFunction::getStarPointerDirector()->init();
     }
 
+    StarPointerOnOffController* getStarPointerOnOffController() {
+        return ::getStarPointerOnOffController();
+    }
+
     void createStarPointerLayout() {
         StarPointerFunction::getStarPointerDirector()->createLayout();
     }
