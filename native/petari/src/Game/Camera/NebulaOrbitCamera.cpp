@@ -99,44 +99,75 @@ Pose sLastGameViewTarget{};
 bool sLastGameViewTargetValid = false;
 OrbitCam sSavedPlayCam = camStart();
 bool sSavedPlayCamValid = false;
-Vec3f sGravityUp = Vec3f(0.0f, 1.0f, 0.0f);
-Vec3f sGravityTwist{};
-bool sGravityUpValid = false;
+GravityTracker sGravity = gravityTrackerStart();
 u32 sCamTick = 0;
 u32 sGravityTick = 0xffffffffu;
 
-Vec3f gravityUp() {
-    Vec3f raw{0.0f, 1.0f, 0.0f};
-    if (hasPlayer()) {
-        MarioActor* const mario = MarioAccess::getPlayerActor();
-        Vec3f pull;
-        if (MR::calcGravityVector(mario, mario->mPosition, &pull, nullptr, nullptr)) {
-            raw = localUp(pull);
+bool sampleGravityUp(MarioActor* mario, const Vec3f& pos, Vec3f* out) {
+    Vec3f pull;
+    if (!MR::calcGravityVector(mario, pos, &pull, nullptr, nullptr)) {
+        return false;
+    }
+    return gravityUpFromVector(pull, out);
+}
+
+Vec3f queryPlayerGravityUp(const Vec3f& previous) {
+    if (!hasPlayer()) {
+        return holdGravityUp(previous, previous);
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    Vec3f primary{};
+    Vec3f alternate{};
+    bool have_primary = false;
+    bool have_alternate = false;
+
+    if (MR::isPlayerInBind()) {
+        if (MtxPtr const mtx = MR::getPlayerBaseMtx(); mtx != nullptr) {
+            primary.set(mtx[0][1], mtx[1][1], mtx[2][1]);
+            have_primary = finiteVec(primary) && primary.squared() > 1.0e-8f;
+        }
+    } else if (MR::isPlayerElementModeBee()) {
+        have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
+        have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
+    } else {
+        Vec3f gravity;
+        mario->getGravityVector(&gravity);
+        have_primary = gravityUpFromVector(gravity, &primary);
+        have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
+        if (!have_primary) {
+            have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
         }
     }
-    if (sGravityUpValid && sGravityTick == sCamTick) {
-        return sGravityUp;
+
+    if (!have_primary && !have_alternate) {
+        Vec3f player_up;
+        mario->getUpVec(&player_up);
+        if (finiteVec(player_up) && player_up.squared() > 1.0e-8f) {
+            return holdGravityUp(previous, player_up);
+        }
+        return holdGravityUp(previous, previous);
     }
-    if (!sGravityUpValid) {
-        sGravityUp = raw;
-        sGravityTwist = Vec3f{};
-        sGravityUpValid = true;
-        sGravityTick = sCamTick;
-        return sGravityUp;
+    if (!have_primary) {
+        return selectContinuousUp(previous, alternate, alternate);
     }
-    if (!sCam.ready) {
-        sGravityUp = raw;
-        sGravityTwist = Vec3f{};
-        sGravityTick = sCamTick;
-        return sGravityUp;
+    if (!have_alternate) {
+        return selectContinuousUp(previous, primary, primary);
     }
-    // Raw scene gravity can snap across triangle edges; keep a continuous twist
-    // axis so a 180° inversion does not pick a new rotation plane each tick.
+    return selectContinuousUp(previous, primary, alternate);
+}
+
+Vec3f gravityUp() {
+    const Vec3f previous = sGravity.ready ? sGravity.up : Vec3f(0.0f, 1.0f, 0.0f);
+    const Vec3f raw = queryPlayerGravityUp(previous);
+    if (sGravity.ready && sGravityTick == sCamTick) {
+        return sGravity.up;
+    }
     // Camera-kind changes and game-view exits also ask for gravity in the same
     // tick as afterCalcPose; advancing twice doubled the inversion rate.
-    sGravityUp = smoothGravityUp(sGravityUp, raw, sCam.dir, &sGravityTwist);
+    const Vec3f ref = sCam.dir.squared() > 1.0e-8f ? sCam.dir : Vec3f(0.0f, 0.0f, 1.0f);
+    sGravity = gravityTrackerStep(sGravity, raw, ref);
     sGravityTick = sCamTick;
-    return sGravityUp;
+    return sGravity.up;
 }
 
 bool menuActive() {
@@ -396,8 +427,7 @@ void releaseCamera() {
     sCam.ready = false;
     sBlend = viewBlendIdle();
     sLastDisplayedValid = false;
-    sGravityUpValid = false;
-    sGravityTwist = Vec3f{};
+    sGravity = gravityTrackerStart();
     sGravityTick = 0xffffffffu;
     sSavedPlayCamValid = false;
 }
@@ -451,6 +481,8 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
     if (watchTeleported(sCam.watch, pose->mWatchPos)) {
         sCam.ready = false;
         sBlend = viewBlendIdle();
+        sGravity = gravityTrackerStart();
+        sGravityTick = 0xffffffffu;
     }
     sCam = cameraChange(sCam, pose->mWatchPos, up);
     sResetting = false;
@@ -579,6 +611,8 @@ void init() {
     sCam = camStart();
     sMode = modeStart();
     sBlend = viewBlendIdle();
+    sGravity = gravityTrackerStart();
+    sGravityTick = 0xffffffffu;
     sLastCameraKind[0] = '\0';
 }
 
@@ -648,6 +682,10 @@ void afterCalcPose(CameraDirector* director) {
     }
     sLastGameViewTargetValid = false;
 
+    if (sCam.ready && watchTeleported(sCam.watch, pose->mWatchPos)) {
+        sGravity = gravityTrackerStart();
+        sGravityTick = 0xffffffffu;
+    }
     const Vec3f gravity_target = gravityUp();
     if (!sCam.ready) {
         const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
@@ -673,9 +711,19 @@ void afterCalcPose(CameraDirector* director) {
     }
 
     const Vec3f eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
-    const Vec3f pic = orbit_pose.up;
+    Vec3f pic = orbit_pose.up;
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
+    }
+    Vec3f look = sCam.watch - eye;
+    if (look.squared() > 1.0e-8f && pic.squared() > 1.0e-8f) {
+        look = look * (1.0f / look.length());
+        Vec3f projected = pic - look * pic.dot(look);
+        if (projected.squared() > 1.0e-8f) {
+            pic = projected * (1.0f / projected.length());
+        } else if (sLastDisplayedValid && sLastDisplayed.up.squared() > 1.0e-8f) {
+            pic = sLastDisplayed.up;
+        }
     }
     orbit_pose.eye = eye;
     luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov);
