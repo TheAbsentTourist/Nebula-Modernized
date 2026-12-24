@@ -1,0 +1,80 @@
+// CONTROLS page layout helpers and settings right-stick scroll rates.
+#include "galaxy/native_settings_pad.h"
+#include "galaxy/ui/controls_settings_layout.h"
+#include "galaxy/ui/home_menu_model.h"
+#include "galaxy/ui/settings_model.h"
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+using galaxy::input::ControlScheme;
+using galaxy::ui::SettingsRow;
+void check(bool value, const char* message) {
+    if (!value) {
+        throw std::runtime_error(message);
+    }
+}
+
+void steam_visibility() {
+    check(!galaxy::ui::controls_steam_settings_visible(ControlScheme::Xbox), "Xbox device hides Steam settings");
+    check(!galaxy::ui::controls_steam_settings_visible(ControlScheme::PlayStation), "PlayStation hides Steam settings");
+    check(galaxy::ui::controls_steam_settings_visible(ControlScheme::Steam), "Steam device shows Steam settings");
+}
+
+void prune_empty_steam_subheading() {
+    std::vector<SettingsRow> rows;
+    rows.push_back(SettingsRow{"INPUT", {}, nullptr, {}, true});
+    rows.push_back(SettingsRow{"INPUT MODE", "AUTO", nullptr, {}, false});
+    rows.push_back(galaxy::ui::settings_subheading("STEAM"));
+    galaxy::ui::prune_empty_settings_headers(rows);
+    check(rows.size() == 2u && rows[1].label == "INPUT MODE", "empty Steam subheading is pruned; Input rows stay");
+}
+
+void right_stick_scroll() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    std::uint64_t last = 0u;
+    check(scroll::right_stick_wheel_delta(0.0f, 100u, last) == 0.0f, "neutral stick scrolls nothing");
+    check(scroll::right_stick_wheel_delta(0.1f, 200u, last) == 0.0f, "inside deadzone scrolls nothing");
+    const float down = scroll::right_stick_wheel_delta(-1.0f, 300u, last);
+    check(down < 0.0f, "stick down yields negative wheel (mScrollTarget -= wheel scrolls down)");
+    const float up = scroll::right_stick_wheel_delta(1.0f, 400u, last);
+    check(up > 0.0f, "stick up yields positive wheel (mScrollTarget -= wheel scrolls up)");
+    const float rate = scroll::right_stick_wheel_delta(-1.0f, 500u, last);
+    check(std::fabs(rate - down) < 0.01f, "full deflection scroll rate is stable over time");
+}
+
+void home_menu_escape_back_closes() {
+    using galaxy::ui::HomeAction;
+    using galaxy::ui::HomeMenuModel;
+    galaxy::input::NativeSettingsPadState pad{};
+    constexpr auto step = [](galaxy::input::NativeSettingsPadState& state, std::uint16_t buttons) {
+        return galaxy::input::native_settings_pad_step(state, buttons, 0.0f, 0.0f, true, 100u);
+    };
+    const auto only_key = [](const galaxy::input::NativeSettingsPadStep& s, std::uint8_t key) {
+        return s.key_count == 1u && s.keys[0] == key;
+    };
+    HomeMenuModel menu;
+    menu.open();
+    const auto pad_close = step(pad, galaxy::input::settings_pad::kB);
+    check(only_key(pad_close, galaxy::input::settings_pad::kKeyClose), "pad B emits VK_ESCAPE for host menus");
+    menu.key(HomeAction::Back, false);
+    check(menu.poll() == 0 && !menu.visible.load(), "HOME menu root treats Escape/Back as return to game");
+}
+}  // namespace
+
+int main() {
+    try {
+        steam_visibility();
+        prune_empty_steam_subheading();
+        right_stick_scroll();
+        home_menu_escape_back_closes();
+    } catch (const std::exception& ex) {
+        std::cerr << "controls_settings_layout_tests FAILED: " << ex.what() << '\n';
+        return 1;
+    }
+    std::cout << "controls_settings_layout_tests: every case holds\n";
+    return 0;
+}

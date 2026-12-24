@@ -66,6 +66,7 @@
 #include "galaxy/ui/settings_lock.h"
 #include "galaxy/ui/sentences.h"
 #include "galaxy/ui/settings_model.h"
+#include "galaxy/ui/controls_settings_layout.h"
 #include "galaxy/ui/settings_graphics_page.h"
 #include "galaxy/ui/setting_previews.h"
 #include "galaxy/ui/settings_general_page.h"
@@ -311,7 +312,9 @@ bool handle_home_menu_key(std::uintptr_t key, bool was_down) {
     case VK_SPACE:
     case galaxy::input::settings_pad::kKeyAccept: action = HomeAction::Accept; break;
     case VK_ESCAPE:
-    case VK_BACK: action = HomeAction::Back; break;
+    case VK_BACK:
+        action = HomeAction::Back;
+        break;
     case VK_HOME: action = HomeAction::Close; break;
     default:
         // The key that opened it (the keyboard's HOME binding) closes it; a held key's repeats do nothing (key()).
@@ -933,19 +936,6 @@ ControlsSensors controls_sensors() {
     return have;
 }
 
-bool controls_page_has_steam() {
-    if (s_controls_scheme == galaxy::input::ControlScheme::Steam) {
-        return true;
-    }
-    std::array<galaxy::input::ControllerInfo, galaxy::input::kMaxControllers> connected{};
-    const std::size_t count = galaxy::host::connected_controllers(connected);
-    for (std::size_t i = 0; i < count; ++i) {
-        if (connected[i].scheme == galaxy::input::ControlScheme::Steam) {
-            return true;
-        }
-    }
-    return false;
-}
 
 std::vector<ControlsRow> controls_tail_rows() {
     using galaxy::input::scheme_is_gamepad;
@@ -971,9 +961,6 @@ std::vector<ControlsRow> controls_tail_rows() {
     if (have.sensors) {
         rows.push_back(ControlsRow::MotionShake);
         rows.push_back(ControlsRow::ShakeSensitivity);
-    }
-    if (controls_page_has_steam()) {
-        rows.push_back(ControlsRow::SteamTrackpadTouchCursor);
     }
     rows.push_back(ControlsRow::Reset);
     return rows;
@@ -1003,6 +990,10 @@ std::vector<ControlsRowInfo> controls_rows() {
         rows.push_back({ControlsRow::PairJoyCon});
     }
     rows.push_back({ControlsRow::CoStar});
+    if (ui::controls_steam_settings_visible(s_controls_scheme)) {
+        push_controls_subheading(rows, "STEAM");
+        rows.push_back({ControlsRow::SteamTrackpadTouchCursor});
+    }
     push_controls_heading(rows, "CAMERA");
     rows.push_back({ControlsRow::OrbitEnabled});
     rows.push_back({ControlsRow::OrbitLookSpeed});
@@ -1056,7 +1047,6 @@ std::vector<ControlsRowInfo> controls_rows() {
     bool rumble_heading = false;
     bool pointer_heading = false;
     bool motion_heading = false;
-    bool steam_heading = false;
     for (const ControlsRow kind : controls_tail_rows()) {
         if (kind == ControlsRow::Reset) {
             push_controls_heading(rows, "ACTIONS");
@@ -1071,9 +1061,6 @@ std::vector<ControlsRowInfo> controls_rows() {
         } else if ((kind == ControlsRow::MotionShake || kind == ControlsRow::ShakeSensitivity) && !motion_heading) {
             push_controls_subheading(rows, "MOTION");
             motion_heading = true;
-        } else if (kind == ControlsRow::SteamTrackpadTouchCursor && !steam_heading) {
-            push_controls_subheading(rows, "STEAM");
-            steam_heading = true;
         }
         rows.push_back({kind});
     }
@@ -1849,7 +1836,7 @@ bool handle_controls_key(std::uintptr_t key, bool was_down, bool from_pad) {
     }
     expire_controls_capture();
     if (controls_capturing()) {
-        if (key == VK_ESCAPE && !from_pad) {
+        if (key == VK_ESCAPE && !was_down) {
             end_controls_capture();
         } else if (s_controls_scheme == galaxy::input::ControlScheme::Keyboard && !from_pad && !was_down) {
             const std::uint32_t vk = s_handled_key_normalized != 0u ? s_handled_key_normalized
