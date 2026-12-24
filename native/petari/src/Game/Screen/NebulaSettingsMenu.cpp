@@ -4443,7 +4443,6 @@ void NebulaSettingsScreen::readPointer(const NebulaSettingsView& rView) {
                 mPressing = false;
                 mScrollDrag = false;
                 mGlide = 0.0f;
-                mScrollTarget = scroll::scroll_for_thumb_center_y(y, scrollbar);
                 mDraggedAt = static_cast< s32 >(rView.selected);
                 return;
             }
