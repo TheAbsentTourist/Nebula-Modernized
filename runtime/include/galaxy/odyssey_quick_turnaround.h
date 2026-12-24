@@ -10,36 +10,69 @@
 
 namespace galaxy::modernized {
 
-// smo.wiki Braking — stick at least this many degrees off facing (or neutral while stopping).
-inline constexpr float kSmoBrakeAngleThresholdDeg = 95.0f;
-// smo.wiki — neutral-stick release braking duration from normal run.
-inline constexpr std::uint8_t kSmoNeutralBrakeStopFrames = 11u;
-// smo.wiki — deceleration while braking (Odyssey horizontal units per frame per frame).
-inline constexpr float kSmoBrakeDecelerationPerFrame = 1.4f;
-// PlayerConst::mNormalMaxSpeed
-inline constexpr float kSmoNormalRunningSpeed = 14.0f;
+inline constexpr float midpoint(float galaxy_vanilla, float odyssey) {
+    return (galaxy_vanilla + odyssey) * 0.5f;
+}
 
-// PlayerConst ground turn while braking (stick held opposite).
-inline constexpr std::uint8_t kSmoBrakeTurnStartFrame = 5u;
-// PlayerConst::mBrakeOnSpeedRate
-inline constexpr float kSmoBrakeOnSpeedRate = 0.5f;
-// PlayerConst::mBrakeOnCounterBorder
-inline constexpr std::uint8_t kSmoBrakeOnCounterBorder = 10u;
-// smo.wiki — frames after the instant 180° flip before running resumes opposite.
-inline constexpr std::uint8_t kSmoTurnResumeAfterFlipFrames = 13u;
-// PlayerConst::mRoundBrakeFrame
-inline constexpr std::uint8_t kSmoRoundBrakeFrame = 20u;
-// PlayerConst::mRoundFastDegree
-inline constexpr float kSmoRoundFastDegree = 45.0f;
+inline constexpr std::uint8_t midpoint_u8(std::uint8_t galaxy_vanilla, std::uint8_t odyssey) {
+    return static_cast<std::uint8_t>((static_cast<unsigned>(galaxy_vanilla) + static_cast<unsigned>(odyssey) + 1u) / 2u);
+}
 
-// PlayerConst::mJumpTurnAngleFast / mJumpTurnAngleFastLimit (midair quickturn).
-inline constexpr float kSmoMidairQuickturnAngleThresholdDeg = 135.0f;
-inline constexpr float kSmoMidairQuickturnDegreesPerFrame = 25.0f;
-inline constexpr float kSmoMidairQuickturnAlignedThresholdDeg = 0.5f;
-// smo.wiki revolving quickturn — prior rotation in the same direction above this continues at 25°/frame.
-inline constexpr float kSmoMidairQuickturnContinuationMinDeg = 3.0f;
-// PlayerConst::mJumpTurnAccelFrameFast — angular slowdown when within threshold (revolving tail).
-inline constexpr float kSmoMidairQuickturnAngularSlowdownDegPerFrameSq = 2.5f;
+// Galaxy vanilla (MarioConst / procMove turn slip).
+inline constexpr float kGalaxyVanillaBrakeAngleThresholdDeg = 90.0f;  // ~mTurnSlipAngle cosine gate (2.6 rad)
+inline constexpr std::uint8_t kGalaxyVanillaNeutralStopFrames = 15u;  // mWeakTurnTime decel feel
+inline constexpr std::uint8_t kGalaxyVanillaBrakeTurnStartFrame = 10u;  // mTurnReadyTime
+inline constexpr float kGalaxyVanillaBrakeOnSpeedRate = 0.5f;        // post-turn slip walk (unchanged)
+inline constexpr std::uint8_t kGalaxyVanillaBrakeOnCounterBorder = 15u;  // mBrakeFirstTimer
+inline constexpr std::uint8_t kGalaxyVanillaTurnResumeAfterFlipFrames = 6u;  // mTurnSlipTime
+inline constexpr std::uint8_t kGalaxyVanillaRoundBrakeFrame = 33u;       // mBrakeSecondTimer
+inline constexpr float kGalaxyVanillaRoundFastDegree = 45.0f;
+inline constexpr float kGalaxyVanillaMidairQuickturnAngleThresholdDeg = 135.0f;
+inline constexpr float kGalaxyVanillaMidairQuickturnDegreesPerFrame = 22.5f;  // procMove fallback yaw
+inline constexpr float kGalaxyVanillaMidairQuickturnContinuationMinDeg = 3.0f;
+inline constexpr float kGalaxyVanillaMidairQuickturnAngularSlowdownDegPerFrameSq = 2.5f;
+
+// Odyssey (smo.wiki / PlayerConst verbatim references).
+inline constexpr float kOdysseyBrakeAngleThresholdDeg = 95.0f;
+inline constexpr std::uint8_t kOdysseyNeutralBrakeStopFrames = 11u;
+inline constexpr float kOdysseyBrakeDecelerationPerFrame = 1.4f;
+inline constexpr float kOdysseyNormalRunningSpeed = 14.0f;
+inline constexpr std::uint8_t kOdysseyBrakeTurnStartFrame = 5u;
+inline constexpr float kOdysseyBrakeOnSpeedRate = 0.5f;
+inline constexpr std::uint8_t kOdysseyBrakeOnCounterBorder = 10u;
+inline constexpr std::uint8_t kOdysseyTurnResumeAfterFlipFrames = 13u;
+inline constexpr std::uint8_t kOdysseyRoundBrakeFrame = 20u;
+inline constexpr float kOdysseyRoundFastDegree = 45.0f;
+inline constexpr float kOdysseyMidairQuickturnAngleThresholdDeg = 135.0f;
+inline constexpr float kOdysseyMidairQuickturnDegreesPerFrame = 25.0f;
+inline constexpr float kOdysseyMidairQuickturnAlignedThresholdDeg = 0.5f;
+inline constexpr float kOdysseyMidairQuickturnContinuationMinDeg = 3.0f;
+inline constexpr float kOdysseyMidairQuickturnAngularSlowdownDegPerFrameSq = 2.5f;
+
+// Active tuned values (halfway between Galaxy vanilla and Odyssey).
+inline constexpr float kSmoBrakeAngleThresholdDeg =
+    midpoint(kGalaxyVanillaBrakeAngleThresholdDeg, kOdysseyBrakeAngleThresholdDeg);
+inline constexpr std::uint8_t kSmoNeutralBrakeStopFrames =
+    midpoint_u8(kGalaxyVanillaNeutralStopFrames, kOdysseyNeutralBrakeStopFrames);
+inline constexpr float kSmoBrakeDecelerationPerFrame = kOdysseyBrakeDecelerationPerFrame;
+inline constexpr float kSmoNormalRunningSpeed = kOdysseyNormalRunningSpeed;
+inline constexpr std::uint8_t kSmoBrakeTurnStartFrame =
+    midpoint_u8(kGalaxyVanillaBrakeTurnStartFrame, kOdysseyBrakeTurnStartFrame);
+inline constexpr float kSmoBrakeOnSpeedRate = midpoint(kGalaxyVanillaBrakeOnSpeedRate, kOdysseyBrakeOnSpeedRate);
+inline constexpr std::uint8_t kSmoBrakeOnCounterBorder =
+    midpoint_u8(kGalaxyVanillaBrakeOnCounterBorder, kOdysseyBrakeOnCounterBorder);
+inline constexpr std::uint8_t kSmoTurnResumeAfterFlipFrames =
+    midpoint_u8(kGalaxyVanillaTurnResumeAfterFlipFrames, kOdysseyTurnResumeAfterFlipFrames);
+inline constexpr std::uint8_t kSmoRoundBrakeFrame = midpoint_u8(kGalaxyVanillaRoundBrakeFrame, kOdysseyRoundBrakeFrame);
+inline constexpr float kSmoRoundFastDegree = kOdysseyRoundFastDegree;
+inline constexpr float kSmoMidairQuickturnAngleThresholdDeg = kOdysseyMidairQuickturnAngleThresholdDeg;
+inline constexpr float kSmoMidairQuickturnDegreesPerFrame =
+    midpoint(kGalaxyVanillaMidairQuickturnDegreesPerFrame, kOdysseyMidairQuickturnDegreesPerFrame);
+inline constexpr float kSmoMidairQuickturnAlignedThresholdDeg = kOdysseyMidairQuickturnAlignedThresholdDeg;
+inline constexpr float kSmoMidairQuickturnContinuationMinDeg = kOdysseyMidairQuickturnContinuationMinDeg;
+inline constexpr float kSmoMidairQuickturnAngularSlowdownDegPerFrameSq =
+    midpoint(kGalaxyVanillaMidairQuickturnAngularSlowdownDegPerFrameSq,
+             kOdysseyMidairQuickturnAngularSlowdownDegPerFrameSq);
 
 inline constexpr float kPi = 3.14159265f;
 inline constexpr float kDegToRad = kPi / 180.0f;
@@ -111,6 +144,8 @@ struct OdysseyGroundBrakeState {
     std::uint8_t phaseFrame = 0u;
     float entrySpeed = 0.0f;
     float turnResumeSpeed = 0.0f;
+    // After a ground 180° flip, ignore re-arming braking/flip until this reaches zero (prevents ping-pong).
+    std::uint8_t postFlipLockoutFrames = 0u;
 };
 
 struct OdysseyGroundBrakeStepInput {
@@ -140,6 +175,7 @@ inline void reset_odyssey_ground_brake(OdysseyGroundBrakeState& state) {
     state.phaseFrame = 0u;
     state.entrySpeed = 0.0f;
     state.turnResumeSpeed = 0.0f;
+    state.postFlipLockoutFrames = 0u;
 }
 
 inline OdysseyGroundBrakeStepResult step_odyssey_ground_brake(OdysseyGroundBrakeState& state,
@@ -152,9 +188,16 @@ inline OdysseyGroundBrakeStepResult step_odyssey_ground_brake(OdysseyGroundBrake
         return result;
     }
 
+    if (state.postFlipLockoutFrames > 0u && state.phase == OdysseyGroundBrakePhase::Idle) {
+        state.postFlipLockoutFrames = static_cast<std::uint8_t>(state.postFlipLockoutFrames - 1u);
+    }
+
     const bool hold_turn = odyssey_stick_holds_turn(input.stick_vs_facing_deg, input.stick_back_relative_to_facing);
 
     if (state.phase == OdysseyGroundBrakePhase::Idle) {
+        if (state.postFlipLockoutFrames > 0u) {
+            return result;
+        }
         if (!odyssey_should_begin_ground_brake(input.stick_active, input.stick_vs_facing_deg, input.requesting_stop,
                                                input.walk_speed, input.min_walk_speed)) {
             return result;
@@ -208,6 +251,7 @@ inline OdysseyGroundBrakeStepResult step_odyssey_ground_brake(OdysseyGroundBrake
             result.resume_running = true;
             result.walk_speed = state.turnResumeSpeed;
             reset_odyssey_ground_brake(state);
+            state.postFlipLockoutFrames = kSmoTurnResumeAfterFlipFrames;
             return result;
         }
         state.phaseFrame = static_cast<std::uint8_t>(state.phaseFrame + 1u);

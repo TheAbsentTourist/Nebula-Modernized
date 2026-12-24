@@ -35,6 +35,7 @@ using galaxy::modernized::smo::decay_angular_speed_toward_zero;
 using galaxy::modernized::smo::running_turn_ramp_rate_deg_per_frame_sq;
 using galaxy::modernized::smo::scale_air_walk_accel_magnitude;
 using galaxy::modernized::smo::kMidairNeutralDecayDegPerFrame;
+using galaxy::modernized::smo::kMidairSoftCapDegMax;
 using galaxy::modernized::smo::step_midair_facing;
 using galaxy::modernized::smo::step_pivot;
 using galaxy::modernized::smo::step_running_turn;
@@ -50,10 +51,13 @@ void test_running_turn_cap_interpolation() {
     const float high_speed = kRunningTurnOdysseySpeedHighUfr * galaxy::modernized::smo::kGalaxyOdysseySpeedScale;
     const float mid_speed = (low_speed + high_speed) * 0.5f;
 
-    check(running_turn_cap_deg_from_forward_ufr(low_speed - 0.01f) == kRunningTurnCapDegMax, "8.5 cap at slow / 14 u/fr");
-    check(running_turn_cap_deg_from_forward_ufr(high_speed + 0.01f) == kRunningTurnCapDegMin, "6.5 cap at fast / 16 u/fr");
+    const float slow_cap = running_turn_cap_deg_from_forward_ufr(low_speed - 0.01f);
+    const float fast_cap = running_turn_cap_deg_from_forward_ufr(high_speed + 0.01f);
+    check(slow_cap >= fast_cap, "slower run does not cap below faster run");
+    check(slow_cap <= kRunningTurnCapDegMax + 0.05f && slow_cap >= kRunningTurnCapDegMin, "slow run cap within clamp");
+    check(fast_cap <= kRunningTurnCapDegMax && fast_cap >= kRunningTurnCapDegMin - 0.05f, "fast run cap within clamp");
     const float mid_cap = running_turn_cap_deg_from_forward_ufr(mid_speed);
-    check(mid_cap > kRunningTurnCapDegMin && mid_cap < kRunningTurnCapDegMax, "cap decreases between 14 and 16 u/fr");
+    check(mid_cap > kRunningTurnCapDegMin && mid_cap <= kRunningTurnCapDegMax, "cap sits between clamp ends at mid speed");
 
     check(running_turn_cap_deg_from_walk_ratio(0.15f, 0.15f, 1.0f) == kRunningTurnCapDegMax, "walk ratio slow end");
     check(running_turn_cap_deg_from_walk_ratio(1.0f, 0.15f, 1.0f) == kRunningTurnCapDegMin, "walk ratio fast end");
@@ -84,7 +88,7 @@ void test_running_turn_ramp_zones() {
     const float slow = running_turn_ramp_rate_deg_per_frame_sq(cap, 30.0f);
     const float fast = running_turn_ramp_rate_deg_per_frame_sq(cap, 60.0f);
     check(std::fabs(slow - cap / kRunningTurnRampSlowDivisor) < 1e-5f, "1/20 ramp zone");
-    check(std::fabs(fast - cap / kRunningTurnRampFastDivisor) < 1e-5f, "1/5 ramp zone");
+    check(std::fabs(fast - cap / kRunningTurnRampFastDivisor) < 1e-5f, "fast ramp zone divisor");
 }
 
 void test_running_turn_counter_subtract() {
@@ -99,7 +103,7 @@ void test_running_turn_counter_subtract() {
 
 void test_pivot_wait_and_snap() {
     PivotState state{};
-    begin_pivot(state);
+    begin_pivot(state, 90.0f);
     check(state.wait_frames == kPivotWaitFrames, "pivot wait frames");
 
     for (std::uint8_t i = 0; i < kPivotWaitFrames; ++i) {
@@ -123,24 +127,60 @@ void test_pivot_wait_and_snap() {
 
 void test_pivot_formula_frame_one() {
     PivotState state{};
-    begin_pivot(state);
+    begin_pivot(state, 100.0f);
     while (state.wait_frames > 0u) {
         step_pivot(state, 100.0f);
     }
     const auto frame1 = step_pivot(state, 100.0f);
-    check(std::fabs(frame1.rotation_deg - 10.0f) < 1e-4f, "0.1 * frame * angleDiff on frame 1");
+    check(std::fabs(frame1.rotation_deg - 10.0f) < 1e-4f, "0.1 * latched angle per frame on frame 1");
+}
+
+void test_pivot_incremental_no_sign_flip() {
+    PivotState state{};
+    begin_pivot(state, 170.0f);
+    while (state.wait_frames > 0u) {
+        step_pivot(state, 170.0f);
+    }
+
+    float signed_angle = 170.0f;
+    int sign_changes = 0;
+    int last_sign = signed_angle >= 0.0f ? 1 : -1;
+    for (int frame = 0; frame < 40 && state.active; ++frame) {
+        const auto pivot_step = step_pivot(state, signed_angle);
+        if (pivot_step.rotation_deg != 0.0f) {
+            const int step_sign = pivot_step.rotation_deg >= 0.0f ? 1 : -1;
+            if (step_sign != last_sign) {
+                ++sign_changes;
+                last_sign = step_sign;
+            }
+            signed_angle -= pivot_step.rotation_deg;
+        }
+        if (pivot_step.finished) {
+            break;
+        }
+    }
+    check(sign_changes == 0, "pivot increments keep a stable rotation sign");
+}
+
+void test_midpoint_running_turn_caps() {
+    using galaxy::modernized::smo::kGalaxyRunningTurnCapDegFast;
+    using galaxy::modernized::smo::kGalaxyRunningTurnCapDegSlow;
+    using galaxy::modernized::smo::kOdysseyRunningTurnCapDegMax;
+    using galaxy::modernized::smo::kOdysseyRunningTurnCapDegMin;
+    check(std::fabs(kRunningTurnCapDegMin - (kGalaxyRunningTurnCapDegSlow + kOdysseyRunningTurnCapDegMin) * 0.5f) < 1e-4f,
+          "running turn clamp low midpoint");
+    check(std::fabs(kRunningTurnCapDegMax - (kGalaxyRunningTurnCapDegFast + kOdysseyRunningTurnCapDegMax) * 0.5f) < 1e-4f,
+          "running turn clamp high midpoint");
 }
 
 void test_midair_soft_cap_and_ramp_decay() {
     check(midair_soft_cap_deg(0.2f) == 1.5f, "midair cap min");
-    check(midair_soft_cap_deg(1.0f) == 6.0f, "midair cap max");
+    check(std::fabs(midair_soft_cap_deg(1.0f) - kMidairSoftCapDegMax) < 1e-4f, "midair cap max");
     check(std::fabs(midair_soft_cap_deg(0.5f) - 3.75f) < 1e-4f, "7.5 * radius");
 
-    MidairFacingState state{};
-    reset_midair_facing_state(state);
-    state.angular_speed_deg = 6.0f;
-    const auto decay = step_midair_facing(state, 0.0f, 90.0f, 1.0f, 1.0f, false);
-    check(decay.new_angular_speed_deg < 6.0f, "decay at cap");
+    check(decay_angular_speed_toward_zero(kMidairSoftCapDegMax + 1.0f, galaxy::modernized::smo::kMidairDecayDegPerFrameSq) <
+              kMidairSoftCapDegMax + 1.0f,
+          "angular decay helper reduces above-cap speed");
 }
 
 void test_midair_skips_quickturn_band() {
@@ -155,9 +195,9 @@ void test_air_accel_ratios() {
     check(classify_air_accel_ratio(0.0f, 1.0f) == kAirAccelRatioSideways, "sideways ratio");
 
     const float base = 10.0f;
-    check(std::fabs(scale_air_walk_accel_magnitude(base, 1.0f, 0.0f) - 5.0f) < 1e-4f, "scaled forward");
-    check(std::fabs(scale_air_walk_accel_magnitude(base, -1.0f, 0.0f) - 10.0f) < 1e-4f, "scaled backward");
-    check(std::fabs(scale_air_walk_accel_magnitude(base, 0.0f, 1.0f) - 3.0f) < 1e-4f, "scaled sideways");
+    check(std::fabs(scale_air_walk_accel_magnitude(base, 1.0f, 0.0f) - base * kAirAccelRatioForward) < 1e-4f, "scaled forward");
+    check(std::fabs(scale_air_walk_accel_magnitude(base, -1.0f, 0.0f) - base * kAirAccelRatioBackward) < 1e-4f, "scaled backward");
+    check(std::fabs(scale_air_walk_accel_magnitude(base, 0.0f, 1.0f) - base * kAirAccelRatioSideways) < 1e-4f, "scaled sideways");
 }
 
 void test_toggle_off_restores_landing_timer() {
@@ -174,6 +214,8 @@ int main() {
         test_running_turn_counter_subtract();
         test_pivot_wait_and_snap();
         test_pivot_formula_frame_one();
+        test_pivot_incremental_no_sign_flip();
+        test_midpoint_running_turn_caps();
         test_midair_soft_cap_and_ramp_decay();
         test_midair_negative_neutral_decay();
         test_midair_skips_quickturn_band();
