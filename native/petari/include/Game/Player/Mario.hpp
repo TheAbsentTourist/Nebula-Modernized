@@ -781,6 +781,11 @@ public:
     u8 mModernizedJumpPreInputBuffer;
     bool mModernizedHipDropBufferedJumpQueued;
     galaxy::modernized::CircleSpinAccumulatorState mModernizedCircleSpin;
+    f32 mModernizedRunningTurnSpeedDeg;
+    f32 mModernizedMidairTurnSpeedDeg;
+    u8 mModernizedPivotWaitFrames;
+    u8 mModernizedPivotFrame;
+    bool mModernizedPivotActive;
     u16 mZeroGravityTimer;  // frames of no gravity (a tornado jump, a hip drop's start)
     u16 mTornadoBoostTimer;  // frames left of the tornado jump's boost (TornadoBoostTimer)
     u16 mAirControlInhibitTimer;  // frames of a jump with no air control and no spin

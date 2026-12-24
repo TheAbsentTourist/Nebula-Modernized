@@ -2090,13 +2090,21 @@ void Mario::doAirWalk() {
             }
         }
     } else {
-        mJumpVec += moveDir * mActor->getConst().getTable()->mWalkSpeed * mActor->getConst().getTable()->mAirWalkTimerFact1 /
-                    (mAirTimer + mActor->getConst().getTable()->mAirWalkTimerFact2);
+        f32 airAccel = mActor->getConst().getTable()->mWalkSpeed * mActor->getConst().getTable()->mAirWalkTimerFact1 /
+                       (mAirTimer + mActor->getConst().getTable()->mAirWalkTimerFact2);
+        Vec3f jumpHorizontal(mJumpFrontVec);
+        MR::vecKillElement(jumpHorizontal, *getGravityVec(), &jumpHorizontal);
+        airAccel = NebulaModernizedMovement::scaleSnappierAirWalkAccel(airAccel, moveDir, jumpHorizontal);
+        mJumpVec += moveDir * airAccel;
     }
 
     f32 accelerationRate = 1.0f;
     if (mJumpKind != 0xB && getPlayerMode() != 6 && !isRising()) {
-        addVelocity(moveDir, mActor->getConst().getTable()->mWalkSpeed * mActor->getConst().getTable()->mAirWalkTimerFact3 * accelerationRate);
+        f32 sideAccel = mActor->getConst().getTable()->mWalkSpeed * mActor->getConst().getTable()->mAirWalkTimerFact3 * accelerationRate;
+        Vec3f jumpHorizontal(mJumpFrontVec);
+        MR::vecKillElement(jumpHorizontal, *getGravityVec(), &jumpHorizontal);
+        sideAccel = NebulaModernizedMovement::scaleSnappierAirWalkAccel(sideAccel, moveDir, jumpHorizontal);
+        addVelocity(moveDir, sideAccel);
     }
 
     const f32 jumpGravity = cutGravityElementFromJumpVec(true);

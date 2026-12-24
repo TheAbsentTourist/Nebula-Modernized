@@ -99,6 +99,7 @@ Mario::Mario(MarioActor* pActor) : MarioModule(pActor) {
     mModernizedJumpPreInputBuffer = 0;
     mModernizedHipDropBufferedJumpQueued = false;
     NebulaModernizedMovement::resetCircleSpinState(*this);
+    NebulaModernizedMovement::resetSnappierMovementKinematics(*this);
     mItemDashTimer = 0;
     mDashChanceTimer = 0;
     mAirControlInhibitTimer = 0;
@@ -1393,6 +1394,7 @@ void Mario::initAfterConst() {
     NebulaModernizedMovement::resetCoyoteAndJumpBuffer(*this);
     NebulaModernizedJump::resetHipDropJumpState(*this);
     NebulaModernizedMovement::resetCircleSpinState(*this);
+    NebulaModernizedMovement::resetSnappierMovementKinematics(*this);
 }
 
 void Mario::writeBackPhyisicalVector() {

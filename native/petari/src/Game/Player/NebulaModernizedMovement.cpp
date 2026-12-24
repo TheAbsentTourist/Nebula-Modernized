@@ -7,6 +7,9 @@
 #include "Game/Util/MathUtil.hpp"
 
 #include <algorithm>
+#include <cmath>
+
+namespace galaxy_snappier = galaxy::modernized::smo;
 
 namespace {
     bool optionOn(u32 what) {
@@ -15,6 +18,50 @@ namespace {
 
     bool featureEnabled(u32 what) { return optionOn(what); }
 
+    galaxy_snappier::PivotState loadPivotState(const Mario& mario) {
+        galaxy_snappier::PivotState state{};
+        state.active = mario.mModernizedPivotActive;
+        state.wait_frames = mario.mModernizedPivotWaitFrames;
+        state.pivot_frame = mario.mModernizedPivotFrame;
+        return state;
+    }
+
+    void storePivotState(Mario& mario, const galaxy_snappier::PivotState& state) {
+        mario.mModernizedPivotActive = state.active;
+        mario.mModernizedPivotWaitFrames = state.wait_frames;
+        mario.mModernizedPivotFrame = state.pivot_frame;
+    }
+
+    float horizontalForwardSpeedUfr(const Mario& mario) {
+        const f32 units = mario.mActor->getConst().getTable()->mWalkSpeed;
+        return mario.mWalkSpeed * units;
+    }
+
+    float stickWorldAngleDeg(const Mario& mario) {
+        return mario.mStickAngle * galaxy_snappier::kRadToDeg;
+    }
+
+    float facingToStickDeg(const Vec3f& frontOnShadow, const Vec3f& moveDirOnShadow) {
+        return galaxy_snappier::kRadToDeg * MR::diffAngleAbs(frontOnShadow, moveDirOnShadow);
+    }
+
+    float turnSignTowardStick(const Mario& mario, const Vec3f& frontOnShadow, const Vec3f& moveDirOnShadow) {
+        Vec3f cross(frontOnShadow.cross(moveDirOnShadow));
+        if (cross.dot(mario.mHeadVec) >= 0.0f) {
+            return 1.0f;
+        }
+        return -1.0f;
+    }
+
+    void applyYawRotationRadians(Mario& mario, float radians, bool keepFront) {
+        if (keepFront || radians == 0.0f) {
+            return;
+        }
+
+        Vec3f rotated{};
+        MR::vecRotAxis(mario.mFrontVec, mario.mFrontVec, mario.mHeadVec, &rotated, radians);
+        mario.setFrontVecKeepUp(rotated);
+    }
 }  // namespace
 
 bool NebulaModernizedMovement::hipDropJumpBoost() {
@@ -52,32 +99,140 @@ std::uint16_t NebulaModernizedMovement::hipDropZeroGrTime(const MarioConstTable&
     return kHipDropZeroGrTimeModernized;
 }
 
-float NebulaModernizedMovement::scaleGroundTurnAngleSpeed(float turnAngleSpeed) {
-    if (!snappierMovement()) {
-        return turnAngleSpeed;
-    }
-    return turnAngleSpeed * kGroundTurnAngleSpeedScale;
-}
-
-float NebulaModernizedMovement::scaleAirWeakTurnRatio(float weakTurnRatio) {
-    if (!snappierMovement()) {
-        return weakTurnRatio;
-    }
-    return std::min(1.0f, weakTurnRatio * kAirTurnWeakRatioScale);
-}
-
 std::uint16_t NebulaModernizedMovement::landingRecoveryLandTimerMax() {
-    if (!snappierMovement()) {
-        return 30u;
-    }
-    return kLandingRecoveryLandTimerMax;
+    return galaxy_snappier::kGalaxyVanillaLandingRecoveryLandTimerMax;
 }
 
-float NebulaModernizedMovement::scaleGroundWalkAccel(float accel) {
+void NebulaModernizedMovement::resetSnappierMovementKinematics(Mario& mario) {
+    mario.mModernizedRunningTurnSpeedDeg = 0.0f;
+    mario.mModernizedMidairTurnSpeedDeg = 0.0f;
+    mario.mModernizedPivotActive = false;
+    mario.mModernizedPivotWaitFrames = 0u;
+    mario.mModernizedPivotFrame = 0u;
+}
+
+bool NebulaModernizedMovement::snappierTurnActive(const Mario& mario) {
     if (!snappierMovement()) {
-        return accel;
+        return false;
     }
-    return accel * kGroundWalkAccelScale;
+    if (isCircleSpinGestureInProgress(mario)) {
+        return false;
+    }
+    if (mario.mMovementStates.turnBrake || mario.mMovementStates.tornado || mario.mMovementStates.slopeSlide) {
+        return false;
+    }
+    return true;
+}
+
+bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& moveDirOnShadow, f32 turnAngleRad, bool keepFront) {
+    if (!snappierTurnActive(mario) || mario.mMovementStates.onIce) {
+        storePivotState(mario, galaxy_snappier::PivotState{});
+        return false;
+    }
+
+    const float turnDeg = galaxy_snappier::kRadToDeg * turnAngleRad;
+    if (turnDeg < galaxy_snappier::kPivotEnterStickAngleDeg) {
+        storePivotState(mario, galaxy_snappier::PivotState{});
+        return false;
+    }
+
+    galaxy_snappier::PivotState pivot = loadPivotState(mario);
+    if (!pivot.active) {
+        galaxy_snappier::begin_pivot(pivot);
+    }
+
+    Vec3f frontOnShadow{};
+    MR::vecKillElement(mario.mFrontVec, *mario.getGravityVec(), &frontOnShadow);
+    MR::normalizeOrZero(&frontOnShadow);
+
+    const float turnSign = turnSignTowardStick(mario, frontOnShadow, moveDirOnShadow);
+    const float angleDiffDeg = turnSign * turnDeg;
+
+    const galaxy_snappier::PivotStep pivotStep = galaxy_snappier::step_pivot(pivot, angleDiffDeg);
+    storePivotState(mario, pivot);
+
+    applyYawRotationRadians(mario, pivotStep.rotation_deg * galaxy_snappier::kDegToRad, keepFront);
+
+    return !pivotStep.finished;
+}
+
+bool NebulaModernizedMovement::tryApplySnappierGroundTurn(Mario& mario, const Vec3f& moveDirOnShadow, f32 stickRadius,
+                                                          bool orbitSteer, bool keepFront) {
+    (void)stickRadius;
+    if (!snappierTurnActive(mario) || !mario.mMovementStates.onGround || orbitSteer) {
+        mario.mModernizedRunningTurnSpeedDeg = 0.0f;
+        return false;
+    }
+
+    Vec3f frontOnShadow{};
+    MR::vecKillElement(mario.mFrontVec, *mario.getGravityVec(), &frontOnShadow);
+    MR::normalizeOrZero(&frontOnShadow);
+
+    const float stickAngleDeg = stickWorldAngleDeg(mario);
+    const float offFacingDeg = facingToStickDeg(frontOnShadow, moveDirOnShadow);
+    const float turnSign = turnSignTowardStick(mario, frontOnShadow, moveDirOnShadow);
+
+    galaxy_snappier::RunningTurnState state{};
+    state.angular_speed_deg = mario.mModernizedRunningTurnSpeedDeg;
+    state.has_prev_stick_angle = true;
+    state.prev_stick_angle_deg = galaxy_snappier::kRadToDeg * mario.mPrevStickAngle;
+
+    const galaxy_snappier::RunningTurnStep step = galaxy_snappier::step_running_turn(
+        state, stickAngleDeg, offFacingDeg, turnSign, horizontalForwardSpeedUfr(mario));
+    mario.mModernizedRunningTurnSpeedDeg = step.new_angular_speed_deg;
+
+    applyYawRotationRadians(mario, step.applied_rotation_deg * galaxy_snappier::kDegToRad, keepFront);
+    return true;
+}
+
+bool NebulaModernizedMovement::tryApplySnappierMidairTurn(Mario& mario, const Vec3f& moveDirOnShadow, f32 stickRadius,
+                                                          bool orbitSteer, bool keepFront) {
+    if (!snappierTurnActive(mario) || !mario.mMovementStates.jumping || orbitSteer) {
+        mario.mModernizedMidairTurnSpeedDeg = 0.0f;
+        return false;
+    }
+
+    Vec3f frontOnShadow{};
+    MR::vecKillElement(mario.mFrontVec, *mario.getGravityVec(), &frontOnShadow);
+    MR::normalizeOrZero(&frontOnShadow);
+
+    const float stickAngleDeg = stickWorldAngleDeg(mario);
+    const float offFacingDeg = facingToStickDeg(frontOnShadow, moveDirOnShadow);
+    if (offFacingDeg >= galaxy_snappier::kMidairQuickTurnStickAngleDeg) {
+        return false;
+    }
+    const float turnSign = turnSignTowardStick(mario, frontOnShadow, moveDirOnShadow);
+    const bool stickNeutral = MR::isNearZero(mario.mStickPos.z);
+
+    galaxy_snappier::MidairFacingState state{};
+    state.angular_speed_deg = mario.mModernizedMidairTurnSpeedDeg;
+    state.has_prev_stick_angle = true;
+    state.prev_stick_angle_deg = galaxy_snappier::kRadToDeg * mario.mPrevStickAngle;
+
+    const galaxy_snappier::MidairFacingStep step =
+        galaxy_snappier::step_midair_facing(state, stickAngleDeg, offFacingDeg, turnSign, stickRadius, stickNeutral);
+    mario.mModernizedMidairTurnSpeedDeg = step.new_angular_speed_deg;
+
+    applyYawRotationRadians(mario, step.applied_rotation_deg * galaxy_snappier::kDegToRad, keepFront);
+    return true;
+}
+
+float NebulaModernizedMovement::scaleSnappierAirWalkAccel(float baseAccel, const Vec3f& moveDir,
+                                                          const Vec3f& initialJumpHorizontal) {
+    if (!snappierMovement()) {
+        return baseAccel;
+    }
+
+    Vec3f initialNorm(initialJumpHorizontal);
+    MR::normalizeOrZero(&initialNorm);
+    Vec3f moveNorm(moveDir);
+    MR::normalizeOrZero(&moveNorm);
+
+    const float along = moveNorm.dot(initialNorm);
+    Vec3f side(moveNorm);
+    side -= initialNorm * along;
+    const float sideways = side.length();
+    return galaxy_snappier::scale_air_walk_accel_magnitude(baseAccel, along, sideways);
 }
 
 bool NebulaModernizedMovement::isCoyoteEligible(const Mario& mario) {

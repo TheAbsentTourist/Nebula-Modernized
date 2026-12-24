@@ -10,6 +10,7 @@
 #include "Game/Player/MarioModule.hpp"
 #include "Game/Player/MarioMove.hpp"
 #include "Game/Player/MarioSwim.hpp"
+#include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Util.hpp"
 #include "Game/Util/StringUtil.hpp"
 #include <cstdio>
@@ -42,6 +43,7 @@ void Mario::stopWalk() {
     mTurnReadyTimer = 0;
     mSlipPower = 0.0f;
     mSpinInertiaBlend = 0.0f;
+    NebulaModernizedMovement::resetSnappierMovementKinematics(*this);
 
     stopEffect("共通スリップ坂");
     stopAnimation("歩行制動ブレーキ", MarioIndexedAnime_WalkBrake);

@@ -11,6 +11,7 @@
 #include "Game/Player/NebulaModernizedJump.hpp"
 #include "Game/Player/NebulaModernizedMovement.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include <galaxy/smo_snappier_movement.h>
 #include "Game/Util/MtxUtil.hpp"
 #include <nebula_math.h>
 #include <nebula_module.h>
@@ -218,6 +219,27 @@ void Mario::mainMove() {
             }
 
             if (turnAngle > angle) {
+                if (NebulaModernizedMovement::handleStandstillPivot(*this, mMoveDirOnShadow, turnAngle, keepFront)) {
+                    if (!isEnableTurn()) {
+                        return;
+                    }
+
+                    changeAnimation("その場足踏み");
+
+                    if (isAnimationRun("カリカリ限界")) {
+                        return;
+                    }
+
+                    changeAnimationUpperWeak("その場足踏み上半身");
+                    return;
+                }
+
+                const f32 pivotEnterRad = MR::pi() * galaxy::modernized::smo::kPivotEnterStickAngleDeg / 180.0f;
+                if (NebulaModernizedMovement::snappierMovement() && turnAngle < pivotEnterRad) {
+                    if (!keepFront) {
+                        setFrontVecKeepUp(mMoveDirOnShadow);
+                    }
+                } else {
                 u32 turnTime = mActor->getConst().getTable()->mStandingTurnTime;
                 if (mActor->isBeeWallWalk() != false) {
                     turnTime = 30;
@@ -239,6 +261,7 @@ void Mario::mainMove() {
 
                 changeAnimationUpperWeak("その場足踏み上半身");
                 return;
+                }
             } else if (!keepFront) {
                 setFrontVecKeepUp(mMoveDirOnShadow);
             }
@@ -415,12 +438,12 @@ void Mario::mainMove() {
         }
     }
 
-    f32 turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeed;
-    if (mMovementStates.onGround) {
-        turnAngleSpeed = NebulaModernizedMovement::scaleGroundTurnAngleSpeed(turnAngleSpeed);
-    }
+    const bool smoSnappierGroundTurn =
+        NebulaModernizedMovement::snappierTurnActive(*this) && mMovementStates.onGround;
 
-    if (mWalkSpeed > mActor->getConst().getTable()->mFastTurnSpeed) {
+    f32 turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeed;
+
+    if (!smoSnappierGroundTurn && mWalkSpeed > mActor->getConst().getTable()->mFastTurnSpeed) {
         turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeed2;
         if (mTargetWalkSpeedIndex < 5) {
             turnAngleSpeed = mActor->getConst().getTable()->mTurnAngleSpeedSlowWalk;
@@ -525,10 +548,9 @@ void Mario::mainMove() {
             if (mWeakTurnTimer < weakTurnTime && mTargetWalkSpeedIndex > 4) {
                 weakTurnRatio = static_cast< f32 >(mWeakTurnTimer) / static_cast< f32 >(weakTurnTime);
             }
-            if (mMovementStates.jumping) {
-                weakTurnRatio = NebulaModernizedMovement::scaleAirWeakTurnRatio(weakTurnRatio);
+            if (NebulaModernizedMovement::snappierTurnActive(*this) && (mMovementStates.jumping || mMovementStates.onGround)) {
+                weakTurnRatio = 1.0f;
             }
-
             if (orbitSteer) {
                 weakTurnRatio = 1.0f;
                 mWeakTurnTimer = weakTurnTime;
@@ -567,7 +589,18 @@ void Mario::mainMove() {
 
         Vec3f vec2;
 
-        if (turnControl) {
+        bool smoSnappierTurnApplied = false;
+        if (NebulaModernizedMovement::snappierTurnActive(*this) && !orbitSteer && !MR::isNearZero(mStickPos.z) && mTurnSlipTimer == 0) {
+            if (mMovementStates.jumping) {
+                smoSnappierTurnApplied =
+                    NebulaModernizedMovement::tryApplySnappierMidairTurn(*this, mMoveDirOnShadow, mStickPos.z, orbitSteer, keepFront);
+            } else if (mMovementStates.onGround) {
+                smoSnappierTurnApplied =
+                    NebulaModernizedMovement::tryApplySnappierGroundTurn(*this, mMoveDirOnShadow, mStickPos.z, orbitSteer, keepFront);
+            }
+        }
+
+        if (turnControl && !smoSnappierTurnApplied) {
             if (mMovementStates.mode2D) {
                 mMoveDirRetainTimer = 0;
                 mDrawStates.moveDirKept = false;
@@ -863,10 +896,7 @@ f32 Mario::decideInertia(f32 speed) {
         return decideInertiaOnSlip(speed);
     }
 
-    f32 inertiaStandardMax = mActor->getConst().getTable()->mInertiaStandardMax;
-    if (speed != 0.0f) {
-        inertiaStandardMax = NebulaModernizedMovement::scaleGroundWalkAccel(inertiaStandardMax);
-    }
+    const f32 inertiaStandardMax = mActor->getConst().getTable()->mInertiaStandardMax;
     f32 inertia = (1.0f - mWalkSpeed) * mActor->getConst().getTable()->mInertiaStandardStop + mWalkSpeed * inertiaStandardMax;
     inertia = (1.0f - mSpinInertiaBlend) * inertia + mSpinInertiaBlend * mActor->getConst().getTable()->mInertiaStartSpin;
     if (speed == 0.0f) {
