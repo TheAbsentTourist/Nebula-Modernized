@@ -5420,6 +5420,11 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
     mInspectorTitle->SetVisible(show);
     mInspectorBody->SetVisible(show);
     if (!show) {
+        if (mInspectorPicture != nullptr) {
+            mInspectorPicture->SetVisible(false);
+        }
+        mInspectorTitleText.room(1)[0] = 0;
+        mInspectorBodyText.room(1)[0] = 0;
         return;
     }
     const f32 paneW = mInspectorRight - mInspectorLeft;
@@ -5687,8 +5692,8 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         placeMods(rView);
     } else {
         placeRows(rView);
-        placeInspector(rView);
     }
+    placeInspector(rView);
 
     // The footer: Apply and Back for the pointer on the right; the line under the page and the hints in the room left,
     // narrowed when a language runs long.

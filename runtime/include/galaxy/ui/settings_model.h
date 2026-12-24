@@ -45,6 +45,8 @@ inline SettingsRow settings_subheading(std::string label) {
     }
     return SettingsRow{std::move(label), {}, nullptr, {}, true};
 }
+// Drops section headers and subheadings that have no setting rows under them (after other filters).
+void prune_empty_settings_headers(std::vector<SettingsRow>& rows);
 inline constexpr unsigned kNativeSettingsVisibleRows = 9u;
 std::string game_language_name(std::string_view language);
 unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count);

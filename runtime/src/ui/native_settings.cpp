@@ -6297,6 +6297,7 @@ std::vector<SettingsRow> settings_page(unsigned tab, const RenderConfig& draft, 
     default: break;
     }
     std::erase_if(rows, [](const SettingsRow& row) { return row_hidden(std::string(row.label).c_str()); });
+    prune_empty_settings_headers(rows);
     return rows;
 }
 

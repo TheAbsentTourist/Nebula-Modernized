@@ -77,6 +77,52 @@ int main() {
         check(quality_render_fraction(5) == 1.0f / 1.3f && quality_render_fraction(9) == 1.0f / 1.3f, "ultra quality, the last");
         auto row = button_row("actions", {"ONE", "TWO"}, {}, "help");
         check(row.value == "ONE|TWO" && row.buttons.size() == 2, "button row view");
+
+        auto label_of = [](const std::vector<SettingsRow>& rows, std::size_t i) -> const std::string& { return rows[i].label; };
+        {
+            std::vector<SettingsRow> rows = {{"KEEP", "A", nullptr, {}},
+                                             settings_subheading("ORPHAN"),
+                                             {"NEXT", {}, nullptr, {}, true},
+                                             {"KEEP2", "B", nullptr, {}}};
+            prune_empty_settings_headers(rows);
+            check(rows.size() == 3u && label_of(rows, 0) == "KEEP" && label_of(rows, 1) == "NEXT" && label_of(rows, 2) == "KEEP2",
+                  "empty subheading before the next section is removed");
+        }
+        {
+            std::vector<SettingsRow> rows = {{"KEEP", "A", nullptr, {}},
+                                             {"EMPTY", {}, nullptr, {}, true},
+                                             settings_subheading("ORPHAN"),
+                                             {"NEXT", {}, nullptr, {}, true},
+                                             {"KEEP2", "B", nullptr, {}}};
+            prune_empty_settings_headers(rows);
+            check(rows.size() == 3u && label_of(rows, 0) == "KEEP" && label_of(rows, 1) == "NEXT" && label_of(rows, 2) == "KEEP2",
+                  "empty section holding only an empty subheading");
+        }
+        {
+            std::vector<SettingsRow> rows = {{"KEEP", "A", nullptr, {}}, settings_subheading("TAIL")};
+            prune_empty_settings_headers(rows);
+            check(rows.size() == 1u && rows.front().label == "KEEP", "empty subheading at end of list");
+        }
+        {
+            std::vector<SettingsRow> rows = {{"ONLY", {}, nullptr, {}, true}, settings_subheading("NESTED")};
+            prune_empty_settings_headers(rows);
+            check(rows.empty(), "section that holds only an empty subheading");
+        }
+        {
+            std::vector<SettingsRow> rows = {{"HARDWARE", {}, nullptr, {}, true},
+                                             settings_subheading("NESTED"),
+                                             {"GRAPHICS CARD", "GPU", nullptr, {}},
+                                             settings_subheading("DETAIL"),
+                                             {"VSYNC", "ON", nullptr, {}}};
+            prune_empty_settings_headers(rows);
+            check(rows.size() == 5u && label_of(rows, 1) == "  NESTED" && label_of(rows, 3) == "  DETAIL", "non-empty section and subheadings");
+        }
+        {
+            std::vector<SettingsRow> rows = {{"ROW", "1", nullptr, {}}, {"ROW2", "2", nullptr, {}}};
+            prune_empty_settings_headers(rows);
+            check(rows.size() == 2u, "non-header rows preserved");
+        }
+
         std::cout << "settings model: passed\n";
         return 0;
     } catch (const std::exception& error) {

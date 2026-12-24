@@ -7,6 +7,55 @@
 #include <utility>
 
 namespace galaxy::ui {
+namespace {
+bool settings_row_is_subheading(const SettingsRow& row) {
+    return row.heading && row.label.size() >= 2u && row.label[0] == ' ' && row.label[1] == ' ';
+}
+bool settings_row_is_section(const SettingsRow& row) {
+    return row.heading && !settings_row_is_subheading(row);
+}
+}  // namespace
+
+void prune_empty_settings_headers(std::vector<SettingsRow>& rows) {
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::size_t i = rows.size(); i-- > 0;) {
+            if (settings_row_is_subheading(rows[i])) {
+                bool has_content = false;
+                for (std::size_t j = i + 1; j < rows.size(); ++j) {
+                    if (settings_row_is_subheading(rows[j]) || settings_row_is_section(rows[j])) {
+                        break;
+                    }
+                    if (!rows[j].heading) {
+                        has_content = true;
+                        break;
+                    }
+                }
+                if (!has_content) {
+                    rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(i));
+                    changed = true;
+                }
+            } else if (settings_row_is_section(rows[i])) {
+                bool has_content = false;
+                for (std::size_t j = i + 1; j < rows.size(); ++j) {
+                    if (settings_row_is_section(rows[j])) {
+                        break;
+                    }
+                    if (!rows[j].heading) {
+                        has_content = true;
+                        break;
+                    }
+                }
+                if (!has_content) {
+                    rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(i));
+                    changed = true;
+                }
+            }
+        }
+    }
+}
+
 // A row of buttons; its value is their words with '|' between them (NEBULA_SETTINGS_ROW_BUTTONS).
 SettingsRow button_row(std::string label, std::vector<std::string> buttons, std::function<void(RenderConfig&, unsigned)> press,
                        std::string help) {
