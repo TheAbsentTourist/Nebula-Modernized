@@ -8184,11 +8184,13 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up();
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up() ||
+           ui::preview_input_recorder_menu::up();
 }
 
 struct ScheduledSettingsReopen {
-    std::atomic<unsigned> page{~0u};
+    std::mutex lock;
+    unsigned page = ~0u;
     std::string preview_key;
     std::string preview_state;
 };
@@ -8212,18 +8214,27 @@ void reload_inspector_preview_if_target(std::string_view key, std::string_view s
 
 void schedule_native_settings_reopen(const unsigned page, const std::string_view preview_setting_key,
                                      const std::string_view preview_state) {
+    const std::lock_guard<std::mutex> guard(s_scheduled_settings_reopen.lock);
     s_scheduled_settings_reopen.preview_key = std::string(preview_setting_key);
     s_scheduled_settings_reopen.preview_state = std::string(preview_state);
-    s_scheduled_settings_reopen.page.store(page, std::memory_order_release);
+    s_scheduled_settings_reopen.page = page;
 }
 
 void poll_native_settings_reopen() noexcept {
-    const unsigned page = s_scheduled_settings_reopen.page.exchange(~0u, std::memory_order_acq_rel);
-    if (page == ~0u) {
-        return;
+    std::string key;
+    std::string state;
+    unsigned page = ~0u;
+    {
+        const std::lock_guard<std::mutex> guard(s_scheduled_settings_reopen.lock);
+        page = s_scheduled_settings_reopen.page;
+        if (page == ~0u) {
+            return;
+        }
+        s_scheduled_settings_reopen.page = ~0u;
+        key = std::move(s_scheduled_settings_reopen.preview_key);
+        state = std::move(s_scheduled_settings_reopen.preview_state);
     }
-    const std::string key = std::exchange(s_scheduled_settings_reopen.preview_key, std::string{});
-    const std::string state = std::exchange(s_scheduled_settings_reopen.preview_state, std::string{});
+    const std::lock_guard<std::recursive_mutex> settings_lock(s_native_settings_mutex);
     open_native_settings(page);
     reload_inspector_preview_if_target(key, state);
 }

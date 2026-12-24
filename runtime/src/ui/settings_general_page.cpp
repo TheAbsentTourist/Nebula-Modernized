@@ -326,8 +326,6 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
             rows.push_back(input_row("CIRCLE TO SPIN", "movement.spin_circle", &ModernizedMovementSettings::spin_circle));
             rows.push_back(input_row("COYOTE TIME", "movement.coyote_time", &ModernizedMovementSettings::coyote_time));
             rows.push_back(input_row("JUMP BUFFER", "movement.jump_buffer", &ModernizedMovementSettings::jump_buffer));
-            rows.push_back(input_row("COYOTE TIME", "movement.coyote_time", &ModernizedMovementSettings::coyote_time));
-            rows.push_back(input_row("JUMP BUFFER", "movement.jump_buffer", &ModernizedMovementSettings::jump_buffer));
         }
     }
     {

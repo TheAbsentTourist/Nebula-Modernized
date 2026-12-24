@@ -180,14 +180,20 @@ void finish_capture_locked(State& state, const std::filesystem::path& ppm_path) 
     }
 }
 
-void drain_capture(State& state) {
+void drain_capture(std::unique_lock<std::mutex>& run_lock, State& state) {
     if (state.pending_ppm.empty()) {
         return;
     }
+    const std::filesystem::path ppm = state.pending_ppm;
+    run_lock.unlock();
     render::wait_picture_files();
+    run_lock.lock();
+    if (!g_running.load(std::memory_order_relaxed) || state.pending_ppm != ppm) {
+        return;
+    }
     std::error_code error;
-    if (std::filesystem::is_regular_file(state.pending_ppm, error)) {
-        finish_capture_locked(state, state.pending_ppm);
+    if (std::filesystem::is_regular_file(ppm, error)) {
+        finish_capture_locked(state, ppm);
     }
 }
 
@@ -230,9 +236,9 @@ bool save_script() noexcept {
     return galaxy::io::write_file_atomically(path, json);
 }
 
-bool save_recording_locked(State& state) noexcept {
+bool save_recording_locked(std::unique_lock<std::mutex>& run_lock, State& state) noexcept {
     if (state.phase == Phase::Record) {
-        drain_capture(state);
+        drain_capture(run_lock, state);
         {
             const std::lock_guard<std::mutex> capture(g_capture_mutex);
             g_capture_path.clear();
@@ -256,7 +262,6 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
     if (g_finishing.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
-    const galaxy::ui::preview_recorder::ClipTarget target = g_state.script.target;
     if (!saved) {
         discard_active_staging_locked(g_state);
     }
@@ -274,9 +279,6 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
     lock.unlock();
     if (ended != nullptr) {
         ended(saved);
-    }
-    if (!target.setting_key.empty()) {
-        galaxy::render::schedule_native_settings_reopen(kGeneralSettingsTab, target.setting_key, target.state);
     }
 }
 
@@ -314,14 +316,27 @@ bool take_reset() noexcept {
 
 void reset_done() noexcept {
     try {
-        const std::lock_guard<std::mutex> lock(g_mutex);
-        if (running() && g_state.phase == Phase::Reset) {
-            g_state.phase = Phase::Title;
-            g_state.phase_frames = 0u;
-            return;
+        std::string reopen_key;
+        std::string reopen_state;
+        bool schedule_reopen = false;
+        {
+            const std::lock_guard<std::mutex> lock(g_mutex);
+            if (running() && g_state.phase == Phase::Reset) {
+                g_state.phase = Phase::Title;
+                g_state.phase_frames = 0u;
+                return;
+            }
+            if (!g_ending.exchange(false, std::memory_order_acq_rel)) {
+                return;
+            }
+            if (!g_state.script.target.setting_key.empty()) {
+                reopen_key = g_state.script.target.setting_key;
+                reopen_state = g_state.script.target.state;
+                schedule_reopen = true;
+            }
         }
-        if (!g_ending.exchange(false, std::memory_order_acq_rel)) {
-            return;
+        if (schedule_reopen) {
+            galaxy::render::schedule_native_settings_reopen(kGeneralSettingsTab, reopen_key, reopen_state);
         }
     } catch (...) {
     }
@@ -375,7 +390,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
     if (g_stop.load(std::memory_order_relaxed) && g_state.phase != Phase::Done) {
-        const bool saved = save_recording_locked(g_state);
+        const bool saved = save_recording_locked(lock, g_state);
         finish(lock, saved);
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
@@ -437,7 +452,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         }
         break;
     case Phase::Record: {
-        drain_capture(g_state);
+        drain_capture(lock, g_state);
         ++g_state.record_frame;
         const bool capture_tick = (g_state.record_frame % kCaptureStepInterval) == 0u;
         if (capture_tick && g_state.clip_capture_active && g_state.pending_ppm.empty()) {
@@ -451,7 +466,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         }
         if (g_state.record_frame >= kMaxRecordFrames) {
             g_state.phase = Phase::Done;
-            const bool saved = save_recording_locked(g_state);
+            const bool saved = save_recording_locked(lock, g_state);
             finish(lock, saved);
         }
         break;
@@ -505,6 +520,9 @@ bool hides_scene_overlays() noexcept {
 }
 
 bool holds_menus() noexcept {
+    if (g_ending.load(std::memory_order_acquire)) {
+        return true;
+    }
     if (!running()) {
         return false;
     }
@@ -520,6 +538,9 @@ std::string capture_ppm_path() noexcept {
 
 void finish_capture(const std::filesystem::path& ppm_path) noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
+    if (!running() || g_state.phase != Phase::Record) {
+        return;
+    }
     finish_capture_locked(g_state, ppm_path);
 }
 
@@ -577,8 +598,8 @@ void testing_begin_clip_capture() noexcept {
 }
 
 bool testing_try_save_recording() noexcept {
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    return save_recording_locked(g_state);
+    std::unique_lock<std::mutex> lock(g_mutex);
+    return save_recording_locked(lock, g_state);
 }
 
 bool testing_staging_has_files() noexcept {
