@@ -2,6 +2,8 @@
 #include "galaxy/preview_input_rec_run.h"
 
 #include "galaxy/input_bindings.h"
+#include "galaxy/launch_args.h"
+#include "galaxy/platform_paths.h"
 #include "galaxy/ui/preview_recorder.h"
 
 #include <cstdio>
@@ -23,11 +25,23 @@ int main() {
     bool ok = true;
     using galaxy::preview_input_rec::testing::Phase;
 
+    // Keep the test off the real data folder: it writes scripts under <data>/previews/scripts.
+    const std::filesystem::path test_data =
+        std::filesystem::temp_directory_path() /
+        ("nebula_preview_input_rec_run_tests_" + std::to_string(galaxy::current_process_id()));
+    std::error_code setup_error;
+    std::filesystem::remove_all(test_data, setup_error);
+    std::filesystem::create_directories(test_data, setup_error);
+    galaxy::g_launch_args.data = test_data;
+
     galaxy::preview_input_rec::Options options;
     options.target.setting_key = "movement.quick_turnaround";
     options.target.state = "on";
     options.target.toggle_value = true;
     options.target.movement_toggle = &galaxy::ModernizedMovementSettings::quick_turnaround;
+
+    const std::filesystem::path script_path =
+        galaxy::ui::preview_recorder::script_path(options.target.setting_key, options.target.state);
 
     ok &= expect(!galaxy::preview_input_rec::running(), "not running at start");
     ok &= expect(galaxy::preview_input_rec::start(options), "start session");
@@ -55,12 +69,14 @@ int main() {
     ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "still positioning until pose capture runs");
     galaxy::preview_input_rec::abort_run();
     ok &= expect(!galaxy::preview_input_rec::running(), "aborted before record");
-    ok &= expect(!galaxy::preview_input_rec::testing::testing_staging_has_files(), "cancel before record leaves staging empty");
+    if (!script_path.empty()) {
+        std::error_code error;
+        ok &= expect(!std::filesystem::exists(script_path, error), "abort before save leaves no script");
+    }
 
     ok &= expect(galaxy::preview_input_rec::start(options), "restart session");
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Record);
     ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 1, "hud status recording");
-    galaxy::preview_input_rec::testing::testing_begin_clip_capture();
     galaxy::preview_input_rec::poll_recorder_hotkeys(pad_none, 1u);
     galaxy::preview_input_rec::poll_recorder_hotkeys(pad_l3_only, 1u);
     ok &= expect(!galaxy::preview_input_rec::testing::testing_stop_requested(), "L3 alone does not request save");
@@ -68,42 +84,19 @@ int main() {
     galaxy::preview_input_rec::poll_recorder_hotkeys(pad_hold, 1u);
     ok &= expect(galaxy::preview_input_rec::testing::testing_stop_requested(), "L3+R3 requests save");
     galaxy::preview_input_rec::testing::testing_add_script_keyframe();
-    galaxy::preview_input_rec::testing::testing_set_captured_frames(2u);
-    const std::filesystem::path staging =
-        galaxy::ui::preview_recorder::clip_staging_dir(options.target.setting_key, options.target.state);
-    if (!staging.empty()) {
+    if (!script_path.empty()) {
+        ok &= expect(galaxy::preview_input_rec::testing::testing_try_save_recording(), "save input script");
         std::error_code error;
-        std::filesystem::create_directories(staging, error);
-        std::ofstream frame1(galaxy::ui::preview_recorder::frame_png_path(staging, 1u), std::ios::binary);
-        frame1.put('x');
-        frame1.close();
-        std::ofstream frame2(galaxy::ui::preview_recorder::frame_png_path(staging, 2u), std::ios::binary);
-        frame2.put('x');
-        frame2.close();
-        const std::filesystem::path other_final =
-            galaxy::ui::preview_recorder::clip_final_dir("movement.hip_drop_jump", "off");
-        if (!other_final.empty()) {
-            std::filesystem::create_directories(other_final, error);
-            std::ofstream keep(other_final / "frame_001.png");
-            keep.put('k');
-        }
-        ok &= expect(galaxy::preview_input_rec::testing::testing_try_save_recording(), "save clip and script");
-        ok &= expect(std::filesystem::is_directory(galaxy::ui::preview_recorder::clip_final_dir(options.target.setting_key,
-                                                                                                options.target.state)),
-                     "published clip directory exists");
-        if (!other_final.empty()) {
-            ok &= expect(std::filesystem::exists(other_final / "frame_001.png"), "other clip preserved on publish");
-        }
-        const std::filesystem::path manifest = galaxy::ui::preview_recorder::manifest_path();
-        if (!manifest.empty()) {
-            std::ifstream in(manifest);
-            std::string text((std::istreambuf_iterator<char>(in)), {});
-            ok &= expect(text.find("\"status\":\"complete\"") != std::string::npos, "manifest marked complete");
-        }
+        ok &= expect(std::filesystem::is_regular_file(script_path, error), "script json exists on disk");
+        const std::filesystem::path clip_final =
+            galaxy::ui::preview_recorder::clip_final_dir(options.target.setting_key, options.target.state);
+        ok &= expect(clip_final.empty() || !std::filesystem::is_directory(clip_final, error),
+                     "input-only save does not publish clip pngs");
     }
     galaxy::preview_input_rec::abort_run();
     ok &= expect(!galaxy::preview_input_rec::running(), "session ended after save");
 
+    std::filesystem::remove_all(test_data, setup_error);
     std::fprintf(stderr, "%s\n", ok ? "preview_input_rec_run_tests: every case holds" : "preview_input_rec_run_tests: FAILED");
     return ok ? 0 : 1;
 }

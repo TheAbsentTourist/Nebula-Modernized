@@ -5,7 +5,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <filesystem>
 #include <string>
 
 namespace galaxy::preview_input_rec {
@@ -34,7 +33,7 @@ void note_play(bool play) noexcept;
 [[nodiscard]] bool gameplay_input_active() noexcept;
 // Overlay Close offers Save (true) during input capture, Skip (false) while loading/positioning.
 [[nodiscard]] bool overlay_offers_save() noexcept;
-// Position phase: the player may confirm to start clip + input capture (controller A / keyboard).
+// Position phase: the player may confirm to start input script capture (controller A / keyboard).
 [[nodiscard]] bool overlay_can_begin_record() noexcept;
 void request_begin_record() noexcept;
 // L3+R3 (both stick clicks together) while gameplay reaches the scene during positioning or recording.
@@ -43,11 +42,6 @@ void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, floa
 [[nodiscard]] bool live_status(std::string& line) noexcept;
 // NebulaSettingsMenu question variant: 0 position, 1 recording, 2 saving pose.
 [[nodiscard]] int overlay_status_number() noexcept;
-// True while inputs are captured without the settings overlay or Star Pointer (same flag as preview clip capture).
-[[nodiscard]] bool hides_scene_overlays() noexcept;
-
-[[nodiscard]] std::string capture_ppm_path() noexcept;
-void finish_capture(const std::filesystem::path& ppm_path) noexcept;
 [[nodiscard]] bool holds_menus() noexcept;
 
 }  // namespace galaxy::preview_input_rec
@@ -66,11 +60,8 @@ namespace galaxy::preview_input_rec::testing {
 enum class Phase : unsigned { Reset, Title, Travel, Arrive, Position, CapturePose, Record, Done };
 [[nodiscard]] Phase current_phase() noexcept;
 void testing_set_phase(Phase phase) noexcept;
-void testing_set_captured_frames(unsigned count) noexcept;
 void testing_add_script_keyframe() noexcept;
-void testing_begin_clip_capture() noexcept;
 [[nodiscard]] bool testing_try_save_recording() noexcept;
-[[nodiscard]] bool testing_staging_has_files() noexcept;
 [[nodiscard]] bool testing_begin_record_asked() noexcept;
 [[nodiscard]] bool testing_stop_requested() noexcept;
 }  // namespace galaxy::preview_input_rec::testing

@@ -3,27 +3,23 @@
 
 #include "galaxy/atomic_file.h"
 #include "galaxy/benchmark_cover.h"
+#include "galaxy/input_bindings.h"
 #include "galaxy/memory_saves.h"
 #include "galaxy/preview_scene_pose.h"
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/render/render_config.h"
-#include "galaxy/render/renderer_common.h"
-#include "galaxy/render/texture_pack.h"
 #include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/ui/preview_recorder.h"
-#include "galaxy/input_bindings.h"
 #include "nebula_game_api.h"
 
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <array>
 #include <mutex>
 #include <string>
 #include <utility>
-#include <vector>
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
 #include <atomic>
@@ -34,10 +30,6 @@
 namespace galaxy::preview_input_rec {
 namespace {
 
-using galaxy::ui::preview_recorder::kCaptureHeight;
-using galaxy::ui::preview_recorder::kCaptureStepInterval;
-using galaxy::ui::preview_recorder::kCaptureWidth;
-
 enum class Phase : unsigned { Reset, Title, Travel, Arrive, Position, CapturePose, Record, Done };
 
 struct State {
@@ -46,28 +38,21 @@ struct State {
     std::uint32_t phase_frames = 0u;
     galaxy::ui::preview_recorder::ClipScript script;
     std::uint32_t record_frame = 0u;
-    std::uint32_t captured_frames = 0u;
     bool arrived = false;
     bool play = false;
     bool settings_held = false;
     bool begin_record_asked = false;
-    bool clip_capture_active = false;
     render::RenderConfig chosen{};
     RuntimeSettings runtime{};
     MemorySaves saves;
-    std::filesystem::path active_clip_dir;
-    std::filesystem::path pending_ppm;
-    unsigned pending_frame_index = 0u;
 };
 
 State g_state;
 std::mutex g_mutex;
-std::mutex g_capture_mutex;
 std::atomic<bool> g_stop{false};
 std::atomic<std::uint32_t> g_resets_asked{0u};
 std::atomic<bool> g_ending{false};
 std::atomic<bool> g_finishing{false};
-std::string g_capture_path;
 std::array<bool, 8> g_prev_chord_down{};
 
 constexpr std::uint32_t kArriveFrames = 1200u;
@@ -110,130 +95,19 @@ void restore_settings() {
 }
 
 void reset_state(State& state) noexcept {
-    galaxy::preview_rec::g_hide_scene_overlays.store(false, std::memory_order_release);
     state.options = {};
     state.phase = Phase::Travel;
     state.phase_frames = 0u;
     state.script = {};
     state.record_frame = 0u;
-    state.captured_frames = 0u;
     state.arrived = false;
     state.play = false;
     state.settings_held = false;
     state.begin_record_asked = false;
-    state.clip_capture_active = false;
     state.chosen = {};
     state.runtime = {};
     state.saves.clear();
-    state.active_clip_dir.clear();
-    state.pending_ppm.clear();
-    state.pending_frame_index = 0u;
-    {
-        const std::lock_guard<std::mutex> capture(g_capture_mutex);
-        g_capture_path.clear();
-    }
     g_prev_chord_down.fill(false);
-}
-
-void discard_active_staging_locked(State& state) noexcept {
-    if (state.clip_capture_active) {
-        galaxy::ui::preview_recorder::discard_staged_clip(state.script.target.setting_key, state.script.target.state);
-    }
-    state.clip_capture_active = false;
-    state.active_clip_dir.clear();
-    state.pending_ppm.clear();
-    state.pending_frame_index = 0u;
-    state.captured_frames = 0u;
-    {
-        const std::lock_guard<std::mutex> capture(g_capture_mutex);
-        g_capture_path.clear();
-    }
-}
-
-void finish_capture_locked(State& state, const std::filesystem::path& ppm_path) noexcept {
-    if (!running() || state.phase != Phase::Record) {
-        return;
-    }
-    if (ppm_path != state.pending_ppm) {
-        return;
-    }
-    unsigned w = 0u;
-    unsigned h = 0u;
-    std::vector<std::uint8_t> rgb;
-    if (!galaxy::ui::preview_recorder::read_ppm_rgb_file(ppm_path, w, h, rgb)) {
-        std::error_code error;
-        std::filesystem::remove(ppm_path, error);
-        state.pending_ppm.clear();
-        {
-            const std::lock_guard<std::mutex> capture(g_capture_mutex);
-            g_capture_path.clear();
-        }
-        return;
-    }
-    std::vector<std::uint8_t> rgba;
-    if (!galaxy::ui::preview_recorder::downscale_rgb_to_rgba(rgb.data(), w, h, rgba, kCaptureWidth, kCaptureHeight)) {
-        std::error_code error;
-        std::filesystem::remove(ppm_path, error);
-        state.pending_ppm.clear();
-        {
-            const std::lock_guard<std::mutex> capture(g_capture_mutex);
-            g_capture_path.clear();
-        }
-        return;
-    }
-    const std::filesystem::path png =
-        galaxy::ui::preview_recorder::frame_png_path(state.active_clip_dir, state.pending_frame_index);
-    if (galaxy::render::write_png(png, kCaptureWidth, kCaptureHeight, rgba.data())) {
-        ++state.captured_frames;
-    }
-    std::error_code error;
-    std::filesystem::remove(ppm_path, error);
-    state.pending_ppm.clear();
-    {
-        const std::lock_guard<std::mutex> capture(g_capture_mutex);
-        g_capture_path.clear();
-    }
-}
-
-void drain_capture(std::unique_lock<std::mutex>& run_lock, State& state) {
-    if (state.pending_ppm.empty()) {
-        return;
-    }
-    const std::filesystem::path ppm = state.pending_ppm;
-    run_lock.unlock();
-    render::wait_picture_files();
-    run_lock.lock();
-    if (!g_running.load(std::memory_order_relaxed) || state.pending_ppm != ppm) {
-        return;
-    }
-    std::error_code error;
-    if (std::filesystem::is_regular_file(ppm, error)) {
-        finish_capture_locked(state, ppm);
-    }
-}
-
-void begin_clip_capture(State& state) {
-    state.active_clip_dir =
-        galaxy::ui::preview_recorder::clip_staging_dir(state.script.target.setting_key, state.script.target.state);
-    if (state.active_clip_dir.empty()) {
-        log_rec("clip capture unavailable: previews folder missing");
-        state.clip_capture_active = false;
-        return;
-    }
-    galaxy::ui::preview_recorder::discard_staged_clip(state.script.target.setting_key, state.script.target.state);
-    std::error_code error;
-    std::filesystem::create_directories(state.active_clip_dir, error);
-    std::ofstream fps(state.active_clip_dir / "fps.txt");
-    fps << galaxy::ui::preview_recorder::kCaptureFps;
-    state.record_frame = 0u;
-    state.captured_frames = 0u;
-    state.pending_ppm.clear();
-    state.pending_frame_index = 0u;
-    state.clip_capture_active = true;
-    {
-        const std::lock_guard<std::mutex> capture(g_capture_mutex);
-        g_capture_path.clear();
-    }
 }
 
 bool save_script() noexcept {
@@ -252,33 +126,14 @@ bool save_script() noexcept {
     return galaxy::io::write_file_atomically(path, json);
 }
 
-bool save_recording_locked(std::unique_lock<std::mutex>& run_lock, State& state) noexcept {
-    if (state.phase == Phase::Record) {
-        drain_capture(run_lock, state);
-        {
-            const std::lock_guard<std::mutex> capture(g_capture_mutex);
-            g_capture_path.clear();
-        }
-    }
+bool save_recording_locked(State& state) noexcept {
     const bool script_ok = save_script();
-    bool clip_ok = false;
-    if (state.clip_capture_active && state.captured_frames >= 2u) {
-        clip_ok = galaxy::ui::preview_recorder::publish_staged_clip(state.script.target.setting_key, state.script.target.state);
-        if (clip_ok) {
-            (void)galaxy::ui::preview_recorder::mark_manifest_complete();
-        }
-    } else {
-        discard_active_staging_locked(state);
-    }
-    state.clip_capture_active = false;
-    const bool saved = script_ok && clip_ok;
-    if (saved) {
+    if (script_ok) {
         const std::string label = galaxy::ui::preview_recorder::clip_label(state.script.target);
-        std::fprintf(stderr, "[preview_input_rec] saved %s (%u frames, %u png)\n", label.c_str(), state.record_frame,
-                     state.captured_frames);
+        std::fprintf(stderr, "[preview_input_rec] saved %s (%u frames)\n", label.c_str(), state.record_frame);
         std::fflush(stderr);
     }
-    return saved;
+    return script_ok;
 }
 
 void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
@@ -286,10 +141,6 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
         return;
     }
     log_rec(saved ? "finished: saved" : "finished: cancelled");
-    if (!saved) {
-        discard_active_staging_locked(g_state);
-    }
-    galaxy::preview_rec::g_hide_scene_overlays.store(false, std::memory_order_release);
     restore_settings();
     galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
     galaxy::ui::preview_recorder::request_release_preview_camera();
@@ -429,7 +280,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
     if (g_stop.load(std::memory_order_relaxed) && g_state.phase != Phase::Done) {
-        const bool saved = save_recording_locked(lock, g_state);
+        const bool saved = save_recording_locked(g_state);
         finish(lock, saved);
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
@@ -483,8 +334,6 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
     case Phase::CapturePose:
         if (galaxy::ui::preview_recorder::poll_capture_scene_pose(g_state.script)) {
             galaxy::ui::preview_recorder::apply_scene_pose(g_state.script);
-            begin_clip_capture(g_state);
-            galaxy::preview_rec::g_hide_scene_overlays.store(true, std::memory_order_release);
             g_state.phase = Phase::Record;
             g_state.phase_frames = 0u;
             g_state.record_frame = 0u;
@@ -495,26 +344,14 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
             finish(lock, false);
         }
         break;
-    case Phase::Record: {
-        drain_capture(lock, g_state);
+    case Phase::Record:
         ++g_state.record_frame;
-        const bool capture_tick = (g_state.record_frame % kCaptureStepInterval) == 0u;
-        if (capture_tick && g_state.clip_capture_active && g_state.pending_ppm.empty()) {
-            g_state.pending_frame_index = g_state.captured_frames + 1u;
-            g_state.pending_ppm =
-                g_state.active_clip_dir / (".capture_" + std::to_string(g_state.pending_frame_index) + ".ppm");
-            {
-                const std::lock_guard<std::mutex> capture(g_capture_mutex);
-                g_capture_path = g_state.pending_ppm.string();
-            }
-        }
         if (g_state.record_frame >= kMaxRecordFrames) {
             g_state.phase = Phase::Done;
-            const bool saved = save_recording_locked(lock, g_state);
+            const bool saved = save_recording_locked(g_state);
             finish(lock, saved);
         }
         break;
-    }
     case Phase::Done:
         break;
     }
@@ -559,10 +396,6 @@ void note_player_input(const float stick_x, const float stick_y, const std::uint
     g_state.script.keys.push_back(key);
 }
 
-bool hides_scene_overlays() noexcept {
-    return galaxy::preview_rec::g_hide_scene_overlays.load(std::memory_order_relaxed);
-}
-
 bool holds_menus() noexcept {
     if (g_ending.load(std::memory_order_acquire)) {
         return true;
@@ -573,19 +406,6 @@ bool holds_menus() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     return g_state.phase == Phase::Reset || g_state.phase == Phase::Title || g_state.phase == Phase::Travel ||
            g_state.phase == Phase::Arrive;
-}
-
-std::string capture_ppm_path() noexcept {
-    const std::lock_guard<std::mutex> lock(g_capture_mutex);
-    return std::exchange(g_capture_path, std::string{});
-}
-
-void finish_capture(const std::filesystem::path& ppm_path) noexcept {
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    if (!running() || g_state.phase != Phase::Record) {
-        return;
-    }
-    finish_capture_locked(g_state, ppm_path);
 }
 
 int overlay_status_number() noexcept {
@@ -681,11 +501,6 @@ void testing_set_phase(const galaxy::preview_input_rec::testing::Phase phase) no
     g_state.phase = static_cast<decltype(g_state.phase)>(static_cast<unsigned>(phase));
 }
 
-void testing_set_captured_frames(const unsigned count) noexcept {
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    g_state.captured_frames = count;
-}
-
 void testing_add_script_keyframe() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     galaxy::ui::preview_recorder::InputKeyframe key{};
@@ -693,14 +508,9 @@ void testing_add_script_keyframe() noexcept {
     g_state.script.keys.push_back(key);
 }
 
-void testing_begin_clip_capture() noexcept {
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    begin_clip_capture(g_state);
-}
-
 bool testing_try_save_recording() noexcept {
-    std::unique_lock<std::mutex> lock(g_mutex);
-    return save_recording_locked(lock, g_state);
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    return save_recording_locked(g_state);
 }
 
 bool testing_begin_record_asked() noexcept {
@@ -709,27 +519,6 @@ bool testing_begin_record_asked() noexcept {
 }
 
 bool testing_stop_requested() noexcept { return g_stop.load(std::memory_order_relaxed); }
-
-bool testing_staging_has_files() noexcept {
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_state.active_clip_dir.empty()) {
-        return false;
-    }
-    std::error_code error;
-    if (!std::filesystem::is_directory(g_state.active_clip_dir, error)) {
-        return false;
-    }
-    for (const auto& entry : std::filesystem::directory_iterator(g_state.active_clip_dir, error)) {
-        if (error) {
-            break;
-        }
-        std::error_code file_error;
-        if (entry.is_regular_file(file_error)) {
-            return true;
-        }
-    }
-    return false;
-}
 
 }  // namespace testing
 #endif
