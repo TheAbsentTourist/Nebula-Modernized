@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/preview_input_rec_run.h"
+
+#include "galaxy/ui/preview_recorder.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+namespace {
+
+bool expect(const bool value, const char* what) {
+    if (!value) {
+        std::fprintf(stderr, "preview_input_rec_run_tests: %s\n", what);
+    }
+    return value;
+}
+
+}  // namespace
+
+int main() {
+    bool ok = true;
+    using galaxy::preview_input_rec::testing::Phase;
+
+    galaxy::preview_input_rec::Options options;
+    options.target.setting_key = "movement.quick_turnaround";
+    options.target.state = "on";
+    options.target.toggle_value = true;
+    options.target.movement_toggle = &galaxy::ModernizedMovementSettings::quick_turnaround;
+
+    ok &= expect(!galaxy::preview_input_rec::running(), "not running at start");
+    ok &= expect(galaxy::preview_input_rec::start(options), "start session");
+    ok &= expect(galaxy::preview_input_rec::running(), "running after start");
+
+    galaxy::preview_input_rec::testing::testing_set_phase(Phase::Position);
+    ok &= expect(galaxy::preview_input_rec::testing::current_phase() == Phase::Position, "position phase");
+    galaxy::preview_input_rec::abort_run();
+    ok &= expect(!galaxy::preview_input_rec::running(), "aborted before record");
+    ok &= expect(!galaxy::preview_input_rec::testing::testing_staging_has_files(), "cancel before record leaves staging empty");
+
+    ok &= expect(galaxy::preview_input_rec::start(options), "restart session");
+    galaxy::preview_input_rec::testing::testing_set_phase(Phase::Record);
+    galaxy::preview_input_rec::testing::testing_begin_clip_capture();
+    galaxy::preview_input_rec::testing::testing_add_script_keyframe();
+    galaxy::preview_input_rec::testing::testing_set_captured_frames(2u);
+    const std::filesystem::path staging =
+        galaxy::ui::preview_recorder::clip_staging_dir(options.target.setting_key, options.target.state);
+    if (!staging.empty()) {
+        std::error_code error;
+        std::filesystem::create_directories(staging, error);
+        std::ofstream frame1(galaxy::ui::preview_recorder::frame_png_path(staging, 1u), std::ios::binary);
+        frame1.put('x');
+        frame1.close();
+        std::ofstream frame2(galaxy::ui::preview_recorder::frame_png_path(staging, 2u), std::ios::binary);
+        frame2.put('x');
+        frame2.close();
+        const std::filesystem::path other_final =
+            galaxy::ui::preview_recorder::clip_final_dir("movement.hip_drop_jump", "off");
+        if (!other_final.empty()) {
+            std::filesystem::create_directories(other_final, error);
+            std::ofstream keep(other_final / "frame_001.png");
+            keep.put('k');
+        }
+        ok &= expect(galaxy::preview_input_rec::testing::testing_try_save_recording(), "save clip and script");
+        ok &= expect(std::filesystem::is_directory(galaxy::ui::preview_recorder::clip_final_dir(options.target.setting_key,
+                                                                                                options.target.state)),
+                     "published clip directory exists");
+        if (!other_final.empty()) {
+            ok &= expect(std::filesystem::exists(other_final / "frame_001.png"), "other clip preserved on publish");
+        }
+        const std::filesystem::path manifest = galaxy::ui::preview_recorder::manifest_path();
+        if (!manifest.empty()) {
+            std::ifstream in(manifest);
+            std::string text((std::istreambuf_iterator<char>(in)), {});
+            ok &= expect(text.find("\"status\":\"complete\"") != std::string::npos, "manifest marked complete");
+        }
+    }
+    galaxy::preview_input_rec::abort_run();
+    ok &= expect(!galaxy::preview_input_rec::running(), "session ended after save");
+
+    std::fprintf(stderr, "%s\n", ok ? "preview_input_rec_run_tests: every case holds" : "preview_input_rec_run_tests: FAILED");
+    return ok ? 0 : 1;
+}

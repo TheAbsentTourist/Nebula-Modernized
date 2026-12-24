@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace galaxy::preview_input_rec {
@@ -39,6 +40,10 @@ void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, floa
 // True while inputs are captured without the settings overlay or Star Pointer (same flag as preview clip capture).
 [[nodiscard]] bool hides_scene_overlays() noexcept;
 
+[[nodiscard]] std::string capture_ppm_path() noexcept;
+void finish_capture(const std::filesystem::path& ppm_path) noexcept;
+[[nodiscard]] bool holds_menus() noexcept;
+
 }  // namespace galaxy::preview_input_rec
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
@@ -48,4 +53,17 @@ struct EndedProbe;
 namespace galaxy::preview_input_rec::testing {
 [[nodiscard]] bool probe_abort_unlocks_before_ended(::galaxy::preview_rec::testing::EndedProbe& out) noexcept;
 }
+#endif
+
+#if defined(NEBULA_PREVIEW_INPUT_REC_TESTING)
+namespace galaxy::preview_input_rec::testing {
+enum class Phase : unsigned { Reset, Title, Travel, Arrive, Position, CapturePose, Record, Done };
+[[nodiscard]] Phase current_phase() noexcept;
+void testing_set_phase(Phase phase) noexcept;
+void testing_set_captured_frames(unsigned count) noexcept;
+void testing_add_script_keyframe() noexcept;
+void testing_begin_clip_capture() noexcept;
+[[nodiscard]] bool testing_try_save_recording() noexcept;
+[[nodiscard]] bool testing_staging_has_files() noexcept;
+}  // namespace galaxy::preview_input_rec::testing
 #endif
