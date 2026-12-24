@@ -614,9 +614,7 @@ struct NativeHidControllerState {
 bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y) {
     const NativeSettingsVisibleProvider visible =
         g_native_settings_visible.load(std::memory_order_acquire);
-    const NativeSettingsKeySink sink =
-        g_native_settings_key_sink.load(std::memory_order_acquire);
-    if (visible == nullptr || sink == nullptr) {
+    if (visible == nullptr || g_native_settings_key_sink.load(std::memory_order_acquire) == nullptr) {
         return false;
     }
     static galaxy::input::NativeSettingsPadState s_state{};
@@ -625,7 +623,10 @@ bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stic
         galaxy::input::native_settings_pad_step(
             s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer);
     for (std::size_t i = 0; i < step.key_count; ++i) {
-        sink(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
+        const std::uintptr_t key =
+            step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u);
+        // The game thread samples pads; handle overlay keys here so B is not lost behind PostMessage.
+        (void)galaxy::render::native_settings_pad_key(key);
     }
     buttons = step.game_buttons;
     return step.game_neutral;
@@ -829,10 +830,8 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         return false;
     }
     const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
-    const NativeSettingsVisibleProvider overlay_visible =
-        g_native_settings_visible.load(std::memory_order_acquire);
-    const bool settings_overlay_open = overlay_visible != nullptr && overlay_visible();
-    if (settings_overlay_open && !capture_finished && g_binding_capture_armed.load(std::memory_order_acquire) == 0u) {
+    if (galaxy::render::native_settings_overlay_visible() && !capture_finished &&
+        g_binding_capture_armed.load(std::memory_order_acquire) == 0u) {
         const float wheel = galaxy::ui::settings_pad_scroll::right_stick_wheel_delta(
             right_stick_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
         if (wheel != 0.0f) {

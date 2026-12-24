@@ -8146,7 +8146,9 @@ int main(int argc, char** argv) {
                 galaxy::ui::launcher_visible() || galaxy::bench::running() || galaxy::preview_rec::running() ||
                 galaxy::preview_input_rec::running();
         },
-        [](std::uintptr_t key) noexcept { galaxy::render::native_settings_post_key(key); });
+        [](std::uintptr_t key) noexcept {
+            (void)galaxy::render::native_settings_pad_key(key);
+        });
     // A start goes straight into the game; --home 1 shows the home screen first. Its Benchmark and the settings menu's
     // Run benchmark run in the game.
     galaxy::ui::launcher_offer_benchmark(!benchmark);

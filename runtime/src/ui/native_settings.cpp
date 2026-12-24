@@ -313,7 +313,6 @@ bool handle_home_menu_key(std::uintptr_t key, bool was_down) {
     case galaxy::input::settings_pad::kKeyAccept: action = HomeAction::Accept; break;
     case VK_ESCAPE:
     case VK_BACK:
-    case VK_ESCAPE:
         action = HomeAction::Back;
         break;
     case VK_HOME: action = HomeAction::Close; break;

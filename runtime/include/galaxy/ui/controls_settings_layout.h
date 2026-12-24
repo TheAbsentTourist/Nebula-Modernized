@@ -32,10 +32,10 @@ inline constexpr float kWheelPerSecond = 360.0f;
     if (magnitude <= kRightStickDeadzone) {
         return 0.0f;
     }
+    // NebulaSettingsMenu does mScrollTarget -= wheel: stick down (negative Y) must yield negative wheel.
     const float scaled =
         (magnitude - kRightStickDeadzone) / (1.0f - kRightStickDeadzone);
-    const float direction = stick_y < 0.0f ? 1.0f : -1.0f;
-    return direction * scaled * kWheelPerSecond * dt;
+    return (stick_y / magnitude) * scaled * kWheelPerSecond * dt;
 }
 }  // namespace settings_pad_scroll
 
