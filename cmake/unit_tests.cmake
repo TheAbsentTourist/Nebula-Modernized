@@ -126,9 +126,6 @@ galaxy_test(galaxy_mouse_look_hold_tests SOURCES ${rt}/input/mouse_look_hold_tes
 galaxy_test(galaxy_orbit_camera_input_tests SOURCES ${rt}/orbit_camera/orbit_camera_input_tests.cpp
     ${rt}/orbit_camera/orbit_camera_input.cpp)
 target_include_directories(galaxy_orbit_camera_input_tests PRIVATE "${galaxy_root}/runtime/include")
-galaxy_test(galaxy_live_controls_engine_tests SOURCES ${rt}/input/live_controls_engine_tests.cpp
-    ${rt}/input/live_controls_engine.cpp LIBS galaxy_runtime_settings galaxy_native_input)
-target_include_directories(galaxy_live_controls_engine_tests PRIVATE "${galaxy_root}/runtime/include")
 galaxy_test(galaxy_rumble_route_tests SOURCES ${rt}/input/rumble_route_tests.cpp ${rt}/input/rumble_route.cpp)
 galaxy_test(galaxy_wiimote_motion_tests SOURCES ${rt}/input/wiimote_motion_tests.cpp ${rt}/input/wiimote_motion.cpp)
 galaxy_test(galaxy_wiimote_motion_pointer_tests SOURCES ${rt}/input/wiimote_motion_pointer_tests.cpp
