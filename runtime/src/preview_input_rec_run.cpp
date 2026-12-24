@@ -68,7 +68,7 @@ std::atomic<std::uint32_t> g_resets_asked{0u};
 std::atomic<bool> g_ending{false};
 std::atomic<bool> g_finishing{false};
 std::string g_capture_path;
-std::array<std::uint32_t, 8> g_prev_l3_mask{};
+std::array<bool, 8> g_prev_chord_down{};
 
 constexpr std::uint32_t kArriveFrames = 1200u;
 constexpr std::uint32_t kPlayWaitFrames = 2400u;
@@ -132,7 +132,7 @@ void reset_state(State& state) noexcept {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
         g_capture_path.clear();
     }
-    g_prev_l3_mask.fill(0u);
+    g_prev_chord_down.fill(false);
 }
 
 void discard_active_staging_locked(State& state) noexcept {
@@ -614,29 +614,30 @@ void poll_recorder_hotkeys(const std::uint32_t* pad_button_words, const std::siz
     if (phase != Phase::Position && phase != Phase::Record) {
         return;
     }
-    const std::uint32_t l3 = galaxy::input::pad::bit(galaxy::input::pad::kLeftStickBit);
-    const std::size_t tracked = pad_count < g_prev_l3_mask.size() ? pad_count : g_prev_l3_mask.size();
+    // L3 alone is the default camera reset (C) and R3 recenters the pointer, so the recorder takes both clicks together.
+    const std::uint32_t chord = galaxy::input::pad::bit(galaxy::input::pad::kLeftStickBit) |
+                                galaxy::input::pad::bit(galaxy::input::pad::kRightStickBit);
+    const std::size_t tracked = pad_count < g_prev_chord_down.size() ? pad_count : g_prev_chord_down.size();
     bool pressed = false;
     for (std::size_t i = 0; i < tracked; ++i) {
-        const std::uint32_t now = pad_button_words[i] & l3;
-        const std::uint32_t before = g_prev_l3_mask[i] & l3;
-        if (now != 0u && before == 0u) {
+        const bool now = (pad_button_words[i] & chord) == chord;
+        if (now && !g_prev_chord_down[i]) {
             pressed = true;
         }
-        g_prev_l3_mask[i] = pad_button_words[i];
+        g_prev_chord_down[i] = now;
     }
-    for (std::size_t i = tracked; i < g_prev_l3_mask.size(); ++i) {
-        g_prev_l3_mask[i] = 0u;
+    for (std::size_t i = tracked; i < g_prev_chord_down.size(); ++i) {
+        g_prev_chord_down[i] = false;
     }
     if (!pressed) {
         return;
     }
     if (phase == Phase::Position) {
         g_state.begin_record_asked = true;
-        log_rec("record confirmed: L3");
+        log_rec("record confirmed: L3+R3");
     } else {
         g_stop.store(true, std::memory_order_relaxed);
-        log_rec("save requested: L3");
+        log_rec("save requested: L3+R3");
     }
 }
 
@@ -648,7 +649,7 @@ bool live_status(std::string& line) noexcept {
     const std::string label = galaxy::ui::preview_recorder::clip_label(g_state.script.target);
     switch (g_state.phase) {
     case Phase::Position:
-        line = label + " — position — L3/F9 record";
+        line = label + " — position — L3+R3 / F9 record — Esc cancel";
         break;
     case Phase::CapturePose:
         line = "Saving pose…";
@@ -657,7 +658,7 @@ bool live_status(std::string& line) noexcept {
         const unsigned seconds = g_state.record_frame / galaxy::ui::preview_recorder::kCaptureFps;
         const unsigned tenths = (g_state.record_frame % galaxy::ui::preview_recorder::kCaptureFps) * 10u /
                                   galaxy::ui::preview_recorder::kCaptureFps;
-        line = "REC " + label + " " + std::to_string(seconds) + "." + std::to_string(tenths) + "s · L3/F9 save";
+        line = "REC " + label + " " + std::to_string(seconds) + "." + std::to_string(tenths) + "s · L3+R3 / F9 save — Esc cancel";
         break;
     }
     default:

@@ -345,7 +345,7 @@ std::atomic<bool> s_settings_drawn_by_game{false};
 bool s_settings_leave_asking = false;
 galaxy::ui::SettingsPopupChoice s_status_popup_choice;
 
-unsigned popup_choice_count_for_view(NativeSettingsStatus status, int /*status_number*/) {
+unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
     using S = NativeSettingsStatus;
     switch (status) {
     case S::Leave: return 3u;
@@ -365,7 +365,7 @@ unsigned popup_choice_count_for_view(NativeSettingsStatus status, int /*status_n
     case S::ModAbout: return 3u;
     case S::ModRemoveAsk:
     case S::ModForgetAsk: return 2u;
-    case S::InputRecording: return status_number == 2 ? 0u : 2u;
+    case S::InputRecording: return (status_number & 0xFFFF) <= 1 ? 2u : 0u;
     default: return 0u;
     }
 }
@@ -2149,7 +2149,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             return true;
         }
 #endif
-        if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down, accept)) {
+        if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down)) {
             if (!from_pad) {
                 galaxy::host::note_keyboard_input();
             }

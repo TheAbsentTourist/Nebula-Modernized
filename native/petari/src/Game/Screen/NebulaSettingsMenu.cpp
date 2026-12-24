@@ -3636,7 +3636,7 @@ void NebulaSettingsScreen::fillHdr(const NebulaSettingsView& rView, const Questi
 }
 
 // Observatory input recording: a translucent strip along the top (status_text), without dimming the scene.
-void NebulaSettingsScreen::fillInputRecHud(const NebulaSettingsView& rView, const Question& rQuestion) {
+void NebulaSettingsScreen::fillInputRecHud(const NebulaSettingsView& rView, const Question& /*rQuestion*/) {
     hideQuestionExtras();
     mHdrBlack->SetVisible(false);
     mHdrShade->SetVisible(false);
@@ -3657,8 +3657,10 @@ void NebulaSettingsScreen::fillInputRecHud(const NebulaSettingsView& rView, cons
         mInputRecBarHeight = cInputRecBarHeight;
     }
     mInputRecBarY = mHeight * 0.5f - cMargin - mInputRecBarHeight * 0.5f;
+    // No key caps: Enter/A and Esc/B do not drive the bar (A jumps, B spins); L3+R3, F9, Shift+R and Esc do, as the
+    // bar's text says.
     for (s32 i = 0; i < mChoiceCount; i++) {
-        fillKeyCap(mChoices[i].mKey, rQuestion.mKeys[i], rView.input, false);
+        fillKeyCap(mChoices[i].mKey, -1, rView.input, false);
     }
 }
 
@@ -5971,7 +5973,11 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
                                                : (height * 0.5f + answersY + cButtonHeight * 0.5f) * 0.5f + (bar ? cSliderHeight * 1.5f : 0.0f);
         if (inputRecHud) {
             placeInputRecHud(panelWidth, height);
-        } else if (hdr) {
+        } else {
+            // The recorder's bar draws its panel translucent; every other question draws it solid again.
+            mQuestionPanel->SetAlpha(1.0f);
+        }
+        if (!inputRecHud && hdr) {
             placeHdr(rView, panelWidth, height);
         } else if (results) {
             placeResults(panelWidth, height, answersY);

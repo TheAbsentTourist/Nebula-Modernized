@@ -49,7 +49,9 @@ void close() noexcept { s_open.store(false, std::memory_order_relaxed); }
 bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::preview_input_rec::running(); }
 
 bool fill(render::NativeSettingsView& view) {
-    if (!up() || galaxy::preview_rec::hides_scene_overlays()) return false;
+    // The run hides the scene's overlays while it captures clip frames, but the recorder's own bar stays: it is how the
+    // player sees that recording runs and saves or cancels it.
+    if (!up()) return false;
     std::string line;
     if (!galaxy::preview_input_rec::live_status(line)) {
         return false;

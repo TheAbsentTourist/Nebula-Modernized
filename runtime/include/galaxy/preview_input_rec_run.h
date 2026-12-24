@@ -37,7 +37,7 @@ void note_play(bool play) noexcept;
 // Position phase: the player may confirm to start clip + input capture (controller A / keyboard).
 [[nodiscard]] bool overlay_can_begin_record() noexcept;
 void request_begin_record() noexcept;
-// L3 (left stick click) while gameplay reaches the scene during positioning or recording.
+// L3+R3 (both stick clicks together) while gameplay reaches the scene during positioning or recording.
 void poll_recorder_hotkeys(const std::uint32_t* pad_button_words, std::size_t pad_count) noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;
