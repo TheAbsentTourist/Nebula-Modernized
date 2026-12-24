@@ -1,131 +1,200 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace galaxy::modernized {
 
-// Active rotation steps must finish within this many frames (analog ~0.6s at 60 Hz).
-inline constexpr std::uint8_t kCircleSpinWindowFrames = 36u;
-// ~300° — just under a full revolution so a clean circle fires without sloppy drift.
-inline constexpr float kCircleSpinRequiredRadians = 5.24f;
+// Super Mario Odyssey spin validation (smo.wiki/Spinning).
+inline constexpr std::uint8_t kCircleSpinMinWindowFrames = 31u;
+inline constexpr std::uint8_t kCircleSpinMaxWindowFrames = 70u;
+inline constexpr std::uint8_t kCircleSpinHistoryCapacity = kCircleSpinMaxWindowFrames;
+inline constexpr float kCircleSpinMinSignedArea = 5.0f;
+inline constexpr float kCircleSpinEndpointDotMin = 0.7f;
+inline constexpr std::uint8_t kCircleSpinOverrideBufferFrames = 30u;
+// Galaxy: movement context gate (unchanged from prior modernized spin hook).
 inline constexpr float kCircleSpinMinStickMagnitude = 0.38f;
-inline constexpr float kCircleSpinMinStepRadians = 0.07f;
-inline constexpr std::uint8_t kCircleSpinPostTriggerCooldownFrames = 20u;
-// Consecutive hold frames (same stick direction) before partial progress is discarded.
-inline constexpr std::uint8_t kCircleSpinMaxStallFrames = 12u;
-// Total frames from first rotation step through holds (covers slow WASD octagons).
-// Eight octants at six hold frames each (48) plus rotation steps (~8).
-inline constexpr std::uint8_t kCircleSpinMaxGestureFrames = 56u;
-// Quick-turnaround is suppressed during a multi-step curved gesture once the stick has swept
-// ~180° with consistent winding (W->D->S mid-spin must not fire a skid before the circle completes).
-// A single-frame ~180° snap stays eligible for intentional turnaround skid.
-inline constexpr float kCircleSpinQuickTurnSuppressMinRadians = 3.0f;
-inline constexpr std::uint8_t kCircleSpinQuickTurnSuppressMinSteps = 2u;
+// Partial |signed area| before full SMO validation — suppresses quick-turn skid mid-swirl only.
+inline constexpr float kCircleSpinQuickTurnSuppressMinSignedArea = 2.4f;
+inline constexpr std::uint8_t kCircleSpinQuickTurnSuppressMinSamples = 3u;
 
 struct CircleSpinAccumulatorState {
-    float accumulatedRadians = 0.0f;
-    float prevSampleAngle = 0.0f;
-    std::uint8_t windowFrames = 0u;
-    std::int8_t windingSign = 0;
-    std::uint8_t cooldownFrames = 0u;
-    std::uint8_t stallFrames = 0u;
-    std::uint8_t gestureFrames = 0u;
-    bool hasPrevAngle = false;
+    float historyX[kCircleSpinHistoryCapacity]{};
+    float historyY[kCircleSpinHistoryCapacity]{};
+    std::uint8_t historyCount = 0u;
+    std::uint8_t historyStart = 0u;
+    std::uint8_t spinOverrideBufferFrames = 0u;
 };
 
-inline bool circle_spin_gesture_has_progress(const CircleSpinAccumulatorState& state) {
-    return state.accumulatedRadians > 0.0f || state.windowFrames > 0u;
+inline bool circle_spin_stick_sample_nonzero(float x, float y) noexcept {
+    return x != 0.0f || y != 0.0f;
 }
 
-inline bool circle_spin_suppresses_quick_turn(const CircleSpinAccumulatorState& state) {
-    return state.windowFrames >= kCircleSpinQuickTurnSuppressMinSteps &&
-           state.accumulatedRadians >= kCircleSpinQuickTurnSuppressMinRadians;
+inline void circle_spin_history_get(const CircleSpinAccumulatorState& state, std::uint8_t indexFromOldest,
+                                    float& outX, float& outY) noexcept {
+    const std::uint8_t idx =
+        static_cast<std::uint8_t>((state.historyStart + indexFromOldest) % kCircleSpinHistoryCapacity);
+    outX = state.historyX[idx];
+    outY = state.historyY[idx];
 }
 
-inline void reset_circle_spin_accumulator(CircleSpinAccumulatorState& state) {
-    state.accumulatedRadians = 0.0f;
-    state.windowFrames = 0u;
-    state.windingSign = 0;
-    state.stallFrames = 0u;
-    state.gestureFrames = 0u;
-    state.hasPrevAngle = false;
-}
-
-inline bool step_circle_spin_accumulator(CircleSpinAccumulatorState& state, float curAngle, float stickMagnitude,
-                                         bool movementActive) {
-    if (state.cooldownFrames > 0u) {
-        state.cooldownFrames--;
+inline void circle_spin_history_push(CircleSpinAccumulatorState& state, float x, float y) noexcept {
+    if (state.historyCount < kCircleSpinHistoryCapacity) {
+        const std::uint8_t idx =
+            static_cast<std::uint8_t>((state.historyStart + state.historyCount) % kCircleSpinHistoryCapacity);
+        state.historyX[idx] = x;
+        state.historyY[idx] = y;
+        state.historyCount = static_cast<std::uint8_t>(state.historyCount + 1u);
+        return;
     }
 
-    if (!movementActive || stickMagnitude < kCircleSpinMinStickMagnitude) {
-        reset_circle_spin_accumulator(state);
+    state.historyX[state.historyStart] = x;
+    state.historyY[state.historyStart] = y;
+    state.historyStart = static_cast<std::uint8_t>((state.historyStart + 1u) % kCircleSpinHistoryCapacity);
+}
+
+inline void circle_spin_history_retain_newest(CircleSpinAccumulatorState& state, std::uint8_t retainCount) noexcept {
+    if (retainCount >= state.historyCount) {
+        return;
+    }
+
+    const std::uint8_t drop = static_cast<std::uint8_t>(state.historyCount - retainCount);
+    state.historyStart = static_cast<std::uint8_t>((state.historyStart + drop) % kCircleSpinHistoryCapacity);
+    state.historyCount = retainCount;
+}
+
+inline float circle_spin_pair_triangle_area(float x0, float y0, float x1, float y1) noexcept {
+    return 0.5f * (x0 * y1 - y0 * x1);
+}
+
+inline float circle_spin_window_signed_area(const CircleSpinAccumulatorState& state, std::uint8_t windowLength) noexcept {
+    if (windowLength < 2u || state.historyCount < windowLength) {
+        return 0.0f;
+    }
+
+    const std::uint8_t oldestInWindow = static_cast<std::uint8_t>(state.historyCount - windowLength);
+    float total = 0.0f;
+    for (std::uint8_t step = 0u; step < windowLength - 1u; ++step) {
+        float x0 = 0.0f;
+        float y0 = 0.0f;
+        float x1 = 0.0f;
+        float y1 = 0.0f;
+        circle_spin_history_get(state, static_cast<std::uint8_t>(oldestInWindow + step), x0, y0);
+        circle_spin_history_get(state, static_cast<std::uint8_t>(oldestInWindow + step + 1u), x1, y1);
+        if (!circle_spin_stick_sample_nonzero(x0, y0) || !circle_spin_stick_sample_nonzero(x1, y1)) {
+            continue;
+        }
+        total += circle_spin_pair_triangle_area(x0, y0, x1, y1);
+    }
+    return total;
+}
+
+inline bool circle_spin_window_endpoints_within_arc(const CircleSpinAccumulatorState& state,
+                                                    std::uint8_t windowLength) noexcept {
+    if (windowLength < 2u || state.historyCount < windowLength) {
         return false;
     }
 
-    if (!state.hasPrevAngle) {
-        state.prevSampleAngle = curAngle;
-        state.hasPrevAngle = true;
+    const std::uint8_t oldestInWindow = static_cast<std::uint8_t>(state.historyCount - windowLength);
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+    circle_spin_history_get(state, oldestInWindow, x0, y0);
+    circle_spin_history_get(state, static_cast<std::uint8_t>(state.historyCount - 1u), x1, y1);
+    if (!circle_spin_stick_sample_nonzero(x0, y0) || !circle_spin_stick_sample_nonzero(x1, y1)) {
         return false;
     }
 
-    float delta = curAngle - state.prevSampleAngle;
-    constexpr float kTwoPi = 6.283185307f;
-    constexpr float kPi = 3.14159265f;
-    while (delta > kPi) {
-        delta -= kTwoPi;
-    }
-    while (delta < -kPi) {
-        delta += kTwoPi;
+    const float r0 = std::sqrt(x0 * x0 + y0 * y0);
+    const float r1 = std::sqrt(x1 * x1 + y1 * y1);
+    if (r0 <= 0.0f || r1 <= 0.0f) {
+        return false;
     }
 
-    if (circle_spin_gesture_has_progress(state)) {
-        state.gestureFrames = static_cast<std::uint8_t>(state.gestureFrames + 1u);
-        if (state.gestureFrames > kCircleSpinMaxGestureFrames) {
-            reset_circle_spin_accumulator(state);
-            return false;
+    const float dot = (x0 * x1 + y0 * y1) / (r0 * r1);
+    return dot >= kCircleSpinEndpointDotMin;
+}
+
+inline bool circle_spin_window_validates(const CircleSpinAccumulatorState& state, std::uint8_t windowLength) noexcept {
+    if (windowLength < kCircleSpinMinWindowFrames || windowLength > kCircleSpinMaxWindowFrames) {
+        return false;
+    }
+    if (!circle_spin_window_endpoints_within_arc(state, windowLength)) {
+        return false;
+    }
+
+    const float signedArea = circle_spin_window_signed_area(state, windowLength);
+    return signedArea >= kCircleSpinMinSignedArea || signedArea <= -kCircleSpinMinSignedArea;
+}
+
+inline bool circle_spin_try_validate_history(CircleSpinAccumulatorState& state) noexcept {
+    if (state.historyCount < kCircleSpinMinWindowFrames) {
+        return false;
+    }
+
+    const std::uint8_t maxLength = std::min(state.historyCount, kCircleSpinMaxWindowFrames);
+    for (std::uint8_t windowLength = kCircleSpinMinWindowFrames; windowLength <= maxLength; ++windowLength) {
+        if (circle_spin_window_validates(state, windowLength)) {
+            circle_spin_history_retain_newest(state, 1u);
+            state.spinOverrideBufferFrames = kCircleSpinOverrideBufferFrames;
+            return true;
         }
     }
+    return false;
+}
 
-    // Holding a fixed stick/keyboard direction: do not advance the step window (WASD holds were
-    // consuming the old 18-frame budget before the gesture could reach kCircleSpinRequiredRadians).
-    if (std::fabs(delta) < kCircleSpinMinStepRadians) {
-        if (circle_spin_gesture_has_progress(state)) {
-            state.stallFrames = static_cast<std::uint8_t>(state.stallFrames + 1u);
-            if (state.stallFrames > kCircleSpinMaxStallFrames) {
-                reset_circle_spin_accumulator(state);
-            }
-        }
-        return false;
-    }
+inline bool circle_spin_gesture_has_progress(const CircleSpinAccumulatorState& state) noexcept {
+    return state.historyCount > 0u;
+}
 
-    state.stallFrames = 0u;
+inline bool circle_spin_override_buffer_active(const CircleSpinAccumulatorState& state) noexcept {
+    return state.spinOverrideBufferFrames > 0u;
+}
 
-    const int stepWinding = delta > 0.0f ? 1 : -1;
-    if (state.windingSign == 0) {
-        state.windingSign = static_cast<std::int8_t>(stepWinding);
-    } else if (state.windingSign != stepWinding) {
-        reset_circle_spin_accumulator(state);
-        state.windingSign = static_cast<std::int8_t>(stepWinding);
-    }
-
-    state.windowFrames = state.windowFrames == 0u ? 1u : static_cast<std::uint8_t>(state.windowFrames + 1u);
-    state.accumulatedRadians += std::fabs(delta);
-    if (state.windowFrames > kCircleSpinWindowFrames) {
-        reset_circle_spin_accumulator(state);
-        return false;
-    }
-
-    if (state.accumulatedRadians >= kCircleSpinRequiredRadians && state.cooldownFrames == 0u) {
-        reset_circle_spin_accumulator(state);
-        state.cooldownFrames = kCircleSpinPostTriggerCooldownFrames;
-        state.prevSampleAngle = curAngle;
-        state.hasPrevAngle = true;
+inline bool circle_spin_suppresses_quick_turn(const CircleSpinAccumulatorState& state) noexcept {
+    if (circle_spin_override_buffer_active(state)) {
         return true;
     }
+    if (state.historyCount < kCircleSpinQuickTurnSuppressMinSamples) {
+        return false;
+    }
 
-    state.prevSampleAngle = curAngle;
-    return false;
+    const float signedArea = circle_spin_window_signed_area(state, state.historyCount);
+    return std::fabs(signedArea) >= kCircleSpinQuickTurnSuppressMinSignedArea;
+}
+
+inline void reset_circle_spin_accumulator(CircleSpinAccumulatorState& state) noexcept {
+    state.historyCount = 0u;
+    state.historyStart = 0u;
+}
+
+inline void reset_circle_spin_history_only(CircleSpinAccumulatorState& state) noexcept {
+    reset_circle_spin_accumulator(state);
+}
+
+// Records one frame of raw stick (SMO counts any radius > 0; neutral is exact zero). Returns true when the
+// Odyssey validator accepts a window this frame (starts the 30-frame override buffer, clears older history).
+inline bool step_circle_spin_accumulator(CircleSpinAccumulatorState& state, float stickX, float stickY,
+                                         bool movementActive) noexcept {
+    if (state.spinOverrideBufferFrames > 0u) {
+        state.spinOverrideBufferFrames = static_cast<std::uint8_t>(state.spinOverrideBufferFrames - 1u);
+    }
+
+    if (!movementActive) {
+        reset_circle_spin_history_only(state);
+        return false;
+    }
+
+    circle_spin_history_push(state, stickX, stickY);
+    return circle_spin_try_validate_history(state);
+}
+
+// First frame Mario would run / brake / turn / pivot while the post-validation buffer is active.
+inline bool circle_spin_should_trigger_buffered_spin(const CircleSpinAccumulatorState& state,
+                                                     bool eligibleMovementState) noexcept {
+    return circle_spin_override_buffer_active(state) && eligibleMovementState;
 }
 
 }  // namespace galaxy::modernized
