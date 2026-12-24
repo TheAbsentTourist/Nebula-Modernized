@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace galaxy::ui {
 
@@ -62,6 +63,28 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
     return std::clamp(first_visible - row_delta, 0.0f, max_first);
 }
 
+// Whole row indices fully inside the list viewport when `first_visible` rows are scrolled above the top edge
+// (same row-scroll space as mScrollTarget / cRowHeight in NebulaSettingsMenu::placeRows).
+[[nodiscard]] inline std::pair<unsigned, unsigned> pad_fully_visible_row_indices(
+    float first_visible, unsigned row_count, unsigned visible_rows = kNativeSettingsVisibleRows) noexcept {
+    if (row_count == 0u) {
+        return {0u, 0u};
+    }
+    if (row_count <= visible_rows) {
+        return {0u, row_count - 1u};
+    }
+    const unsigned first = static_cast<unsigned>(std::ceil(first_visible - 1e-4f));
+    unsigned last =
+        static_cast<unsigned>(std::floor(first_visible + static_cast<float>(visible_rows) - 1.0f + 1e-4f));
+    if (last >= row_count) {
+        last = row_count - 1u;
+    }
+    if (first > last) {
+        last = first;
+    }
+    return {first, last};
+}
+
 // Keeps `selected` on a selectable row inside the pad scroll window; unchanged when still visible.
 template <typename IsHeading>
 [[nodiscard]] inline unsigned clamp_selected_to_pad_visible_window(unsigned selected, float first_visible,
@@ -72,11 +95,7 @@ template <typename IsHeading>
     if (row_count <= kNativeSettingsVisibleRows) {
         return selected;
     }
-    const unsigned first = static_cast<unsigned>(std::floor(first_visible + 1e-4f));
-    unsigned last = first + kNativeSettingsVisibleRows - 1u;
-    if (last >= row_count) {
-        last = row_count - 1u;
-    }
+    const auto [first, last] = pad_fully_visible_row_indices(first_visible, row_count);
     if (selected >= first && selected <= last) {
         return selected;
     }
