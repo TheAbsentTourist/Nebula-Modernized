@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/preview_scene_pose.h"
 #include "galaxy/ui/preview_recorder.h"
 
 #include "galaxy/render/galaxy_select.h"
@@ -177,6 +178,17 @@ int main() {
     ok &= expect(galaxy::ui::preview_recorder::general_preview_row_label("movement.quick_turnaround") == "QUICK TURNAROUND",
                  "general row label for quick turnaround");
     ok &= expect(galaxy::ui::preview_recorder::general_preview_row_label("movement.unknown").empty(), "unknown key has no row");
+
+    galaxy::preview_scene_pose::clear();
+    galaxy::ui::preview_recorder::apply_scene_pose(scripted, galaxy::ui::preview_recorder::kScenePoseApplyMario);
+    galaxy::preview_scene_pose::Pose queued{};
+    ok &= expect(galaxy::preview_scene_pose::take_apply(queued), "mario-only pose queued");
+    ok &= expect((queued.flags & galaxy::preview_scene_pose::kApplyMario) != 0u, "mario-only pose includes mario");
+    ok &= expect((queued.flags & galaxy::preview_scene_pose::kApplyCamera) == 0u, "mario-only pose skips camera");
+    galaxy::preview_scene_pose::clear();
+    galaxy::ui::preview_recorder::apply_scene_pose(scripted);
+    ok &= expect(galaxy::preview_scene_pose::take_apply(queued), "full pose queued");
+    ok &= expect((queued.flags & galaxy::preview_scene_pose::kApplyCamera) != 0u, "full pose includes camera");
 
     std::filesystem::remove_all(temp_dir, error);
     std::fprintf(stderr, "%s\n", ok ? "preview_recorder_tests: every case holds" : "preview_recorder_tests: FAILED");

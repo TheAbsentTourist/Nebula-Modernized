@@ -128,7 +128,12 @@ struct ClipScript {
 [[nodiscard]] bool progress_line_has_title_prefix(std::string_view line) noexcept;
 
 void apply_movement_toggle(RuntimeSettings& settings, const ClipTarget& target) noexcept;
-void apply_scene_pose(const ClipScript& script) noexcept;
+
+inline constexpr std::uint32_t kScenePoseApplyMario = 1u;
+inline constexpr std::uint32_t kScenePoseApplyCamera = 2u;
+inline constexpr std::uint32_t kScenePoseApplyAll = kScenePoseApplyMario | kScenePoseApplyCamera;
+
+void apply_scene_pose(const ClipScript& script, std::uint32_t apply_mask = kScenePoseApplyAll) noexcept;
 void request_capture_scene_pose() noexcept;
 [[nodiscard]] bool poll_capture_scene_pose(ClipScript& script) noexcept;
 void request_release_preview_camera() noexcept;

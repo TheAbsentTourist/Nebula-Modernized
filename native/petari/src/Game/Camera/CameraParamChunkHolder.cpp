@@ -36,6 +36,7 @@ CameraParamChunk* CameraParamChunkHolder::createChunk(const CameraParamChunkID& 
         }
 
         mChunks[mNrChunks++] = chunk;
+        mIsSorted = false;
 
         return chunk;
     }

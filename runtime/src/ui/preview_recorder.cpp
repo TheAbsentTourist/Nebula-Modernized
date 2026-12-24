@@ -387,12 +387,14 @@ void apply_movement_toggle(RuntimeSettings& settings, const ClipTarget& target) 
     }
 }
 
-void apply_scene_pose(const ClipScript& script) noexcept {
-    if (!script.mario.set && !script.camera.set) {
+void apply_scene_pose(const ClipScript& script, const std::uint32_t apply_mask) noexcept {
+    const bool want_mario = (apply_mask & kScenePoseApplyMario) != 0u && script.mario.set;
+    const bool want_camera = (apply_mask & kScenePoseApplyCamera) != 0u && script.camera.set;
+    if (!want_mario && !want_camera) {
         return;
     }
     galaxy::preview_scene_pose::Pose pose{};
-    if (script.mario.set) {
+    if (want_mario) {
         pose.flags |= galaxy::preview_scene_pose::kApplyMario;
         pose.mario_x = script.mario.x;
         pose.mario_y = script.mario.y;
@@ -401,7 +403,7 @@ void apply_scene_pose(const ClipScript& script) noexcept {
         pose.mario_front_y = script.mario.front_y;
         pose.mario_front_z = script.mario.front_z;
     }
-    if (script.camera.set) {
+    if (want_camera) {
         pose.flags |= galaxy::preview_scene_pose::kApplyCamera;
         pose.cam_eye_x = script.camera.eye_x;
         pose.cam_eye_y = script.camera.eye_y;

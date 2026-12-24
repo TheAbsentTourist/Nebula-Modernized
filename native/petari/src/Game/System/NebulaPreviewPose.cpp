@@ -67,10 +67,14 @@ void apply_pose(const NebulaPreviewScenePose& pose) {
         MR::declareEventCameraProgrammable(kCameraEvent);
         const Vec3f eye(pose.cam_eye_x, pose.cam_eye_y, pose.cam_eye_z);
         const Vec3f forward(pose.cam_forward_x, pose.cam_forward_y, pose.cam_forward_z);
-        const Vec3f target = eye + forward;
-        MR::setProgrammableCameraParam(kCameraEvent, eye, target, Vec3f(pose.cam_up_x, pose.cam_up_y, pose.cam_up_z), false);
-        MR::startGlobalEventCameraNoTarget(kCameraEvent, -1);
-        g_preview_camera_started = true;
+        const Vec3f watch = eye + forward;
+        MR::setProgrammableCameraParam(kCameraEvent, watch, eye, Vec3f(pose.cam_up_x, pose.cam_up_y, pose.cam_up_z), false);
+        if (!MR::isGlobalEventCameraActive(kCameraEvent)) {
+            MR::startGlobalEventCameraNoTarget(kCameraEvent, -1);
+        }
+        if (MR::isGlobalEventCameraActive(kCameraEvent)) {
+            g_preview_camera_started = true;
+        }
     }
 }
 
