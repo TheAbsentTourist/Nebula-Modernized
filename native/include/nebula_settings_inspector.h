@@ -9,7 +9,7 @@ extern "C" {
 
 /* While the Settings list stays visible, the wide layout keeps the inspector pane (title, help, preview). The footer may
    still show a status line (pending changes, applied, restart notices, and so on). Modal screens and questions hide it. */
-static inline int nebula_settings_status_shows_inspector(unsigned status) {
+static inline constexpr int nebula_settings_status_shows_inspector(unsigned status) {
     switch (status) {
     case NEBULA_SETTINGS_STATUS_HELP:
     case NEBULA_SETTINGS_STATUS_CAPTURE_KEY:
