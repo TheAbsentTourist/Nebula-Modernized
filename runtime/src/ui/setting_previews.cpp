@@ -118,7 +118,12 @@ std::string sanitize_preview_key(const std::string_view setting_key) {
 }
 
 std::string sanitize_preview_state(const std::string_view value) {
+    if (value.find("..") != std::string_view::npos || value.find('/') != std::string_view::npos ||
+        value.find('\\') != std::string_view::npos || value.find(':') != std::string_view::npos) {
+        return {};
+    }
     std::string out;
+    out.reserve(value.size());
     for (const char c : value) {
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
             out.push_back(c);
@@ -131,6 +136,9 @@ std::string sanitize_preview_state(const std::string_view value) {
         if (c == '%' || c == ' ') {
             continue;
         }
+    }
+    if (out == "." || out == ".." || out.find("..") != std::string::npos) {
+        return {};
     }
     if (out.empty()) {
         out = "default";
@@ -191,7 +199,9 @@ PreviewMedia find_preview_media(const std::filesystem::path& dir) {
         if (error) {
             break;
         }
-        if (!entry.is_regular_file(error) || error) {
+        std::error_code file_error;
+        if (!entry.is_regular_file(file_error)) {
+            file_error.clear();
             continue;
         }
         const std::string ext = galaxy::path_text(entry.path().extension());
@@ -364,8 +374,8 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
             static constexpr const char* k[] = {"auto", "4_3", "3_2", "16_10", "16_9", "21_9", "32_9", "48_9"};
             return by_key("aspect", k[std::min(r.aspect_mode, 7u)]);
         }
-        if (label == "VERTICAL SYNC") {
-            return by_key("vsync_interval", std::to_string(std::min(r.vsync_interval, 2u)));
+        if (label == "VSYNC") {
+            return by_key("vsync_interval", r.vsync_interval == 0u ? "off" : "on");
         }
         if (label == "HDR") {
             return by_key("hdr", r.hdr ? "on" : "off");
@@ -373,18 +383,21 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (label == "10-BIT OUTPUT") {
             return by_key("ten_bit_output", r.ten_bit_output ? "on" : "off");
         }
-        if (label == "HUD AT DISPLAY RESOLUTION") {
+        if (label == "HUD RESOLUTION") {
             return by_key("hud_output_resolution", r.hud_output_resolution ? "on" : "off");
-        }
-        if (label == "HUD AT INTERNAL RESOLUTION") {
-            return by_key("hud_internal_resolution", r.hud_internal_resolution ? "on" : "off");
         }
     }
     if (ctx.tab == kControlsTab && ctx.runtime != nullptr) {
         if (ctx.controls_row_kind == kControlsInputMode) {
-            static constexpr const char* k[] = {"auto", "controller", "real_wiimote", "wiimote_motion", "keyboard_mouse", "phone"};
-            const unsigned mode = static_cast<unsigned>(ctx.runtime->input_mode);
-            return by_key("input_mode", k[std::min(mode, 5u)]);
+            switch (ctx.runtime->input_mode) {
+            case RuntimeInputMode::Auto: return by_key("input_mode", "auto");
+            case RuntimeInputMode::KeyboardMouse: return by_key("input_mode", "keyboard_mouse");
+            case RuntimeInputMode::Controller: return by_key("input_mode", "controller");
+            case RuntimeInputMode::RealWiimote: return by_key("input_mode", "real_wiimote");
+            case RuntimeInputMode::Phone: return by_key("input_mode", "phone");
+            case RuntimeInputMode::WiimoteMotion: return by_key("input_mode", "wiimote_motion");
+            default: break;
+            }
         }
         if (ctx.controls_row_kind == kControlsCoStar) {
             return by_key("co_star", ctx.runtime->co_star ? "on" : "off");
@@ -410,8 +423,7 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (label == "CUTSCENE") return by_key("audio_cutscene_gain", sanitize_preview_state(value));
         if (label == "WIIMOTE SOUNDS") return by_key("audio_wiimote_speaker_gain", sanitize_preview_state(value));
         if (label == "SPEAKERS") {
-            static constexpr const char* k[] = {"auto", "mono", "stereo", "encoded", "3.1", "5.1", "7.1"};
-            return by_key("audio_speakers", k[std::min(static_cast<unsigned>(a.speakers), 6u)]);
+            return by_key("audio_speakers", galaxy::speaker_choice_key(a.speakers));
         }
     }
     (void)value;

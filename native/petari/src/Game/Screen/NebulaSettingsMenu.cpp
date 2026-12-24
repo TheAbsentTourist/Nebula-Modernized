@@ -1491,6 +1491,8 @@ private:
     u8* mInspectorPictureRecord;
     u32 mInspectorPictureRoom;
     const u8* mInspectorPictureFrom;
+    u32 mInspectorPictureSrcWidth;
+    u32 mInspectorPictureSrcHeight;
     u32 mInspectorPictureWidth;
     u32 mInspectorPictureHeight;
     bool mInspectorPictureReady;
@@ -1806,7 +1808,8 @@ NebulaSettingsScreen::NebulaSettingsScreen()
     : LayoutActor("NebulaSettingsMenu", true), mBuilt(false), mRoot(nullptr), mDim(nullptr), mMenu(nullptr), mPage(nullptr), mShadow(nullptr),
       mPanel(nullptr), mTitle(nullptr), mCrumb(nullptr), mCrumbWidth(0.0f), mList(nullptr), mHighlight(nullptr), mTabUnderline(nullptr), mInspectorPane(nullptr),
       mInspectorTitle(nullptr), mInspectorBody(nullptr), mInspectorPicture(nullptr), mInspectorPictureRecord(nullptr), mInspectorPictureRoom(0),
-      mInspectorPictureFrom(nullptr), mInspectorPictureWidth(0), mInspectorPictureHeight(0), mInspectorPictureReady(false), mInspectorPictureNew(false),
+      mInspectorPictureFrom(nullptr), mInspectorPictureSrcWidth(0), mInspectorPictureSrcHeight(0), mInspectorPictureWidth(0), mInspectorPictureHeight(0),
+      mInspectorPictureReady(false), mInspectorPictureNew(false),
       mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f), mTrack(nullptr),
       mThumb(nullptr), mStatus(nullptr),
       mStatusWidth(0.0f), mStatusRoom(-1.0f), mQuestion(nullptr), mQuestionDim(nullptr), mQuestionShadow(nullptr), mQuestionPanel(nullptr),
@@ -5817,11 +5820,11 @@ void NebulaSettingsScreen::takeModPicture(const NebulaSettingsView& rView) {
     const u8* const pInspectorFrom = inspector ? rView.picture : nullptr;
     const u32 inspectorWidth = pInspectorFrom != nullptr ? rView.picture_width : 0;
     const u32 inspectorHeight = pInspectorFrom != nullptr ? rView.picture_height : 0;
-    if (pInspectorFrom != mInspectorPictureFrom || inspectorWidth != mInspectorPictureWidth ||
-        inspectorHeight != mInspectorPictureHeight) {
+    if (pInspectorFrom != mInspectorPictureFrom || inspectorWidth != mInspectorPictureSrcWidth ||
+        inspectorHeight != mInspectorPictureSrcHeight) {
         mInspectorPictureFrom = pInspectorFrom;
-        mInspectorPictureWidth = inspectorWidth;
-        mInspectorPictureHeight = inspectorHeight;
+        mInspectorPictureSrcWidth = inspectorWidth;
+        mInspectorPictureSrcHeight = inspectorHeight;
         mInspectorPictureReady = false;
         if (pInspectorFrom != nullptr && inspectorWidth != 0 && inspectorHeight != 0) {
             const u32 factor = ScreenCounts::shrinkFactor(inspectorWidth, inspectorHeight, cInspectorPictureSideMost);

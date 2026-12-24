@@ -6414,6 +6414,7 @@ struct InspectorPreview {
     std::vector<std::shared_ptr<const NativeSettingsPicture>> sequence;
     std::shared_ptr<const NativeSettingsPicture> still;
     std::future<std::vector<std::shared_ptr<const NativeSettingsPicture>>> reading;
+    std::shared_ptr<std::atomic<bool>> cancel;
     unsigned frame_index = 0u;
     std::uint64_t frame_ms = 0u;
 };
@@ -6424,10 +6425,14 @@ std::shared_ptr<const NativeSettingsPicture> read_inspector_picture(const std::f
     return read_menu_picture(file);
 }
 
-std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequence(const PreviewMedia& media) {
+std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequence(
+    const PreviewMedia& media, const std::shared_ptr<std::atomic<bool>>& cancel) {
     std::vector<std::shared_ptr<const NativeSettingsPicture>> frames;
     std::size_t bytes = 0u;
     for (const std::filesystem::path& file : media.frames) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            break;
+        }
         if (frames.size() >= kInspectorSequenceFramesCap) {
             break;
         }
@@ -6446,6 +6451,9 @@ std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequenc
 }
 
 void reset_inspector_preview() {
+    if (s_inspector_preview.cancel != nullptr) {
+        s_inspector_preview.cancel->store(true, std::memory_order_relaxed);
+    }
     if (s_inspector_preview.reading.valid()) {
         s_inspector_preview.reading.wait();
     }
@@ -6513,10 +6521,15 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
                 const std::vector<std::shared_ptr<const NativeSettingsPicture>> one = s_inspector_preview.reading.get();
                 s_inspector_preview.still = one.empty() ? nullptr : one.front();
             } else if (!s_inspector_preview.reading.valid()) {
+                s_inspector_preview.cancel = std::make_shared<std::atomic<bool>>(false);
+                const std::shared_ptr<std::atomic<bool>> cancel = s_inspector_preview.cancel;
                 s_inspector_preview.reading = std::async(
                     std::launch::async,
-                    [](PreviewMedia media) {
+                    [](PreviewMedia media, const std::shared_ptr<std::atomic<bool>>& flag) {
                         std::vector<std::shared_ptr<const NativeSettingsPicture>> out;
+                        if (flag != nullptr && flag->load(std::memory_order_relaxed)) {
+                            return out;
+                        }
                         if (media.kind == PreviewMediaKind::Still && !media.still.empty()) {
                             if (const std::shared_ptr<const NativeSettingsPicture> pic = read_inspector_picture(media.still)) {
                                 out.push_back(pic);
@@ -6524,14 +6537,17 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
                         }
                         return out;
                     },
-                    s_inspector_preview.media);
+                    s_inspector_preview.media, cancel);
             }
         }
         view.picture = s_inspector_preview.still;
         return;
     }
     if (!s_inspector_preview.reading.valid() && s_inspector_preview.sequence.empty()) {
-        s_inspector_preview.reading = std::async(std::launch::async, read_inspector_sequence, s_inspector_preview.media);
+        s_inspector_preview.cancel = std::make_shared<std::atomic<bool>>(false);
+        const std::shared_ptr<std::atomic<bool>> cancel = s_inspector_preview.cancel;
+        s_inspector_preview.reading =
+            std::async(std::launch::async, read_inspector_sequence, s_inspector_preview.media, cancel);
     }
     if (s_inspector_preview.reading.valid() &&
         s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -6541,14 +6557,20 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
     if (s_inspector_preview.sequence.size() >= 2u) {
         const unsigned fps = std::max(1u, s_inspector_preview.media.fps);
         const std::uint64_t now_ms = galaxy::steady_ms();
+        const std::uint64_t interval = 1000u / fps;
         if (s_inspector_preview.frame_ms == 0u) {
             s_inspector_preview.frame_ms = now_ms;
         }
-        const std::uint64_t interval = 1000u / fps;
-        while (now_ms - s_inspector_preview.frame_ms >= interval) {
-            s_inspector_preview.frame_ms += interval;
-            s_inspector_preview.frame_index =
-                (s_inspector_preview.frame_index + 1u) % static_cast<unsigned>(s_inspector_preview.sequence.size());
+        if (now_ms >= s_inspector_preview.frame_ms) {
+            const std::uint64_t elapsed = now_ms - s_inspector_preview.frame_ms;
+            const std::uint64_t steps = elapsed / interval;
+            if (steps != 0u) {
+                const unsigned count = static_cast<unsigned>(s_inspector_preview.sequence.size());
+                s_inspector_preview.frame_index = static_cast<unsigned>(
+                    (static_cast<std::uint64_t>(s_inspector_preview.frame_index) + steps) %
+                    static_cast<std::uint64_t>(count));
+                s_inspector_preview.frame_ms += steps * interval;
+            }
         }
         view.picture = s_inspector_preview.sequence[s_inspector_preview.frame_index];
     } else if (s_inspector_preview.sequence.size() == 1u) {
