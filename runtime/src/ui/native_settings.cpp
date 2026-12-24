@@ -343,7 +343,7 @@ std::atomic<bool> s_settings_drawn_by_game{false};
 bool s_settings_leave_asking = false;
 galaxy::ui::SettingsPopupChoice s_status_popup_choice;
 
-unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
+unsigned popup_choice_count_for_view(NativeSettingsStatus status, int /*status_number*/) {
     using S = NativeSettingsStatus;
     switch (status) {
     case S::Leave: return 3u;
