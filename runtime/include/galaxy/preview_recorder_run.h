@@ -54,6 +54,8 @@ void note_play(bool play) noexcept;
 void finish_capture(const std::filesystem::path& ppm_path) noexcept;
 
 [[nodiscard]] bool holds_menus() noexcept;
+// True while gameplay clip frames are captured: hide host/game settings overlays and the Star Pointer in frames.
+[[nodiscard]] bool hides_scene_overlays() noexcept;
 
 void at_exit() noexcept;
 

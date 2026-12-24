@@ -31,7 +31,7 @@ void close() noexcept { s_open.store(false, std::memory_order_relaxed); }
 bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::preview_rec::running(); }
 
 bool fill(render::NativeSettingsView& view) {
-    if (!up()) return false;
+    if (!up() || galaxy::preview_rec::hides_scene_overlays()) return false;
     galaxy::preview_rec::LiveProgress progress;
     if (!galaxy::preview_rec::live_progress(progress)) {
         view.status = render::NativeSettingsStatus::PreviewRecording;
