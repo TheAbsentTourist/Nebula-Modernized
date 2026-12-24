@@ -13,7 +13,7 @@ RenderConfig get_render_config_chosen() { return g_test_render_config; }
 
 void set_render_config(const RenderConfig& cfg) { g_test_render_config = cfg; }
 
-void apply_benchmark_presenting(RenderConfig& cfg) { cfg.frame_generation = 0u; }
+void apply_benchmark_presenting(RenderConfig& cfg) noexcept { cfg.frame_generation = 0u; }
 
 }  // namespace galaxy::render
 

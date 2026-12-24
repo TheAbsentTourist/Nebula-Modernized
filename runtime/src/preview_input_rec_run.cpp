@@ -349,10 +349,10 @@ bool live_status(std::string& line) noexcept {
 }
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
-namespace galaxy::preview_input_rec::testing {
+namespace testing {
 namespace {
 
-galaxy::preview_rec::testing::EndedProbe* g_probe_out = nullptr;
+preview_rec::testing::EndedProbe* g_probe_out = nullptr;
 std::atomic<unsigned> g_ended_call_count{0u};
 
 void probe_preview_input_rec_ended(bool /*saved*/) noexcept {
@@ -371,7 +371,7 @@ void probe_preview_input_rec_ended(bool /*saved*/) noexcept {
 
 }  // namespace
 
-bool probe_abort_unlocks_before_ended(galaxy::preview_rec::testing::EndedProbe& out) noexcept {
+bool probe_abort_unlocks_before_ended(preview_rec::testing::EndedProbe& out) noexcept {
     out = {};
     if (running()) {
         return false;
@@ -399,7 +399,7 @@ bool probe_abort_unlocks_before_ended(galaxy::preview_rec::testing::EndedProbe& 
            !out.live_progress_in_ended;
 }
 
-}  // namespace galaxy::preview_input_rec::testing
+}  // namespace testing
 #endif
 
 }  // namespace galaxy::preview_input_rec

@@ -2033,16 +2033,6 @@ void set_slider(unsigned target) {
     }
 }
 
-// Closing: at once, or with changes not applied, after asking (apply them, discard them, or stay).
-void request_native_settings_close() {
-    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    if (pending_settings_changes() != 0u) {
-        s_settings_leave_asking = true;
-        return;
-    }
-    set_native_settings_visible(false);
-}
-
 bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad = false) {
     // A controller's Menu alone: F1's in the settings menu (it answers no question), Escape's everywhere else.
     if (key == galaxy::input::settings_pad::kKeyMenu) {
@@ -2233,7 +2223,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         const int launcher = galaxy::ui::launcher_view();
         const bool notice = launcher >= 0 && (static_cast<unsigned>(launcher) & galaxy::ui::LauncherModel::kNoticePage) != 0u;
         switch (ui::settings_key_route(visible ? settings_flow() : ui::SettingsFlow{}, ui::SettingsKey::F1, visible, notice)) {
-        case ui::SettingsKeyRoute::Close: request_native_settings_close(); break;
+        case ui::SettingsKeyRoute::Close: galaxy::render::request_native_settings_close(); break;
         case ui::SettingsKeyRoute::Open: set_native_settings_visible(true); break;
         case ui::SettingsKeyRoute::Done: close_import_page(s_settings_draft); break;
         case ui::SettingsKeyRoute::Back: close_mod_options(s_settings_draft); break;
@@ -2279,7 +2269,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             revert_display_settings();
             return true;
         }
-        request_native_settings_close();
+        galaxy::render::request_native_settings_close();
         return true;
     case VK_RETURN:
         if (was_down) {
@@ -8219,6 +8209,16 @@ void native_settings_reopen_held() {
     if (s_native_settings_visible.load(std::memory_order_relaxed) || !native_settings_asking()) return;
     s_native_settings_visible.store(true, std::memory_order_relaxed);
     std::cerr << "[settings] overlay open: its question waited through the boot" << std::endl;
+}
+
+// Closing: at once, or with changes not applied, after asking (apply them, discard them, or stay).
+void request_native_settings_close() {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    if (pending_settings_changes() != 0u) {
+        s_settings_leave_asking = true;
+        return;
+    }
+    set_native_settings_visible(false);
 }
 
 void native_settings_input(NativeSettingsInput input, int arg) {

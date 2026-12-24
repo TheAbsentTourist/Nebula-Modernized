@@ -58,7 +58,7 @@ void finish_capture(const std::filesystem::path& ppm_path) noexcept;
 void at_exit() noexcept;
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
-namespace galaxy::preview_rec::testing {
+namespace testing {
 struct EndedProbe {
     bool running_before_ended = false;
     bool run_mutex_free_in_ended = false;
@@ -67,7 +67,7 @@ struct EndedProbe {
     bool hold_thread_locked = false;
 };
 [[nodiscard]] bool probe_abort_unlocks_before_ended(EndedProbe& out) noexcept;
-}  // namespace galaxy::preview_rec::testing
+}  // namespace testing
 #endif
 
 }  // namespace galaxy::preview_rec
