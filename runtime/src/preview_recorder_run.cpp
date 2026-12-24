@@ -174,6 +174,7 @@ bool promote_clip(const std::filesystem::path& staging, const std::filesystem::p
 }
 
 void reset_run(Run& r) noexcept {
+    g_hide_scene_overlays.store(false, std::memory_order_release);
     r.options = {};
     r.phase = Phase::Reset;
     r.phase_frames = 0u;
@@ -263,6 +264,8 @@ void begin_clip(Run& r) {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
         g_capture_path.clear();
     }
+    g_hide_scene_overlays.store(true, std::memory_order_release);
+    galaxy::render::request_native_settings_close();
     r.phase = Phase::ApplyStart;
     r.phase_frames = 0u;
     log_phase("apply start pose");
@@ -300,6 +303,7 @@ FinishTail finish_run_prepare(bool complete) {
     tail.complete = complete;
     tail.log = complete ? "done" : stopping() ? "skipped" : "failed";
     const bool here = g_run.options.here;
+    g_hide_scene_overlays.store(false, std::memory_order_release);
     g_running.store(false, std::memory_order_release);
     {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
@@ -501,7 +505,6 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
             r.phase = Phase::Record;
             r.phase_frames = 0u;
             r.record_frame = 0u;
-            galaxy::render::request_native_settings_close();
             log_phase("record");
         }
         break;
@@ -588,12 +591,6 @@ bool holds_menus() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     return g_run.phase == Phase::Reset || g_run.phase == Phase::Title || g_run.phase == Phase::Travel ||
            g_run.phase == Phase::Arrive;
-}
-
-bool hides_scene_overlays() noexcept {
-    if (!running()) return false;
-    const std::lock_guard<std::mutex> lock(g_mutex);
-    return g_run.phase == Phase::Record;
 }
 
 void at_exit() noexcept {

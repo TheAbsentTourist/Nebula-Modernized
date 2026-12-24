@@ -14,6 +14,9 @@ namespace galaxy::preview_rec {
 inline std::atomic<bool> g_running{false};
 [[nodiscard]] inline bool running() noexcept { return g_running.load(std::memory_order_relaxed); }
 
+// Set while staging a clip (apply/warm/record): suppress settings UI and pointer in captured frames.
+inline std::atomic<bool> g_hide_scene_overlays{false};
+
 inline std::atomic<bool> g_stop_asked{false};
 inline void request_stop() noexcept {
     if (running()) g_stop_asked.store(true, std::memory_order_relaxed);
@@ -54,8 +57,10 @@ void note_play(bool play) noexcept;
 void finish_capture(const std::filesystem::path& ppm_path) noexcept;
 
 [[nodiscard]] bool holds_menus() noexcept;
-// True while gameplay clip frames are captured: hide host/game settings overlays and the Star Pointer in frames.
-[[nodiscard]] bool hides_scene_overlays() noexcept;
+// True while a clip is staged for capture: hide host/game settings overlays and the Star Pointer in frames.
+[[nodiscard]] inline bool hides_scene_overlays() noexcept {
+    return g_hide_scene_overlays.load(std::memory_order_relaxed);
+}
 
 void at_exit() noexcept;
 
