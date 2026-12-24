@@ -10,6 +10,8 @@
 #include "galaxy/render/host_window.h"
 #include "galaxy/ui/benchmark_menu.h"
 #include "galaxy/ui/hdr_calibration.h"
+#include "galaxy/preview_recorder_run.h"
+#include "galaxy/ui/preview_recorder_menu.h"
 #include "galaxy/ui/rich_text.h"
 #include "galaxy/launch_args.h"
 #include "galaxy/virtual_keys.h"
@@ -1762,6 +1764,9 @@ void set_native_settings_visible(bool visible) {
     }
     if (!visible) {
         ui::benchmark_menu::close();
+        if (!galaxy::preview_rec::running()) {
+            ui::preview_recorder_menu::close();
+        }
         ui::hdr_calibration::close();
         s_hdr_calibration_due = false;
         // A mod's request screen left unanswered is the player's no (services/mods.md 9, services/save.md 8).
@@ -2036,14 +2041,20 @@ void request_native_settings_close() {
 bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad = false) {
     // A controller's Menu alone: F1's in the settings menu (it answers no question), Escape's everywhere else.
     if (key == galaxy::input::settings_pad::kKeyMenu) {
-        const bool settings = s_native_settings_visible.load(std::memory_order_relaxed) && !galaxy::bench::running() &&
+        const bool settings = s_native_settings_visible.load(std::memory_order_relaxed) &&
+                              !galaxy::bench::running() && !galaxy::preview_rec::running() &&
                               !s_home_menu.visible.load(std::memory_order_acquire) &&
                               s_settings_drawn_by_game.load(std::memory_order_acquire);
         key = settings ? VK_F1 : VK_ESCAPE;
     }
     // A benchmark runs: its panel has the keys. Escape (a controller's B or Menu, Android's back) stops it; no menu
     // opens over it, and the game, which plays nothing then, gets no key.
-    if (galaxy::bench::running()) {
+    if (galaxy::preview_rec::running()) {
+        if (!was_down && key == VK_ESCAPE) galaxy::preview_rec::request_stop();
+        if (!from_pad) galaxy::host::note_keyboard_input();
+        s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+        return true;
+    } else if (galaxy::bench::running()) {
         if (!was_down && key == VK_ESCAPE) galaxy::bench::stop();
         if (!from_pad) galaxy::host::note_keyboard_input();
         s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
@@ -2146,7 +2157,10 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // with it; the questions take it and do nothing; the calibration and the benchmark's window leave it to the lock
     // below.
     if (s_native_settings_visible.load(std::memory_order_relaxed) &&
-        ((key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
+        ((key != VK_F1 &&
+          ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
+                                            accept)) ||
+         (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
          mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
                                                   show_controls_message)))) {
@@ -6070,6 +6084,7 @@ public:
         case ui::GeneralPageAction::CancelImport: cancel_saves_import(); break;
         case ui::GeneralPageAction::ExportSaves: start_saves_export(); break;
         case ui::GeneralPageAction::OpenSaveFolder: open_folder_in_explorer(galaxy::save_transfer::game_save_root()); break;
+        case ui::GeneralPageAction::RecordPreviews: (void)ui::preview_recorder_menu::request_start(); break;
         }
     }
     void step_import_target(unsigned file, int delta) const override {
@@ -6410,7 +6425,7 @@ constexpr std::size_t kInspectorPreviewBytesCap = 32u * 1024u * 1024u;
 struct InspectorPreview {
     std::string key;
     std::string state;
-    PreviewMedia media;
+    ui::PreviewMedia media;
     std::vector<std::shared_ptr<const NativeSettingsPicture>> sequence;
     std::shared_ptr<const NativeSettingsPicture> still;
     std::future<std::vector<std::shared_ptr<const NativeSettingsPicture>>> reading;
@@ -6426,7 +6441,7 @@ std::shared_ptr<const NativeSettingsPicture> read_inspector_picture(const std::f
 }
 
 std::vector<std::shared_ptr<const NativeSettingsPicture>> read_inspector_sequence(
-    const PreviewMedia& media, const std::shared_ptr<std::atomic<bool>>& cancel) {
+    const ui::PreviewMedia& media, const std::shared_ptr<std::atomic<bool>>& cancel) {
     std::vector<std::shared_ptr<const NativeSettingsPicture>> frames;
     std::size_t bytes = 0u;
     for (const std::filesystem::path& file : media.frames) {
@@ -6460,11 +6475,11 @@ void reset_inspector_preview() {
     s_inspector_preview = {};
 }
 
-SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
+ui::SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
                                               const std::vector<SettingsRow>& page, const bool page_tab,
                                               const std::vector<ControlsRowInfo>& controls,
                                               const RenderConfig& render, const RuntimeSettings& runtime) {
-    SettingsPagePreviewContext ctx;
+    ui::SettingsPagePreviewContext ctx;
     ctx.tab = tab;
     ctx.row = selected;
     ctx.render = &render;
@@ -6477,6 +6492,7 @@ SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
         const ControlsRowInfo& info = controls[selected];
         ctx.controls_row_kind = static_cast<unsigned>(info.kind);
         ctx.controls_scheme = s_controls_scheme;
+        ctx.controls_config = &s_controls_draft;
         std::string text = controls_row_text(info, {});
         if (const std::size_t colon = text.find(": "); colon != std::string::npos) {
             ctx.label = text.substr(0, colon);
@@ -6491,7 +6507,7 @@ SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selected,
             ctx.value = text.substr(colon + 2u);
         }
     }
-    return setting_preview_target(ctx);
+    return ui::setting_preview_target(ctx);
 }
 
 void append_graphics_vram_status(std::string& help, const RenderConfig& draft, const RenderFeatureCaps& caps) {
@@ -6502,19 +6518,19 @@ void append_graphics_vram_status(std::string& help, const RenderConfig& draft, c
     if (!help.empty()) {
         help += '\n';
     }
-    help += format_vram_usage_line(snap.usage_bytes, snap.budget_bytes);
+    help += ui::format_vram_usage_line(snap.usage_bytes, snap.budget_bytes);
     const auto [out_w, out_h] = settings_output_size(draft);
     const std::int64_t delta =
-        draft_scene_vram_delta(get_render_config_chosen(), draft, out_w, out_h, caps.msaa_max_samples);
-    help += format_vram_delta_suffix(delta);
+        ui::draft_scene_vram_delta(get_render_config_chosen(), draft, out_w, out_h, caps.msaa_max_samples);
+    help += ui::format_vram_delta_suffix(delta);
 }
 
 void fill_inspector_preview_picture(NativeSettingsView& view) {
-    if (s_inspector_preview.media.kind == PreviewMediaKind::Mp4 ||
-        s_inspector_preview.media.kind == PreviewMediaKind::None) {
+    if (s_inspector_preview.media.kind == ui::PreviewMediaKind::Mp4 ||
+        s_inspector_preview.media.kind == ui::PreviewMediaKind::None) {
         return;
     }
-    if (s_inspector_preview.media.kind == PreviewMediaKind::Still) {
+    if (s_inspector_preview.media.kind == ui::PreviewMediaKind::Still) {
         if (s_inspector_preview.still == nullptr) {
             if (s_inspector_preview.reading.valid() &&
                 s_inspector_preview.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -6525,12 +6541,12 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
                 const std::shared_ptr<std::atomic<bool>> cancel = s_inspector_preview.cancel;
                 s_inspector_preview.reading = std::async(
                     std::launch::async,
-                    [](PreviewMedia media, const std::shared_ptr<std::atomic<bool>>& flag) {
+                    [](ui::PreviewMedia media, const std::shared_ptr<std::atomic<bool>>& flag) {
                         std::vector<std::shared_ptr<const NativeSettingsPicture>> out;
                         if (flag != nullptr && flag->load(std::memory_order_relaxed)) {
                             return out;
                         }
-                        if (media.kind == PreviewMediaKind::Still && !media.still.empty()) {
+                        if (media.kind == ui::PreviewMediaKind::Still && !media.still.empty()) {
                             if (const std::shared_ptr<const NativeSettingsPicture> pic = read_inspector_picture(media.still)) {
                                 out.push_back(pic);
                             }
@@ -6585,7 +6601,7 @@ void update_inspector_preview(NativeSettingsView& view, const unsigned tab, cons
         reset_inspector_preview();
         return;
     }
-    const SettingPreviewTarget target =
+    const ui::SettingPreviewTarget target =
         inspector_preview_target(tab, selected, page, page_tab, controls, render, runtime);
     if (!target.valid()) {
         reset_inspector_preview();
@@ -6595,7 +6611,7 @@ void update_inspector_preview(NativeSettingsView& view, const unsigned tab, cons
         reset_inspector_preview();
         s_inspector_preview.key = target.key;
         s_inspector_preview.state = target.state;
-        s_inspector_preview.media = find_preview_media(preview_dir(target.key, target.state));
+        s_inspector_preview.media = ui::find_preview_media(ui::preview_dir(target.key, target.state));
         s_inspector_preview.frame_ms = 0u;
         s_inspector_preview.frame_index = 0u;
     }
@@ -7781,6 +7797,7 @@ NativeSettingsView build_native_settings_view() {
         }
     } else if (tab == kModsTab && fill_mod_question_view(view)) {
         // The mod page's ABOUT or REMOVE.
+    } else if (ui::preview_recorder_menu::fill(view)) {
     } else if (ui::hdr_calibration::fill(view)) {
         // The HDR calibration's steps.
     } else if (ui::benchmark_menu::fill(view)) {
@@ -7875,7 +7892,7 @@ bool native_settings_overlay_visible() noexcept {
 }
 
 bool native_menu_unified_pointer_active() noexcept {
-    if (galaxy::bench::running() || galaxy::ui::launcher_visible()) {
+    if (galaxy::bench::running() || galaxy::preview_rec::running() || galaxy::ui::launcher_visible()) {
         return false;
     }
     if (s_home_menu.visible.load(std::memory_order_acquire)) {
@@ -7903,7 +7920,7 @@ bool sharp_2d_requested() noexcept {
 }
 
 bool native_window_input_captured() noexcept {
-    return galaxy::bench::running() || s_native_settings_visible.load(std::memory_order_relaxed) ||
+    return galaxy::bench::running() || galaxy::preview_rec::running() || s_native_settings_visible.load(std::memory_order_relaxed) ||
         s_home_menu.visible.load(std::memory_order_relaxed) || galaxy::ui::launcher_visible() ||
         host_window::window_modal_active();
 }
@@ -8178,7 +8195,7 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up();
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up();
 }
 
 void native_settings_reopen_held() {
@@ -8212,6 +8229,16 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
         ui::hdr_calibration::close();
+        if (galaxy::preview_rec::running()) {
+            if (!native_settings_asking()) {
+                galaxy::preview_rec::request_stop();
+                (void)handle_native_settings_key(VK_ESCAPE, false, true);
+            } else {
+                s_settings_held = true;
+                s_native_settings_visible.store(false, std::memory_order_relaxed);
+            }
+            return;
+        }
         if (!native_settings_asking()) {
             (void)handle_native_settings_key(VK_ESCAPE, false, true);
             return;
@@ -8247,7 +8274,8 @@ void native_settings_input(NativeSettingsInput input, int arg) {
     }
     // The page and its rows wait while a question is up (keep the display? leave without applying?).
     if (!visible || s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
-        restart_asking() || vendor_prompting() || mod_question_up() || ui::benchmark_menu::up() || ui::hdr_calibration::up()) {
+        restart_asking() || vendor_prompting() || mod_question_up() || ui::benchmark_menu::up() ||
+        ui::preview_recorder_menu::up() || ui::hdr_calibration::up()) {
         return;
     }
     switch (input) {

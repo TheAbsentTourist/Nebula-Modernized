@@ -240,6 +240,9 @@ galaxy_test(galaxy_video_memory_snapshot_tests SOURCES ${render_src}/video_memor
     ${render_src}/video_memory_snapshot.cpp)
 galaxy_test(galaxy_setting_previews_tests SOURCES ${rt}/ui/setting_previews_tests.cpp ${rt}/ui/setting_previews.cpp
     LIBS galaxy_runtime_settings)
+galaxy_test(galaxy_preview_recorder_tests SOURCES ${rt}/ui/preview_recorder_tests.cpp ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/setting_previews.cpp
+    LIBS galaxy_runtime_settings)
 # The game thread's place in the render queue (header-only).
 galaxy_test(galaxy_render_queue_tests SOURCES ${render_src}/render_queue_tests.cpp)
 # The vsync grid the Android and Apple display clocks run the game's frames on (header-only).

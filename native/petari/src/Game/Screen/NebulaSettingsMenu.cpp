@@ -315,6 +315,10 @@ namespace {
          {KeyUndo, KeyApply, KeyPress, KeyBack}, QuestionSendable},
         // The HDR calibration's steps over the game: a title and what to do, then the level over its slider
         // (fillHdr, placeHdr).
+        {NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, "PreviewRecording", "PreviewRecording", 1,
+         {"SettingsChoiceSkip", nullptr, nullptr},
+         {NEBULA_SETTINGS_CLOSE, 0, 0},
+         {KeyBack, 0, 0}},
         {NEBULA_SETTINGS_STATUS_HDR_CALIBRATION, "SettingsHdrPeak", "SettingsHdrPeak", 2,
          {"SettingsChoiceNext", "SettingsChoiceCancel", nullptr},
          {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
@@ -2860,6 +2864,10 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         fillHdr(rView, rQuestion);
         return;
     }
+    if (rView.status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
+        fillLongQuestion(rView, rQuestion);
+        return;
+    }
     if (rView.status == NEBULA_SETTINGS_STATUS_LICENSE || rView.status == NEBULA_SETTINGS_STATUS_MOD_ABOUT) {
         static MR::GrowBuffer< char16_t > shown;
         MR::Text16 pageText;
@@ -3441,6 +3449,12 @@ void NebulaSettingsScreen::fillLongQuestion(const NebulaSettingsView& rView, con
         pParts[0] = "Diag.Sent";
         pParts[1] = "Diag.SentThanks";
         parts = 2;
+    } else if (status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
+        pParts[0] = "PreviewRecording";
+        if (rView.status_text != nullptr && rView.status_text[0] != 0) {
+            pDetail = rView.status_text;
+        }
+        parts = 1;
     } else {
         // Failed: that it failed, why, and the error as the sending reported it.
         const s32 why = rView.status_number & 0xFF;
@@ -5431,7 +5445,7 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
             const f32 h = static_cast< f32 >(mInspectorPictureHeight);
             f32 scale = textW / w < picRoom / h ? textW / w : picRoom / h;
             pPic->mSize = Ui::Size(w * scale, h * scale);
-            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.x * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
+            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.width * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
         } else {
             pPic->SetVisible(false);
         }
@@ -5608,7 +5622,8 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     // The on-screen controls are arranged over the picture, the HDR calibration's levels set on it: their window alone,
     // the page hidden.
     const bool arranging = rView.status == NEBULA_SETTINGS_STATUS_ARRANGE;
-    mPage->SetVisible(!arranging && rView.status != NEBULA_SETTINGS_STATUS_HDR_CALIBRATION);
+    mPage->SetVisible(!arranging && rView.status != NEBULA_SETTINGS_STATUS_HDR_CALIBRATION &&
+                      rView.status != NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING);
     mTitle->mTranslate = Vec3f(mLeft + 2.0f, textCentre(mTitleY, cTitleSize), 0.0f);
 
     // The pages' buttons share the window's width; a word too long for its button is narrowed, then cut, to fit.

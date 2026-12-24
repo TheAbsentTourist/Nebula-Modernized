@@ -55,6 +55,7 @@ struct SettingsPagePreviewContext {
     bool heading = false;
     const galaxy::render::RenderConfig* render = nullptr;
     const RuntimeSettings* runtime = nullptr;
+    const galaxy::input::ControlsConfig* controls_config = nullptr;
     unsigned controls_row_kind = 0u;  // ControlsRow as unsigned when tab is Controls
     galaxy::input::ControlScheme controls_scheme = galaxy::input::ControlScheme::Xbox;
 };

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// In-process local setting preview recording (blank save, galaxy travel, staged clips). Does not write player settings or saves.
+#pragma once
+
+#include "galaxy/ui/preview_recorder.h"
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace galaxy::preview_rec {
+
+inline std::atomic<bool> g_running{false};
+[[nodiscard]] inline bool running() noexcept { return g_running.load(std::memory_order_relaxed); }
+
+inline std::atomic<bool> g_stop_asked{false};
+inline void request_stop() noexcept {
+    if (running()) g_stop_asked.store(true, std::memory_order_relaxed);
+}
+[[nodiscard]] inline bool stopping() noexcept { return g_stop_asked.load(std::memory_order_relaxed); }
+
+struct LiveProgress {
+    std::size_t clip_index = 0u;
+    std::size_t clip_count = 0u;
+    galaxy::ui::preview_recorder::ClipTarget clip;
+    std::string line;
+};
+
+[[nodiscard]] bool live_progress(LiveProgress& out) noexcept;
+
+struct Options {
+    bool here = false;  // running game: reset to title and restore player saves when done
+    void (*ended)(bool complete) = nullptr;
+};
+
+[[nodiscard]] bool start(const Options& options);
+[[nodiscard]] bool take_reset() noexcept;
+void reset_done() noexcept;
+
+[[nodiscard]] int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capacity, std::int32_t* star);
+void scene_started() noexcept;
+void note_play(bool play) noexcept;
+
+[[nodiscard]] std::int32_t save_request(int op, std::string_view name, void* buffer, std::uint32_t size,
+                                         std::uint32_t* length) noexcept;
+
+[[nodiscard]] galaxy::host::controls::NativeInputScriptOverlay controls(std::uint64_t frame) noexcept;
+
+// Render thread: path for the next backbuffer PPM capture, or empty (consumes the pending path).
+[[nodiscard]] std::string capture_ppm_path() noexcept;
+// Game thread after wait_picture_files: finish the capture at `ppm_path`.
+void finish_capture(const std::filesystem::path& ppm_path) noexcept;
+
+[[nodiscard]] bool holds_menus() noexcept;
+
+void at_exit() noexcept;
+
+}  // namespace galaxy::preview_rec
