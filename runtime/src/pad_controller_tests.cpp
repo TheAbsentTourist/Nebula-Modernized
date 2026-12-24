@@ -847,10 +847,15 @@ void test_device_list() {
     expect(label_of(list, 1) == "Xbox controller", "Xbox first, no link named");
     expect(label_of(list, 2) == "DualSense 1 (Bluetooth)" && label_of(list, 3) == "DualSense 2 (USB)",
            "two controllers of one model are numbered by slot");
-    expect(label_of(list, 4) == "Steam Controller (wireless)", "wireless link");
+    expect(label_of(list, 4) == "Steam Controller", "2026 Steam Controller: wireless receiver needs no link suffix");
     expect(!list.entries[0].active && !list.entries[1].active && !list.entries[2].active && list.entries[3].active &&
                !list.entries[4].active,
            "the active controller is marked");
+    const std::array<ControllerInfo, 1> classic2015{
+        controller(ControlScheme::Steam, 0, ControllerLink::Wireless, "Steam Controller (2015)"),
+    };
+    build_device_list(classic2015, std::nullopt, list);
+    expect(label_of(list, 1) == "Steam Controller (2015) (wireless)", "2015 Steam Controller keeps the link suffix");
     expect(list.entries[3].key == DeviceKey{ControlScheme::PlayStation, 1}, "entries carry scheme and slot");
 
     build_device_list(mixed, DeviceKey{ControlScheme::Keyboard, kKeyboardSlot}, list);
