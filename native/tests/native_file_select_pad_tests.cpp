@@ -25,14 +25,19 @@ bool test_step_slot_index() {
 }
 
 bool test_layout_positions() {
-    Vec3f a;
-    Vec3f b;
-    NebulaFileSelectLayout::itemPosition(0, a);
-    NebulaFileSelectLayout::itemPosition(1, b);
-    bool ok = expect(a.x < b.x, "slot 1 is left of slot 2");
-    Vec3f c;
-    NebulaFileSelectLayout::itemPosition(2, c);
-    ok = expect(c.z < a.z, "slot 3 is below slot 1 in depth");
+    Vec3f topLeft;
+    Vec3f topRight;
+    NebulaFileSelectLayout::itemPosition(0, topLeft);
+    NebulaFileSelectLayout::itemPosition(1, topRight);
+    bool ok = expect(topLeft.x < topRight.x, "slot 1 is left of slot 2");
+    ok = expect(topLeft.z > 0.0f && topRight.z > 0.0f, "top row is in +Z");
+    Vec3f midLeft;
+    NebulaFileSelectLayout::itemPosition(2, midLeft);
+    ok = expect(midLeft.z == 0.0f, "middle row is centered on Z");
+    ok = expect(midLeft.z < topLeft.z, "slot 3 is below slot 1 in depth");
+    Vec3f bottomRight;
+    NebulaFileSelectLayout::itemPosition(5, bottomRight);
+    ok = expect(bottomRight.z < 0.0f, "bottom row is in -Z");
     return ok;
 }
 }  // namespace

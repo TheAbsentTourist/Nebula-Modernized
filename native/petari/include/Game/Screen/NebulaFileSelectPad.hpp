@@ -10,6 +10,7 @@ namespace NebulaFileSelectPad {
 bool hidePointerMoveBanner();
 
 void offerCornerButtons(NebulaFileSelectButton* pQuit, NebulaFileSelectButton* pSettings);
-void applyOrderedSlotNavigation(FileSelector* pSelector);
+// After file targets are offered: ordered grid navigation, point candidate, corner moves.
+void updateMenuFocus(FileSelector* pSelector);
 void handlePadShortcuts(FileSelector* pSelector);
 };  // namespace NebulaFileSelectPad

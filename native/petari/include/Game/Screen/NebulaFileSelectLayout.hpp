@@ -7,14 +7,15 @@
 namespace NebulaFileSelectLayout {
 inline constexpr s32 kSlotCount = 6;
 inline constexpr s32 kColumns = 2;
-inline constexpr f32 kColSpacing = 3400.0f;
-inline constexpr f32 kRowSpacing = 3800.0f;
+// Centered in the original ring footprint (radius 5000): z in about [-4200, +4200].
+inline constexpr f32 kColHalf = 2400.0f;
+inline constexpr f32 kRowStep = 4200.0f;
 
 inline void itemPosition(s32 slotIndex, Vec3f& rPosition) noexcept {
     const s32 row = slotIndex / kColumns;
     const s32 col = slotIndex % kColumns;
-    const f32 x = (col == 0 ? -0.5f : 0.5f) * kColSpacing * 2.0f;
-    const f32 z = static_cast< f32 >(2 - row) * kRowSpacing;
+    const f32 x = (col == 0 ? -1.0f : 1.0f) * kColHalf;
+    const f32 z = static_cast< f32 >(1 - row) * kRowStep;
     rPosition.set(x, 0.0f, z);
 }
 

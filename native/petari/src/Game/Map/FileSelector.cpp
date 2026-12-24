@@ -398,51 +398,7 @@ void FileSelector::offerFilesToMenuFocus() {
             NebulaMenuFocus::offerTarget(pItem, screen);
         }
     }
-    if (!NebulaMenuFocus::isActive() || !isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
-        mFocusWanted = nullptr;
-    }
-    if (!NebulaMenuFocus::isActive()) {
-        return;
-    }
-    mPointCandidate = nullptr;
-    for (int i = 0; i < mItems->getObjNum(); i++) {
-        FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
-        if (NebulaMenuFocus::isTargetFocused(pItem)) {
-            mPointCandidate = pItem;
-        }
-    }
-
-    // Up from a file at the top: the nearer of Quit (top left) and Settings (top right), in the top a file's
-    // information holds. The information goes (no file is pointed at), the buttons show, the highlight moves to it.
-    // Another press first keeps the files.
-    if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) && mPointCandidate != nullptr &&
-        NebulaMenuFocus::getUnmovedPress() == NebulaMenuFocus::Direction_Up) {
-        // Left or right of the files' middle, as they are on screen.
-        f32 sumX = 0.0f;
-        s32 count = 0;
-        f32 candidateX = 0.0f;
-        for (int i = 0; i < mItems->getObjNum(); i++) {
-            FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
-            Vec2f screen;
-            if (MR::calcScreenPosition(&screen, pItem->mPosition)) {
-                sumX += screen.x;
-                count++;
-                if (pItem == mPointCandidate) {
-                    candidateX = screen.x;
-                }
-            }
-        }
-        mFocusWanted = count > 0 && candidateX > sumX / static_cast< f32 >(count) ? mSettingsButton : mQuitButton;
-    } else if (NebulaMenuFocus::getPress() != NebulaMenuFocus::Direction_None) {
-        mFocusWanted = nullptr;
-    }
-    if (mFocusWanted != nullptr) {
-        mPointCandidate = nullptr;
-        if (mFocusWanted->takeMenuFocus()) {
-            mFocusWanted = nullptr;
-        }
-    }
-    NebulaFileSelectPad::applyOrderedSlotNavigation(this);
+    NebulaFileSelectPad::updateMenuFocus(this);
 }
 
 // The quit question; true while it holds the file select.

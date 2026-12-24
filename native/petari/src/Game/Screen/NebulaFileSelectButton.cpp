@@ -216,11 +216,20 @@ void NebulaFileSelectButton::padDecide() {
 }
 
 void NebulaFileSelectButton::setLabelWithPadHint() {
+    Ui::Pane* pTextParent = MR::getPane(this, "StartButtonTxt");
+    if (pTextParent == nullptr) {
+        return;
+    }
+    const char16_t* pWords = mRole == Role_Settings ? getSettingsLabel() : getQuitLabel();
+    if (pWords == nullptr || pWords[0] == 0) {
+        MR::setTextBoxMessageRecursive(this, "StartButtonTxt", pWords);
+        return;
+    }
     TextRunBuffer label;
     const s32 glyph = mRole == Role_Settings ? cGlyphPlus : cGlyphB;
     label.addTag(MessageTagGroup_Picture, static_cast< u16 >(glyph - '0'), nullptr, 0);
     label.addCode(u' ');
-    label.addUnits(mRole == Role_Settings ? getSettingsLabel() : getQuitLabel());
+    label.addUnits(pWords);
     MR::setTextBoxMessageRecursive(this, "StartButtonTxt", label.view());
 }
 

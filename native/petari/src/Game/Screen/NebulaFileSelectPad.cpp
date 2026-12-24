@@ -1,15 +1,14 @@
 #include "Game/Screen/NebulaFileSelectPad.hpp"
 
+#include "Game/LiveActor/Nerve.hpp"
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
-#include "Game/Screen/NebulaSettingsMenu.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
-#include "Game/Util/StarPointerUtil.hpp"
 #include <nebula_game_api.h>
 
 namespace {
@@ -32,13 +31,13 @@ namespace {
         return static_cast< FileSelectItem* >(pSelector->mItems->getActor(slotIndex));
     }
 
-    FileSelectItem* focusedSlotItem(FileSelector* pSelector) {
-        if (!NebulaMenuFocus::isActive()) {
+    FileSelectItem* itemForFocusKey(const FileSelector* pSelector, const void* pKey) {
+        if (pSelector->mItems == nullptr || pKey == nullptr) {
             return nullptr;
         }
         for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
             FileSelectItem* pItem = static_cast< FileSelectItem* >(pSelector->mItems->getActor(i));
-            if (NebulaMenuFocus::isTargetFocused(pItem)) {
+            if (pItem == pKey) {
                 return pItem;
             }
         }
@@ -55,6 +54,53 @@ namespace {
         }
         return MR::isConnectedInput(PLAYER_1);
     }
+
+    bool cornerButtonReady(const NebulaFileSelectButton* pButton) {
+        return pButton != nullptr && pButton->getButton() != nullptr && !pButton->getButton()->isHidden();
+    }
+
+    void applyOrderedMove(FileSelector* pSelector, const NebulaMenuFocus::Direction press, const void* pBefore) {
+        NebulaFileSelectButton* const pQuit = pSelector->mQuitButton;
+        NebulaFileSelectButton* const pSettings = pSelector->mSettingsButton;
+        if (pQuit != nullptr && pBefore == pQuit->getButton()) {
+            if (press == NebulaMenuFocus::Direction_Down) {
+                FileSelectItem* pSlot = itemAtSlot(pSelector, 0);
+                if (pSlot != nullptr) {
+                    NebulaMenuFocus::setTargetFocus(pSlot);
+                }
+            }
+            return;
+        }
+        if (pSettings != nullptr && pBefore == pSettings->getButton()) {
+            if (press == NebulaMenuFocus::Direction_Down) {
+                FileSelectItem* pSlot = itemAtSlot(pSelector, 1);
+                if (pSlot != nullptr) {
+                    NebulaMenuFocus::setTargetFocus(pSlot);
+                }
+            }
+            return;
+        }
+
+        FileSelectItem* const pBeforeItem = itemForFocusKey(pSelector, pBefore);
+        if (pBeforeItem == nullptr) {
+            return;
+        }
+        const s32 from = slotIndexOfItem(pSelector, pBeforeItem);
+        if (from < 0) {
+            return;
+        }
+        const s32 to = NebulaFileSelectLayout::stepSlotIndex(from, press);
+        if (to >= 0) {
+            FileSelectItem* pNext = itemAtSlot(pSelector, to);
+            if (pNext != nullptr && !pNext->mIsInvalidateSelect) {
+                NebulaMenuFocus::setTargetFocus(pNext);
+            }
+            return;
+        }
+        if (press == NebulaMenuFocus::Direction_Up && from <= 1) {
+            NebulaMenuFocus::setTargetFocus(pBeforeItem);
+        }
+    }
 };  // namespace
 
 namespace NebulaFileSelectPad {
@@ -69,39 +115,67 @@ bool hidePointerMoveBanner() {
 }
 
 void offerCornerButtons(NebulaFileSelectButton* pQuit, NebulaFileSelectButton* pSettings) {
-    if (pQuit != nullptr) {
+    if (cornerButtonReady(pQuit)) {
         pQuit->offerMenuFocus();
     }
-    if (pSettings != nullptr) {
+    if (cornerButtonReady(pSettings)) {
         pSettings->offerMenuFocus();
     }
 }
 
-void applyOrderedSlotNavigation(FileSelector* pSelector) {
-    const Direction press = NebulaMenuFocus::getPress();
-    if (press == Direction_None) {
+void updateMenuFocus(FileSelector* pSelector) {
+    if (!NebulaMenuFocus::isActive() || !pSelector->isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
+        pSelector->mFocusWanted = nullptr;
         return;
     }
-    FileSelectItem* pFocused = focusedSlotItem(pSelector);
-    if (pFocused == nullptr) {
-        return;
+
+    const NebulaMenuFocus::Direction press = NebulaMenuFocus::getPress();
+    if (press != NebulaMenuFocus::Direction_None) {
+        applyOrderedMove(pSelector, press, NebulaMenuFocus::getFocusBeforePress());
     }
-    const s32 from = slotIndexOfItem(pSelector, pFocused);
-    const s32 to = NebulaFileSelectLayout::stepSlotIndex(from, press);
-    if (to < 0) {
-        return;
+
+    pSelector->mPointCandidate = nullptr;
+    const bool quitFocused = pSelector->mQuitButton != nullptr && NebulaMenuFocus::isFocused(pSelector->mQuitButton->getButton());
+    const bool settingsFocused =
+        pSelector->mSettingsButton != nullptr && NebulaMenuFocus::isFocused(pSelector->mSettingsButton->getButton());
+    if (!quitFocused && !settingsFocused) {
+        for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
+            FileSelectItem* pItem = static_cast< FileSelectItem* >(pSelector->mItems->getActor(i));
+            if (NebulaMenuFocus::isTargetFocused(pItem)) {
+                pSelector->mPointCandidate = pItem;
+            }
+        }
     }
-    FileSelectItem* pNext = itemAtSlot(pSelector, to);
-    if (pNext != nullptr && !pNext->mIsInvalidateSelect) {
-        NebulaMenuFocus::setTargetFocus(pNext);
+
+    if (pSelector->mPointCandidate != nullptr && press == NebulaMenuFocus::Direction_Up) {
+        const s32 idx = slotIndexOfItem(pSelector, pSelector->mPointCandidate);
+        if (idx == 0) {
+            pSelector->mFocusWanted = pSelector->mQuitButton;
+        } else if (idx == 1) {
+            pSelector->mFocusWanted = pSelector->mSettingsButton;
+        } else {
+            pSelector->mFocusWanted = nullptr;
+        }
+    } else if (press != NebulaMenuFocus::Direction_None) {
+        pSelector->mFocusWanted = nullptr;
+    }
+
+    if (pSelector->mFocusWanted != nullptr) {
+        pSelector->mPointCandidate = nullptr;
+        if (pSelector->mFocusWanted->takeMenuFocus()) {
+            pSelector->mFocusWanted = nullptr;
+        }
     }
 }
 
 void handlePadShortcuts(FileSelector* pSelector) {
+    if (!pSelector->isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
+        return;
+    }
     if (pSelector->mIsAskingQuit || pSelector->mSettingsFrames >= 0) {
         return;
     }
-    if (pSelector->mQuitButton == nullptr || pSelector->mQuitButton->getButton()->isHidden()) {
+    if (!cornerButtonReady(pSelector->mQuitButton) || !cornerButtonReady(pSelector->mSettingsButton)) {
         return;
     }
     if (!controllerPrefersPadNavigation()) {
