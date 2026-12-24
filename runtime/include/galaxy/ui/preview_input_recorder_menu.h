@@ -2,6 +2,7 @@
 #pragma once
 
 #include "galaxy/render_api.h"
+#include "galaxy/ui/preview_recorder.h"
 
 namespace galaxy::ui::preview_input_recorder_menu {
 

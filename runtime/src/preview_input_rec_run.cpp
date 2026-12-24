@@ -64,6 +64,21 @@ void restore_settings() {
     g_state.settings_held = false;
 }
 
+void reset_state(State& state) noexcept {
+    state.options = {};
+    state.phase = Phase::Travel;
+    state.phase_frames = 0u;
+    state.script = {};
+    state.record_frame = 0u;
+    state.arrived = false;
+    state.play = false;
+    state.settings_held = false;
+    state.begin_record_asked = false;
+    state.chosen = {};
+    state.runtime = {};
+    state.saves.clear();
+}
+
 bool save_script() noexcept {
     if (g_state.script.keys.empty()) {
         return false;
@@ -101,7 +116,7 @@ bool start(const Options& options) {
     if (running()) {
         return false;
     }
-    g_state = {};
+    reset_state(g_state);
     g_state.options = options;
     g_state.script.target = options.target;
     g_state.script.scene = galaxy::ui::preview_recorder::default_record_scene();
@@ -109,7 +124,6 @@ bool start(const Options& options) {
     RuntimeSettings settings = get_runtime_settings();
     galaxy::ui::preview_recorder::apply_movement_toggle(settings, g_state.script.target);
     set_runtime_settings(settings);
-    g_state.saves.clear();
     g_state.phase = Phase::Reset;
     g_resets_asked.store(1u, std::memory_order_release);
     g_running.store(true, std::memory_order_release);
