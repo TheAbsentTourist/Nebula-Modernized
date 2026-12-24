@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 186u
+#define NEBULA_GAME_API_VERSION 187u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -1315,6 +1315,8 @@ typedef struct NebulaHostServices {
        host; on READ the game fills `pose` and calls preview_scene_pose_read_done. */
     int (*preview_scene_pose_poll)(void* user, NebulaPreviewScenePose* pose);
     void (*preview_scene_pose_read_done)(void* user, const NebulaPreviewScenePose* pose);
+    /* Whole settings-list rows the game just laid out (NebulaSettingsScreen::arrange); for host pad-scroll clamping. */
+    void (*settings_list_visible_rows)(void* user, uint32_t rows);
 } NebulaHostServices;
 
 enum {

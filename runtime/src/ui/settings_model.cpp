@@ -90,11 +90,11 @@ std::string game_language_name(std::string_view language) {
 }
 
 // Rows the panel shows at once; longer pages scroll.
-unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count) {
-    if (count <= kNativeSettingsVisibleRows) return 0u;
+unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count, unsigned visible_rows) {
+    if (count <= visible_rows) return 0u;
     if (selected < first) first = selected;
-    if (selected >= first + kNativeSettingsVisibleRows) first = selected + 1u - kNativeSettingsVisibleRows;
-    return std::min(first, count - kNativeSettingsVisibleRows);
+    if (selected >= first + visible_rows) first = selected + 1u - visible_rows;
+    return std::min(first, count - visible_rows);
 }
 
 float step_gain(float current, int delta) {

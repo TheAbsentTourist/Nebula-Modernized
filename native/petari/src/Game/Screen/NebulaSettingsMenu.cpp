@@ -46,6 +46,7 @@
 #include "Game/System/NebulaInput.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/System/NebulaHost.hpp"
+#include "galaxy/ui/controls_settings_layout.h"
 #include "galaxy/ui/settings_list_scroll.h"
 #include "Game/Render/RenderTexture.hpp"
 #include <nebula_cooked_texture.h>
@@ -2525,6 +2526,8 @@ void NebulaSettingsScreen::arrange(bool narrowest) {
     const f32 listFoot = mStatusY + cFooterSize * 0.5f + 8.0f;
     const f32 listRoom = mListTop - listFoot;
     mListBottom = mListTop - cRowHeight * static_cast< s32 >(listRoom / cRowHeight);
+    NebulaHost::settingsListVisibleRows(
+        static_cast< u32 >(galaxy::ui::settings_list_whole_row_count(mListTop, mListBottom)));
 
     mDim->mSize = Ui::Size(mWidth * 1.5f, mHeight * 1.5f);
     mPanel->mSize = Ui::Size(mPanelWidth, mPanelHeight);

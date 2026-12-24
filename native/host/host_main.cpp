@@ -3126,6 +3126,14 @@ uint32_t svc_layer_2d_lines(void*) {
 #endif
 }
 
+void svc_settings_list_visible_rows(void*, uint32_t rows) {
+#if defined(NEBULA_HOST_RENDERER)
+    galaxy::render::note_settings_list_visible_rows(rows);
+#else
+    (void)rows;
+#endif
+}
+
 // The game asks while it could pause: 1 once per request.
 int svc_take_pause_request(void*) {
     return gPauseRequest.exchange(false, std::memory_order_acq_rel) ? 1 : 0;
@@ -8025,6 +8033,7 @@ int main(int argc, char** argv) {
     services.orbit_game_look = nebula_orbit_game_look;
     services.preview_scene_pose_poll = svc_preview_scene_pose_poll;
     services.preview_scene_pose_read_done = svc_preview_scene_pose_read_done;
+    services.settings_list_visible_rows = svc_settings_list_visible_rows;
     services.model_register = svc_model_register;
     services.model_free = svc_model_free;
     services.mesh_register = svc_mesh_register;

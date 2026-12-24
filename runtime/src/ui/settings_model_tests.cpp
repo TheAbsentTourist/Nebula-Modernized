@@ -71,8 +71,9 @@ int main() {
         check(config.max_fps == 0, "with VSync, Unlimited becomes the display's rate");
         FrameRateCaps fixed{240, true, true, false, 2};
         check(interpolation_targets(Interpolation::kFrameGeneration, fixed) == std::vector<unsigned>{120, 0}, "fixed generation whole multiples");
-        check(native_settings_first_row(0, 9, 12) == 1, "scroll selected row into view");
-        check(native_settings_first_row(3, 1, 12) == 1, "scroll backwards");
+        constexpr unsigned kVisible = 9u;
+        check(native_settings_first_row(0, 9, 12, kVisible) == 1, "scroll selected row into view");
+        check(native_settings_first_row(3, 1, 12, kVisible) == 1, "scroll backwards");
         check(quality_render_fraction(0) == 1.0f && quality_render_fraction(3) == 0.5f, "render fraction by quality");
         check(quality_render_fraction(5) == 1.0f / 1.3f && quality_render_fraction(9) == 1.0f / 1.3f, "ultra quality, the last");
         auto row = button_row("actions", {"ONE", "TWO"}, {}, "help");

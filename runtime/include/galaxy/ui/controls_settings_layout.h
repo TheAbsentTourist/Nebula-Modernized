@@ -55,18 +55,19 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
 }
 
 // First row index shown after a right-stick scroll (mScrollTarget -= wheel in the game menu).
-[[nodiscard]] inline float advance_first_visible_row(float first_visible, float row_delta, unsigned row_count) noexcept {
-    if (row_count <= kNativeSettingsVisibleRows) {
+[[nodiscard]] inline float advance_first_visible_row(float first_visible, float row_delta, unsigned row_count,
+                                                     unsigned visible_rows) noexcept {
+    if (row_count <= visible_rows) {
         return 0.0f;
     }
-    const float max_first = static_cast<float>(row_count - kNativeSettingsVisibleRows);
+    const float max_first = static_cast<float>(row_count - visible_rows);
     return std::clamp(first_visible - row_delta, 0.0f, max_first);
 }
 
 // Whole row indices fully inside the list viewport when `first_visible` rows are scrolled above the top edge
 // (same row-scroll space as mScrollTarget / cRowHeight in NebulaSettingsMenu::placeRows).
 [[nodiscard]] inline std::pair<unsigned, unsigned> pad_fully_visible_row_indices(
-    float first_visible, unsigned row_count, unsigned visible_rows = kNativeSettingsVisibleRows) noexcept {
+    float first_visible, unsigned row_count, unsigned visible_rows) noexcept {
     if (row_count == 0u) {
         return {0u, 0u};
     }
@@ -88,14 +89,15 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
 // Keeps `selected` on a selectable row inside the pad scroll window; unchanged when still visible.
 template <typename IsHeading>
 [[nodiscard]] inline unsigned clamp_selected_to_pad_visible_window(unsigned selected, float first_visible,
-                                                                     unsigned row_count, IsHeading is_heading) noexcept {
+                                                                     unsigned row_count, unsigned visible_rows,
+                                                                     IsHeading is_heading) noexcept {
     if (row_count == 0u) {
         return 0u;
     }
-    if (row_count <= kNativeSettingsVisibleRows) {
+    if (row_count <= visible_rows) {
         return selected;
     }
-    const auto [first, last] = pad_fully_visible_row_indices(first_visible, row_count);
+    const auto [first, last] = pad_fully_visible_row_indices(first_visible, row_count, visible_rows);
     if (selected >= first && selected <= last) {
         return selected;
     }
@@ -118,6 +120,16 @@ template <typename IsHeading>
     return selected;
 }
 }  // namespace settings_pad_scroll
+
+// Whole rows the settings list shows at once (NebulaSettingsScreen::arrange, listRoom / cRowHeight).
+[[nodiscard]] inline unsigned settings_list_whole_row_count(float list_top, float list_bottom) noexcept {
+    const float list_room = list_top - list_bottom;
+    if (list_room < settings_pad_scroll::kMenuRowHeightLayout) {
+        return 1u;
+    }
+    return static_cast<unsigned>(
+        static_cast<std::int32_t>(list_room / settings_pad_scroll::kMenuRowHeightLayout));
+}
 
 // Settings list scrollbar: one layout for draw and hit-test (NebulaSettingsMenu placeRows / readPointer).
 }  // namespace galaxy::ui
