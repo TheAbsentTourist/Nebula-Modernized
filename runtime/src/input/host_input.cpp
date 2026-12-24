@@ -17,6 +17,7 @@
 #include "galaxy/input/key_positions_win32.h"
 #include "galaxy/input/keyboard_state.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
 #include "galaxy/rumble.h"
 #include "galaxy/tilt.h"
@@ -1210,7 +1211,9 @@ galaxy::input::PlayerInput build_live_input(
         }
     }
     const bool capture_finished = service_binding_capture(live_pads);
-    (void)route_native_settings_pads(live_pads, capture_finished);
+    if (!galaxy::preview_input_rec::gameplay_input_active()) {
+        (void)route_native_settings_pads(live_pads, capture_finished);
+    }
     if (!controller_mode_polls) {
         for (LivePad& pad : live_pads) {
             pad = {};
@@ -1247,7 +1250,8 @@ galaxy::input::PlayerInput build_live_input(
     frame.allow_absolute_pointer = allow_absolute_pointer;
     frame.drop_injected = drop_injected;
     frame.context = play_context;
-    frame.host_menu = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
+    const bool settings_overlay = galaxy::render::native_settings_overlay_visible() && !galaxy::preview_input_rec::gameplay_input_active();
+    frame.host_menu = settings_overlay || galaxy::render::home_menu_visible();
     frame.tilt_section = tilt_section;
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused);
@@ -1265,6 +1269,13 @@ galaxy::input::PlayerInput build_live_input(
         } else if (galaxy::input::scheme_uses_hid(scheme) && slot < kMaxHidPads) {
             g_rumble_host.target = {RumbleTarget::Kind::Hid, slot, scheme};
         }
+    }
+    // Input scripts record per-frame look deltas from look_turn (stick/mouse/gyro), not orbit_game_look::on alone.
+    if (galaxy::preview_input_rec::running()) {
+        galaxy::preview_input_rec::note_player_input(
+            result.input.stick_x, result.input.stick_y, galaxy::input::button_bits(result.input.buttons),
+            result.frame_look ? result.frame_look_yaw_deg : 0.0f, result.frame_look ? result.frame_look_pitch_deg : 0.0f,
+            result.frame_look);
     }
     return result.input;
 }

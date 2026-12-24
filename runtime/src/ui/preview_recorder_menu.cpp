@@ -35,9 +35,11 @@ bool fill(render::NativeSettingsView& view) {
     galaxy::preview_rec::LiveProgress progress;
     if (!galaxy::preview_rec::live_progress(progress)) {
         view.status = render::NativeSettingsStatus::PreviewRecording;
-        view.status_text = "Recording previews";
+        view.scene_live = true;
+        view.status_text = {};
         return true;
     }
+    view.scene_live = true;
     view.status = render::NativeSettingsStatus::PreviewRecording;
     view.status_text = progress.line;
     view.footer = render::NativeSettingsFooter::Back;
@@ -50,7 +52,7 @@ bool key(const unsigned key, const bool was_down, const bool /*accept*/) {
         !was_down && (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE || key == VK_BACK ||
                       key == VK_ESCAPE);
     if (skip) {
-        galaxy::preview_rec::request_stop();
+        galaxy::preview_rec::abort_run();
         return true;
     }
     return true;

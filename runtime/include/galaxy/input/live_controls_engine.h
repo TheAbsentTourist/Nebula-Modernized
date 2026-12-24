@@ -118,6 +118,9 @@ struct LiveControlsResult {
     // A mod's first-person look holds the controls with the keyboard and mouse in use: the window holds the mouse (its
     // cursor kept inside and hidden, its counts read) until this is false again.
     bool mouse_look = false;
+    bool frame_look = false;
+    float frame_look_yaw_deg = 0.0f;
+    float frame_look_pitch_deg = 0.0f;
 };
 class LiveControlsEngine {
 public:

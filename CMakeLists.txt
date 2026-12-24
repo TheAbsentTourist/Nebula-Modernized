@@ -467,7 +467,10 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
+    runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
+    runtime/src/preview_input_rec_run.cpp
+    runtime/src/preview_scene_pose.cpp
     runtime/src/ui/settings_save_model.cpp
     runtime/src/render/vblank_clock_win32.cpp
     runtime/src/render/renderer_d3d12.cpp
@@ -798,7 +801,10 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
+    runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
+    runtime/src/preview_input_rec_run.cpp
+    runtime/src/preview_scene_pose.cpp
     runtime/src/ui/settings_save_model.cpp
         runtime/src/render/vblank_clock_win32.cpp
         runtime/src/render/renderer_common.cpp
@@ -950,7 +956,10 @@ if(NEBULA_D3D11)
     runtime/src/ui/setting_previews.cpp
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
+    runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
+    runtime/src/preview_input_rec_run.cpp
+    runtime/src/preview_scene_pose.cpp
         runtime/src/ui/settings_save_model.cpp
         runtime/src/ui/launcher.cpp
         runtime/src/render/vblank_clock_win32.cpp

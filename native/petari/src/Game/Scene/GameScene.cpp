@@ -73,6 +73,7 @@
 #include "Game/Util/SceneUtil.hpp"
 #include "Game/Screen/GameSceneLayoutHolder.hpp"
 #include "Game/System/NebulaModCalls.hpp"
+#include "Game/System/NebulaPreviewPose.hpp"
 #include "Game/NPC/NebulaAchievementLuma.hpp"
 #include "Game/Screen/NebulaAchievementBoard.hpp"
 #include "Game/Screen/NebulaAchievementToast.hpp"
@@ -363,6 +364,7 @@ void GameScene::update() {
             NebulaModCalls::setGrandStars(star, stage);
         }
     }
+    NebulaPreviewPose::update();
     NebulaMods::stageFrame();
     ScenePools::growAsked();
     mPauseCtrl->updateNerve();

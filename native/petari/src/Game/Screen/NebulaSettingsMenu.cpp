@@ -319,6 +319,14 @@ namespace {
          {"SettingsChoiceSkip", nullptr, nullptr},
          {NEBULA_SETTINGS_CLOSE, 0, 0},
          {KeyBack, 0, 0}},
+        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, "RecordingInput", "RecordingInput", 1,
+         {"SettingsChoiceSave", nullptr, nullptr},
+         {NEBULA_SETTINGS_CLOSE, 0, 0},
+         {KeyBack, 0, 0}, QuestionNumberOne},
+        {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, "RecordingInput", "RecordingInput", 1,
+         {"SettingsChoiceSkip", nullptr, nullptr},
+         {NEBULA_SETTINGS_CLOSE, 0, 0},
+         {KeyBack, 0, 0}, QuestionNumberOther},
         {NEBULA_SETTINGS_STATUS_HDR_CALIBRATION, "SettingsHdrPeak", "SettingsHdrPeak", 2,
          {"SettingsChoiceNext", "SettingsChoiceCancel", nullptr},
          {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
@@ -2864,7 +2872,7 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         fillHdr(rView, rQuestion);
         return;
     }
-    if (rView.status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
+    if (rView.status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING || rView.status == NEBULA_SETTINGS_STATUS_INPUT_RECORDING) {
         fillLongQuestion(rView, rQuestion);
         return;
     }
@@ -3451,10 +3459,16 @@ void NebulaSettingsScreen::fillLongQuestion(const NebulaSettingsView& rView, con
         parts = 2;
     } else if (status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING) {
         pParts[0] = "PreviewRecording";
+        parts = 1;
         if (rView.status_text != nullptr && rView.status_text[0] != 0) {
             pDetail = rView.status_text;
         }
+    } else if (status == NEBULA_SETTINGS_STATUS_INPUT_RECORDING) {
+        pParts[0] = "RecordingInput";
         parts = 1;
+        if (rView.status_text != nullptr && rView.status_text[0] != 0) {
+            pDetail = rView.status_text;
+        }
     } else {
         // Failed: that it failed, why, and the error as the sending reported it.
         const s32 why = rView.status_number & 0xFF;
@@ -5623,7 +5637,8 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     // the page hidden.
     const bool arranging = rView.status == NEBULA_SETTINGS_STATUS_ARRANGE;
     mPage->SetVisible(!arranging && rView.status != NEBULA_SETTINGS_STATUS_HDR_CALIBRATION &&
-                      rView.status != NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING);
+                      rView.status != NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING &&
+                      rView.status != NEBULA_SETTINGS_STATUS_INPUT_RECORDING);
     mTitle->mTranslate = Vec3f(mLeft + 2.0f, textCentre(mTitleY, cTitleSize), 0.0f);
 
     // The pages' buttons share the window's width; a word too long for its button is narrowed, then cut, to fit.

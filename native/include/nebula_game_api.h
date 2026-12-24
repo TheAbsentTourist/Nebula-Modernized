@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 185u
+#define NEBULA_GAME_API_VERSION 186u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -746,6 +746,7 @@ enum {
                                                 the picture (NEBULA_HDR_BOX_*) on black, the window under it; at the
                                                 paper white step the game shows as it is over the window. */
     NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
+    NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording (`status_text` hint). Esc saves */
 };
 /* The benchmark's results table (NEBULA_SETTINGS_STATUS_BENCHMARK_RESULTS' `long_text`): lines split by '\n', cells by
    '\t'. A cell starts with any of these, in this order: '*' the shown run's line (the menu's blue), '#' a heading (the
@@ -1010,6 +1011,24 @@ typedef struct NebulaOrbitGameLook {
     float yaw;
     float pitch;
 } NebulaOrbitGameLook;
+
+/* Preview recorder: Mario pose and camera at record/playback (game thread). */
+typedef struct NebulaPreviewScenePose {
+    uint32_t flags; /* NEBULA_PREVIEW_POSE_* */
+    float mario_x, mario_y, mario_z;
+    float mario_front_x, mario_front_y, mario_front_z;
+    float cam_eye_x, cam_eye_y, cam_eye_z;
+    float cam_forward_x, cam_forward_y, cam_forward_z;
+    float cam_up_x, cam_up_y, cam_up_z;
+    float orbit_yaw;
+    float orbit_pitch;
+} NebulaPreviewScenePose;
+
+enum {
+    NEBULA_PREVIEW_POSE_APPLY_MARIO = 1u,
+    NEBULA_PREVIEW_POSE_APPLY_CAMERA = 2u,
+    NEBULA_PREVIEW_POSE_HAS_ORBIT = 4u,
+};
 
 typedef struct NebulaHostServices {
     uint32_t version;
@@ -1292,7 +1311,18 @@ typedef struct NebulaHostServices {
     void (*orbit_game_bridge)(void* user, NebulaOrbitGameBridge* out);
     void (*orbit_host_frame)(void* user, NebulaOrbitHostFrame* out);
     void (*orbit_game_look)(void* user, NebulaOrbitGameLook* out);
+    /* Preview recorder pose (game thread each frame). Returns NEBULA_PREVIEW_STEP_*; on APPLY `pose` is filled by the
+       host; on READ the game fills `pose` and calls preview_scene_pose_read_done. */
+    int (*preview_scene_pose_poll)(void* user, NebulaPreviewScenePose* pose);
+    void (*preview_scene_pose_read_done)(void* user, const NebulaPreviewScenePose* pose);
 } NebulaHostServices;
+
+enum {
+    NEBULA_PREVIEW_STEP_NONE = 0,
+    NEBULA_PREVIEW_STEP_APPLY = 1,
+    NEBULA_PREVIEW_STEP_READ = 2,
+    NEBULA_PREVIEW_STEP_RELEASE = 3,
+};
 
 /* asset_read_async's status while the read waits, and its errors (a done read's status is its bytes, 0 or more). */
 enum {

@@ -19,6 +19,7 @@ inline void request_stop() noexcept {
     if (running()) g_stop_asked.store(true, std::memory_order_relaxed);
 }
 [[nodiscard]] inline bool stopping() noexcept { return g_stop_asked.load(std::memory_order_relaxed); }
+void abort_run() noexcept;
 
 struct LiveProgress {
     std::size_t clip_index = 0u;

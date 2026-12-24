@@ -79,8 +79,11 @@
 #include "galaxy/display_aspect.h"
 #include "galaxy/pacing_recorder.h"
 #include "galaxy/benchmark.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/preview_recorder_run.h"
+#include "galaxy/preview_scene_pose.h"
 #include "galaxy/ui/preview_recorder.h"
+#include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/preview_recorder_menu.h"
 #include "galaxy/ui/benchmark_menu.h"
 #include "galaxy/ui/hdr_calibration.h"
@@ -2552,6 +2555,7 @@ void svc_presence(void*, const uint16_t* galaxy, const uint16_t* star, int32_t p
     }
 #if defined(NEBULA_HOST_RENDERER)
     if (power_stars >= 0) {  // GameScene::start (the file select reports -1)
+        galaxy::preview_input_rec::scene_started();
         galaxy::preview_rec::scene_started();
         galaxy::bench::scene_started();
         galaxy::host::perf_hint_workload_spike("scene start");  // the hint session's spike (Android, API 36)
@@ -2776,6 +2780,8 @@ static_assert(static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::Prepar
                   NEBULA_SETTINGS_STATUS_HDR_CALIBRATION &&
               static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::PreviewRecording) ==
                   NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING &&
+              static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::InputRecording) ==
+                  NEBULA_SETTINGS_STATUS_INPUT_RECORDING &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Peak) == NEBULA_HDR_STEP_PEAK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Black) == NEBULA_HDR_STEP_BLACK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::PaperWhite) == NEBULA_HDR_STEP_PAPER_WHITE &&
@@ -2862,7 +2868,7 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
     next.picture = source.picture;
     next.picture_header = source.picture != nullptr && source.picture_header ? 1u : 0u;
     next.graph = source.picture != nullptr ? source.graph : galaxy::render::NativeSettingsGraph{};
-    next.scene_live = galaxy::live_pause::active() ? 1u : 0u;  // a mod's live pause: the scene plays under the menu
+    next.scene_live = (source.scene_live || galaxy::live_pause::active()) ? 1u : 0u;
     next.locked = source.locked ? 1u : 0u;
     next.pending = source.pending ? 1u : 0u;
     next.crumbs = source.crumbs;
@@ -3469,6 +3475,7 @@ void svc_game_context(void*, uint32_t what, int32_t value) {
 #endif
     } else if (what == NEBULA_CONTEXT_SCENE_PLAY) {
 #if defined(NEBULA_HOST_RENDERER)
+        galaxy::preview_input_rec::note_play(value != 0);
         galaxy::preview_rec::note_play(value != 0);
         galaxy::bench::note_play(value != 0);
 #endif
@@ -4307,6 +4314,11 @@ std::condition_variable gSavesDone;
 void svc_save_request(void*, const NebulaSaveRequest* request) {
     gSaveOps.fetch_add(1, std::memory_order_relaxed);
 #if defined(NEBULA_HOST_RENDERER)
+    if (galaxy::preview_input_rec::running()) {
+        *request->status = galaxy::preview_input_rec::save_request(static_cast<int>(request->op), request->name != nullptr ? request->name : "",
+                                                                    request->buffer, request->size, request->length);
+        return;
+    }
     if (galaxy::preview_rec::running()) {
         *request->status = galaxy::preview_rec::save_request(static_cast<int>(request->op), request->name != nullptr ? request->name : "",
                                                              request->buffer, request->size, request->length);
@@ -4623,6 +4635,9 @@ uint32_t svc_input_players(void*) {
 // A mod's live pause with the settings menu open: the scene plays on, and the menu takes the player's controls, so the
 // game is given them at rest; a mod's injected input (luma_input game_read) still reaches it.
 bool local_input_held() noexcept {
+    if (galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
+    }
     return galaxy::live_pause::active() && gSettingsViewOpen.load(std::memory_order_relaxed);
 }
 #endif
@@ -5052,8 +5067,25 @@ bool start_benchmark_here() {
     return true;
 }
 
+bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::ClipTarget& target) {
+    if (galaxy::live_pause::active() || galaxy::bench::running() || galaxy::preview_rec::running()) {
+        return false;
+    }
+    galaxy::preview_input_rec::Options options;
+    options.target = target;
+    options.ended = [](bool saved) {
+        log_line("host:", saved ? "input script saved" : "input script recording stopped");
+        galaxy::ui::preview_input_recorder_menu::close();
+        galaxy::render::native_settings_input(galaxy::render::NativeSettingsInput::Close, 0);
+    };
+    if (!galaxy::preview_input_rec::start(options)) return false;
+    galaxy::ui::preview_input_recorder_menu::open();
+    galaxy::render::host_window::open_native_settings(4u);
+    return true;
+}
+
 bool start_preview_recording_here() {
-    if (galaxy::live_pause::active() || galaxy::bench::running()) {
+    if (galaxy::live_pause::active() || galaxy::bench::running() || galaxy::preview_input_rec::running()) {
         log_line("host:", "preview recording cannot start now");
         return false;
     }
@@ -5140,9 +5172,11 @@ int svc_home_menu(void*, uint32_t what, uint32_t value) {
     case NEBULA_HOME_MENU_LAUNCHER_TEXT:
         return static_cast<int>(galaxy::ui::launcher_text(value >> 16, value & 0xFFFFu));
     case NEBULA_HOME_MENU_RESET:
+        if (galaxy::preview_input_rec::take_reset()) return 1;
         if (galaxy::preview_rec::take_reset()) return 1;
         return galaxy::bench::take_reset() ? 1 : 0;
     case NEBULA_HOME_MENU_RESET_DONE:
+        galaxy::preview_input_rec::reset_done();
         galaxy::preview_rec::reset_done();
         galaxy::bench::reset_done();
         return 0;
@@ -5325,8 +5359,82 @@ void attach_extensions() {
 
 // The settings' galaxy select (its ADVANCED page): a travel the player asked for, through the game's own stage change,
 // and the Grand Stars with the Observatory they power.
+namespace {
+void to_preview_pose_c(const galaxy::preview_scene_pose::Pose& in, NebulaPreviewScenePose* out) {
+    out->flags = in.flags;
+    out->mario_x = in.mario_x;
+    out->mario_y = in.mario_y;
+    out->mario_z = in.mario_z;
+    out->mario_front_x = in.mario_front_x;
+    out->mario_front_y = in.mario_front_y;
+    out->mario_front_z = in.mario_front_z;
+    out->cam_eye_x = in.cam_eye_x;
+    out->cam_eye_y = in.cam_eye_y;
+    out->cam_eye_z = in.cam_eye_z;
+    out->cam_forward_x = in.cam_forward_x;
+    out->cam_forward_y = in.cam_forward_y;
+    out->cam_forward_z = in.cam_forward_z;
+    out->cam_up_x = in.cam_up_x;
+    out->cam_up_y = in.cam_up_y;
+    out->cam_up_z = in.cam_up_z;
+    out->orbit_yaw = in.orbit_yaw;
+    out->orbit_pitch = in.orbit_pitch;
+}
+
+galaxy::preview_scene_pose::Pose from_preview_pose_c(const NebulaPreviewScenePose* in) {
+    galaxy::preview_scene_pose::Pose out;
+    out.flags = in->flags;
+    out.mario_x = in->mario_x;
+    out.mario_y = in->mario_y;
+    out.mario_z = in->mario_z;
+    out.mario_front_x = in->mario_front_x;
+    out.mario_front_y = in->mario_front_y;
+    out.mario_front_z = in->mario_front_z;
+    out.cam_eye_x = in->cam_eye_x;
+    out.cam_eye_y = in->cam_eye_y;
+    out.cam_eye_z = in->cam_eye_z;
+    out.cam_forward_x = in->cam_forward_x;
+    out.cam_forward_y = in->cam_forward_y;
+    out.cam_forward_z = in->cam_forward_z;
+    out.cam_up_x = in->cam_up_x;
+    out.cam_up_y = in->cam_up_y;
+    out.cam_up_z = in->cam_up_z;
+    out.orbit_yaw = in->orbit_yaw;
+    out.orbit_pitch = in->orbit_pitch;
+    return out;
+}
+}  // namespace
+
+int svc_preview_scene_pose_poll(void*, NebulaPreviewScenePose* pose) {
+    if (pose == nullptr) {
+        return NEBULA_PREVIEW_STEP_NONE;
+    }
+    galaxy::preview_scene_pose::Pose pending;
+    if (galaxy::preview_scene_pose::take_apply(pending)) {
+        to_preview_pose_c(pending, pose);
+        return NEBULA_PREVIEW_STEP_APPLY;
+    }
+    if (galaxy::preview_scene_pose::take_release_camera()) {
+        return NEBULA_PREVIEW_STEP_RELEASE;
+    }
+    if (galaxy::preview_scene_pose::read_wanted()) {
+        return NEBULA_PREVIEW_STEP_READ;
+    }
+    return NEBULA_PREVIEW_STEP_NONE;
+}
+
+void svc_preview_scene_pose_read_done(void*, const NebulaPreviewScenePose* pose) {
+    if (pose == nullptr) {
+        return;
+    }
+    galaxy::preview_scene_pose::submit_read(from_preview_pose_c(pose));
+}
+
 int svc_galaxy_travel(void*, char* stage, uint32_t capacity, int32_t* star) {
 #if defined(NEBULA_HOST_RENDERER)
+    if (galaxy::preview_input_rec::running()) {
+        return galaxy::preview_input_rec::scene_frame(gSceneStage, stage, capacity, star);
+    }
     if (galaxy::preview_rec::running()) return galaxy::preview_rec::scene_frame(gSceneStage, stage, capacity, star);
     if (galaxy::bench::running()) return galaxy::bench::scene_frame(gSceneStage, stage, capacity, star);
     std::size_t index = 0u;
@@ -7901,6 +8009,8 @@ int main(int argc, char** argv) {
     services.orbit_game_bridge = nebula_orbit_game_bridge;
     services.orbit_host_frame = nebula_orbit_host_frame;
     services.orbit_game_look = nebula_orbit_game_look;
+    services.preview_scene_pose_poll = svc_preview_scene_pose_poll;
+    services.preview_scene_pose_read_done = svc_preview_scene_pose_read_done;
     services.model_register = svc_model_register;
     services.model_free = svc_model_free;
     services.mesh_register = svc_mesh_register;
@@ -8033,7 +8143,8 @@ int main(int argc, char** argv) {
         []() noexcept {
             // A benchmark's panel takes the pad as a menu does: B stops the run (native_settings.cpp).
             return galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
-                galaxy::ui::launcher_visible() || galaxy::bench::running() || galaxy::preview_rec::running();
+                galaxy::ui::launcher_visible() || galaxy::bench::running() || galaxy::preview_rec::running() ||
+                galaxy::preview_input_rec::running();
         },
         [](std::uintptr_t key) noexcept { galaxy::render::native_settings_post_key(key); });
     // A start goes straight into the game; --home 1 shows the home screen first. Its Benchmark and the settings menu's
@@ -8047,6 +8158,7 @@ int main(int argc, char** argv) {
         // (the boot, the title, the save select, the home screen: no Mario to look at) its synthetic still.
         galaxy::ui::hdr_calibration::set_scene_check([]() { return gInPlay.load(std::memory_order_relaxed); });
         galaxy::ui::preview_recorder_menu::set_start(start_preview_recording_here);
+        galaxy::ui::preview_input_recorder_menu::set_start(start_preview_input_recording_here);
     }
 #if defined(NEBULA_DIAG_REPORTS)
     // Send to developer, where the build has the developer's endpoint; What is sent where the system has a viewer.
