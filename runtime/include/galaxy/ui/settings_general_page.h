@@ -72,7 +72,8 @@ enum class GeneralPageAction {
     ReplaceAllSaves,
     CancelImport,
     ExportSaves,
-    OpenSaveFolder
+    OpenSaveFolder,
+    RecordPreviews
 };
 class GeneralPageHost {
 public:

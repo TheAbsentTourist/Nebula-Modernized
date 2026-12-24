@@ -79,6 +79,9 @@
 #include "galaxy/display_aspect.h"
 #include "galaxy/pacing_recorder.h"
 #include "galaxy/benchmark.h"
+#include "galaxy/preview_recorder_run.h"
+#include "galaxy/ui/preview_recorder.h"
+#include "galaxy/ui/preview_recorder_menu.h"
 #include "galaxy/ui/benchmark_menu.h"
 #include "galaxy/ui/hdr_calibration.h"
 #include "galaxy/ui/settings_benchmark_page.h"
@@ -2538,6 +2541,7 @@ std::filesystem::path gResultsPending;
 std::atomic<bool> gResultsWaiting{false};
 std::atomic<uint32_t> gResultsFrame{0u};  // the game frame they open at (svc_frame_begun); 0 none
 constexpr uint32_t kResultsAfterTitleFrames = 30u;
+bool start_preview_recording_here();
 #endif
 
 // What the player is doing, for Discord: the galaxy (or the file select) and the star, else the Power Stars.
@@ -2548,6 +2552,7 @@ void svc_presence(void*, const uint16_t* galaxy, const uint16_t* star, int32_t p
     }
 #if defined(NEBULA_HOST_RENDERER)
     if (power_stars >= 0) {  // GameScene::start (the file select reports -1)
+        galaxy::preview_rec::scene_started();
         galaxy::bench::scene_started();
         galaxy::host::perf_hint_workload_spike("scene start");  // the hint session's spike (Android, API 36)
     }
@@ -2581,6 +2586,14 @@ void svc_presence(void*, const uint16_t* galaxy, const uint16_t* star, int32_t p
                     galaxy::render::host_window::open_native_settings_for_waiting_code()) {
                     log_line("mods:", "a mod's code waits for the player's answer: the Mods page asks");
                 }
+                static bool preview_offer_checked = false;
+                if (!preview_offer_checked && !::galaxy::launch_args().started_hidden && !deterministic_mode() &&
+                    galaxy::ui::preview_recorder::manifest_needs_recording()) {
+                    preview_offer_checked = true;
+                    if (start_preview_recording_here()) {
+                        log_line("host:", "recording setting previews locally");
+                    }
+                }
 #endif
             }
         } else if (activity.state.empty()) {
@@ -2604,7 +2617,7 @@ int svc_achievement(void*, const char* id, uint16_t* name, uint32_t capacity) {
     return 0;
 #else
     // A benchmark unlocks nothing.
-    if (galaxy::bench::running()) return 0;
+    if (galaxy::bench::running() || galaxy::preview_rec::running()) return 0;
     const galaxy::achievements::Info* info = id != nullptr ? galaxy::achievements::find(id) : nullptr;
     if (info == nullptr || !galaxy::achievements::unlock(id)) return 0;
     uint32_t i = 0;
@@ -2761,6 +2774,8 @@ static_assert(static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::Prepar
                   NEBULA_SETTINGS_STATUS_BENCHMARK_SEND_FAILED &&
               static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::HdrCalibration) ==
                   NEBULA_SETTINGS_STATUS_HDR_CALIBRATION &&
+              static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::PreviewRecording) ==
+                  NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Peak) == NEBULA_HDR_STEP_PEAK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Black) == NEBULA_HDR_STEP_BLACK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::PaperWhite) == NEBULA_HDR_STEP_PAPER_WHITE &&
@@ -3223,7 +3238,9 @@ void svc_submit_frame(void*, NebulaFrameList* list) {
         // close hid with a question standing opens again (svc_settings_input). An extension preparing the game unseen
         // (a test's setup, which needs the scene and its sequences going) holds it until it is done.
         gSceneBegins.fetch_add(1, std::memory_order_relaxed);
-        if (!galaxy::extensions::holds_menus()) galaxy::render::native_settings_reopen_held();
+        if (!galaxy::extensions::holds_menus() && !galaxy::preview_rec::holds_menus()) {
+            galaxy::render::native_settings_reopen_held();
+        }
         end_boot_fast("first 3D scene");
         if (!gStartDone) note_start_done();
     }
@@ -3452,6 +3469,7 @@ void svc_game_context(void*, uint32_t what, int32_t value) {
 #endif
     } else if (what == NEBULA_CONTEXT_SCENE_PLAY) {
 #if defined(NEBULA_HOST_RENDERER)
+        galaxy::preview_rec::note_play(value != 0);
         galaxy::bench::note_play(value != 0);
 #endif
     } else if (what == NEBULA_CONTEXT_SCENE_LOADING) {
@@ -4289,6 +4307,11 @@ std::condition_variable gSavesDone;
 void svc_save_request(void*, const NebulaSaveRequest* request) {
     gSaveOps.fetch_add(1, std::memory_order_relaxed);
 #if defined(NEBULA_HOST_RENDERER)
+    if (galaxy::preview_rec::running()) {
+        *request->status = galaxy::preview_rec::save_request(static_cast<int>(request->op), request->name != nullptr ? request->name : "",
+                                                             request->buffer, request->size, request->length);
+        return;
+    }
     if (galaxy::bench::running()) {  // a benchmark's blank save, in memory: the player's files are not opened
         *request->status = galaxy::bench::save_request(static_cast<int>(request->op), request->name != nullptr ? request->name : "",
                                                        request->buffer, request->size, request->length);
@@ -4990,7 +5013,7 @@ void start_achievement_hook() {
         }
     }
     galaxy::achievement_hook::set_quiet([]() {
-        if (galaxy::bench::running()) return galaxy::achievement_hook::Quiet::Drop;
+        if (galaxy::bench::running() || galaxy::preview_rec::running()) return galaxy::achievement_hook::Quiet::Drop;
         if (galaxy::ui::hdr_calibration::up_any_thread()) return galaxy::achievement_hook::Quiet::Hold;
         return galaxy::achievement_hook::Quiet::No;
     });
@@ -5026,6 +5049,24 @@ bool start_benchmark_here() {
     };
     if (!galaxy::bench::start(options)) return false;
     log_line("host:", "the benchmark runs in the game");
+    return true;
+}
+
+bool start_preview_recording_here() {
+    if (galaxy::live_pause::active() || galaxy::bench::running()) {
+        log_line("host:", "preview recording cannot start now");
+        return false;
+    }
+    galaxy::preview_rec::Options options;
+    options.here = true;
+    options.ended = [](bool complete) {
+        log_line("host:", complete ? "preview recording finished" : "preview recording stopped");
+        galaxy::ui::preview_recorder_menu::close();
+    };
+    if (!galaxy::preview_rec::start(options)) return false;
+    galaxy::ui::preview_recorder_menu::open();
+    galaxy::render::host_window::open_native_settings(4u);
+    log_line("host:", "preview recording runs in the game");
     return true;
 }
 #endif
@@ -5098,8 +5139,10 @@ int svc_home_menu(void*, uint32_t what, uint32_t value) {
     case NEBULA_HOME_MENU_LAUNCHER_TEXT:
         return static_cast<int>(galaxy::ui::launcher_text(value >> 16, value & 0xFFFFu));
     case NEBULA_HOME_MENU_RESET:
+        if (galaxy::preview_rec::take_reset()) return 1;
         return galaxy::bench::take_reset() ? 1 : 0;
     case NEBULA_HOME_MENU_RESET_DONE:
+        galaxy::preview_rec::reset_done();
         galaxy::bench::reset_done();
         return 0;
     default:
@@ -5283,6 +5326,7 @@ void attach_extensions() {
 // and the Grand Stars with the Observatory they power.
 int svc_galaxy_travel(void*, char* stage, uint32_t capacity, int32_t* star) {
 #if defined(NEBULA_HOST_RENDERER)
+    if (galaxy::preview_rec::running()) return galaxy::preview_rec::scene_frame(gSceneStage, stage, capacity, star);
     if (galaxy::bench::running()) return galaxy::bench::scene_frame(gSceneStage, stage, capacity, star);
     std::size_t index = 0u;
     std::uint32_t chosen = 0u;
@@ -5666,6 +5710,7 @@ galaxy::saves::ExitAnswer ask_wait_for_save() {
     game_profile::finish();
 #endif
 #if defined(NEBULA_HOST_RENDERER)
+    galaxy::preview_rec::at_exit();
     galaxy::bench::at_exit();  // a benchmark that did not finish writes its result as aborted
     // The process ends without the renderer's shutdown: the pictures handed to an extension (a test's) are taken from
     // the GPU and written first, as that shutdown would.
@@ -7642,7 +7687,7 @@ int main(int argc, char** argv) {
     // P-283: the achievement and stat stores read now, off the game's thread; the game's unlocks, counts and reads
     // find them in memory (the Mii library is read below, before the game starts). A call that comes before the read
     // ends waits for it on the store's lock and reads no file of its own.
-    galaxy::live_pause::set_benchmark_check([]() { return galaxy::bench::running(); });
+    galaxy::live_pause::set_benchmark_check([]() { return galaxy::bench::running() || galaxy::preview_rec::running(); });
     start_achievement_hook();
     std::thread([] {
         galaxy::achievements::load();
@@ -7987,7 +8032,7 @@ int main(int argc, char** argv) {
         []() noexcept {
             // A benchmark's panel takes the pad as a menu does: B stops the run (native_settings.cpp).
             return galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
-                galaxy::ui::launcher_visible() || galaxy::bench::running();
+                galaxy::ui::launcher_visible() || galaxy::bench::running() || galaxy::preview_rec::running();
         },
         [](std::uintptr_t key) noexcept { galaxy::render::native_settings_post_key(key); });
     // A start goes straight into the game; --home 1 shows the home screen first. Its Benchmark and the settings menu's
@@ -8000,6 +8045,7 @@ int main(int argc, char** argv) {
         // The HDR calibration's paper white step: the player's own scene, held still, where a file is in play; else
         // (the boot, the title, the save select, the home screen: no Mario to look at) its synthetic still.
         galaxy::ui::hdr_calibration::set_scene_check([]() { return gInPlay.load(std::memory_order_relaxed); });
+        galaxy::ui::preview_recorder_menu::set_start(start_preview_recording_here);
     }
 #if defined(NEBULA_DIAG_REPORTS)
     // Send to developer, where the build has the developer's endpoint; What is sent where the system has a viewer.

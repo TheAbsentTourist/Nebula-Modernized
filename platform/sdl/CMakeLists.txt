@@ -127,6 +127,9 @@ add_library(galaxy_render_vk STATIC
     ${rt}/ui/settings_general_page.cpp
     ${rt}/ui/settings_graphics_page.cpp
     ${rt}/ui/setting_previews.cpp
+    ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/preview_recorder_menu.cpp
+    ${rt}/preview_recorder_run.cpp
     ${rt}/ui/settings_save_model.cpp
     ${rt}/render/renderer_common.cpp
     ${rt}/render/gpu_upload_ring.cpp

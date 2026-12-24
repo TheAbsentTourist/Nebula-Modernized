@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 184u
+#define NEBULA_GAME_API_VERSION 185u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -745,6 +745,7 @@ enum {
                                                 hidden. At the peak and black steps the last write draws a test box over
                                                 the picture (NEBULA_HDR_BOX_*) on black, the window under it; at the
                                                 paper white step the game shows as it is over the window. */
+    NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
 };
 /* The benchmark's results table (NEBULA_SETTINGS_STATUS_BENCHMARK_RESULTS' `long_text`): lines split by '\n', cells by
    '\t'. A cell starts with any of these, in this order: '*' the shown run's line (the menu's blue), '#' a heading (the
