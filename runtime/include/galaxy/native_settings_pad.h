@@ -71,6 +71,30 @@ struct NativeSettingsPadStep {
     bool game_neutral{};           // sticks and triggers neutral as well
 };
 
+// Motion fields cleared for the settings overlay on one pad (host_input.cpp); unified mode keeps pointer sources.
+struct NativeSettingsOverlayMotion {
+    std::array<float, 6> axes{};
+    float gyro_x = 0.0f;
+    float gyro_y = 0.0f;
+    float touch_dx = 0.0f;
+    float touch_dy = 0.0f;
+    bool shake_remote = false;
+    bool shake_nunchuk = false;
+};
+
+inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotion& motion,
+                                                      bool unified_pointer) noexcept {
+    motion.axes[0] = 0.0f;
+    motion.axes[1] = 0.0f;
+    if (unified_pointer) {
+        return;
+    }
+    motion.axes[2] = motion.axes[3] = motion.axes[4] = motion.axes[5] = 0.0f;
+    motion.gyro_x = motion.gyro_y = 0.0f;
+    motion.touch_dx = motion.touch_dy = 0.0f;
+    motion.shake_remote = motion.shake_nunchuk = false;
+}
+
 [[nodiscard]] constexpr std::uint8_t native_settings_pad_direction_key(
     std::uint16_t direction) noexcept {
     switch (direction) {
@@ -89,7 +113,8 @@ struct NativeSettingsPadStep {
     float stick_x,
     float stick_y,
     bool overlay_visible,
-    std::uint64_t now_ms) noexcept {
+    std::uint64_t now_ms,
+    bool unified_pointer = false) noexcept {
     using namespace settings_pad;
     NativeSettingsPadStep step{};
     const auto emit = [&step](std::uint8_t key, bool repeat = false) {
@@ -126,7 +151,11 @@ struct NativeSettingsPadStep {
         } else {
             if ((pressed & kShoulderLeft) != 0u) emit(kKeyPreviousPage);
             if ((pressed & kShoulderRight) != 0u) emit(kKeyNextPage);
-            if ((pressed & kA) != 0u) emit(kKeyAccept);
+            if (unified_pointer) {
+                step.game_buttons = static_cast<std::uint16_t>(buttons & kA);
+            } else if ((pressed & kA) != 0u) {
+                emit(kKeyAccept);
+            }
             if ((pressed & kY) != 0u) emit(kKeyApply);
             if ((pressed & kX) != 0u) emit(kKeyRevert);
             const auto direction = static_cast<std::uint16_t>(pressed & kDirections);

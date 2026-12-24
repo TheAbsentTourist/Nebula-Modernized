@@ -1574,7 +1574,8 @@ void update_os_cursor() {
         const std::lock_guard<std::mutex> lock(g_input_mutex);
         focused = g_input.window_focused;
     }
-    const bool hidden = desktop::os_cursor_hidden(focused, g_background.load(std::memory_order_acquire));
+    const bool hidden = desktop::os_cursor_hidden(focused, g_background.load(std::memory_order_acquire)) &&
+                        !galaxy::render::native_os_arrow_cursor_visible();
     if (hidden != g_cursor_hidden) {
         g_cursor_hidden = hidden;
         (void)(hidden ? SDL_HideCursor() : SDL_ShowCursor());
@@ -2164,7 +2165,8 @@ void pump_events(int timeout_ms) noexcept {
             const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
                 g_menu_pad, buttons, sample.axes[0], sample.axes[1],
                 galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
-                    galaxy::ui::launcher_visible() || galaxy::bench::running(), galaxy::steady_ms());
+                    galaxy::ui::launcher_visible() || galaxy::bench::running(),
+                galaxy::steady_ms(), galaxy::render::native_menu_unified_pointer_active());
             for (std::size_t i = 0; i < step.key_count; ++i) {
                 galaxy::render::native_settings_post_key(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
             }

@@ -614,9 +614,10 @@ bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stic
         return false;
     }
     static galaxy::input::NativeSettingsPadState s_state{};
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
     const galaxy::input::NativeSettingsPadStep step =
         galaxy::input::native_settings_pad_step(
-            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64());
+            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer);
     for (std::size_t i = 0; i < step.key_count; ++i) {
         sink(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
     }
@@ -817,6 +818,7 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
     if (!any_connected) {
         return false;
     }
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
     std::uint16_t game_word = word;
     const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y) || hold_neutral;
     for (LivePad& pad : pads) {
@@ -829,10 +831,22 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
             pad.sample.scheme, static_cast<std::uint16_t>(own & game_word),
             neutral ? 0u : pad.sample.buttons);
         if (neutral) {
-            pad.sample.axes = {};
-            pad.shake_remote = pad.shake_nunchuk = false;
-            pad.gyro_x = pad.gyro_y = 0.0f;
-            pad.touch_dx = pad.touch_dy = 0.0f;
+            galaxy::input::NativeSettingsOverlayMotion motion{};
+            motion.axes = pad.sample.axes;
+            motion.gyro_x = pad.gyro_x;
+            motion.gyro_y = pad.gyro_y;
+            motion.touch_dx = pad.touch_dx;
+            motion.touch_dy = pad.touch_dy;
+            motion.shake_remote = pad.shake_remote;
+            motion.shake_nunchuk = pad.shake_nunchuk;
+            galaxy::input::neutralize_native_settings_overlay_motion(motion, unified_pointer);
+            pad.sample.axes = motion.axes;
+            pad.gyro_x = motion.gyro_x;
+            pad.gyro_y = motion.gyro_y;
+            pad.touch_dx = motion.touch_dx;
+            pad.touch_dy = motion.touch_dy;
+            pad.shake_remote = motion.shake_remote;
+            pad.shake_nunchuk = motion.shake_nunchuk;
         }
     }
     return neutral;
