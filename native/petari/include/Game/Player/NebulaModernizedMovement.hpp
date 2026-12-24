@@ -1,6 +1,7 @@
 #pragma once
 
 #include <galaxy/circle_spin_accumulator.h>
+#include <galaxy/odyssey_quick_turnaround.h>
 #include <galaxy/smo_snappier_movement.h>
 
 #include <cstdint>
@@ -77,4 +78,10 @@ namespace NebulaModernizedMovement {
     bool isCircleSpinGalaxySpinActive(const MarioActor& actor);
     void syncCircleSpinMovementContext(Mario& mario);
     void updateCircleSpinBeforeSwing(Mario& mario, MarioActor& actor);
+
+    void resetOdysseyQuickTurnState(Mario& mario);
+    bool isOdysseyGroundBrakeActive(const Mario& mario);
+    void updateOdysseyGroundBrake(Mario& mario, bool& keepFront, bool movement_context_ok, bool requesting_stop,
+                                  f32 stick_vs_facing_deg, bool stick_back);
+    f32 computeOdysseyMidairQuickturnDegrees(Mario& mario, f32 stick_vs_facing_deg, f32 stick_cross_sign, bool stick_neutral);
 }  // namespace NebulaModernizedMovement

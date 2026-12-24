@@ -306,19 +306,27 @@ void Mario::mainMove() {
         dot2 = mTurnSlipFrontVec.dot(mMoveDirOnShadow);
     }
 
-    if (dot >= MR::cos(mActor->getConst().getTable()->mTurnSlipAngle) && !mMovementStates.turnBrake &&
-        mWalkSpeed > mActor->getConst().getTable()->mSlipSpeed && mPrevStickPower > mStickPos.z && !mDrawStates.moveDirKept) {
-        recordTurnSlipAngle();
-    } else if (mTurnReadyTimer != 0) {
-        mTurnReadyTimer--;
+    const MarioConstTable* turnTable = mActor->getConst().getTable();
+    const bool odysseyQuickTurnGround =
+        NebulaModernizedMovement::quickTurnaround() && mMovementStates.onGround && !mMovementStates.onSkatableFloor;
+
+    if (!odysseyQuickTurnGround) {
+        if (dot >= MR::cos(turnTable->mTurnSlipAngle) && !mMovementStates.turnBrake &&
+            mWalkSpeed > turnTable->mSlipSpeed && mPrevStickPower > mStickPos.z && !mDrawStates.moveDirKept) {
+            recordTurnSlipAngle();
+        } else if (mTurnReadyTimer != 0) {
+            mTurnReadyTimer--;
+        }
     }
 
     if (mMovementStates.tornado || mMovementStates.onIce) {
         mTurnReadyTimer = 0;
         mMovementStates.turnStickNeutral = false;
+        if (odysseyQuickTurnGround) {
+            NebulaModernizedMovement::resetOdysseyQuickTurnState(*this);
+        }
     }
 
-    const MarioConstTable* turnTable = mActor->getConst().getTable();
     const f32 turnSlipAngleCos = MR::cos(turnTable->mTurnSlipAngle);
     const bool turnSlipOpposite = dot2 < turnSlipAngleCos;
     const bool directOppositeStick =
@@ -327,69 +335,82 @@ void Mario::mainMove() {
     const bool turnSlipMoveOk = !mMovementStates.onIce && !mMovementStates.squat && !mMovementStates.tornado &&
                                 !mMovementStates.slopeSlide && !isStatusActive(MarioStatus_Skate) && !mMovementStates.turnBrake &&
                                 isEnableTurn();
+    const bool odysseyMoveOk = !mMovementStates.onIce && !mMovementStates.squat && !mMovementStates.tornado &&
+                               !mMovementStates.slopeSlide && !isStatusActive(MarioStatus_Skate) &&
+                               (isEnableTurn() || NebulaModernizedMovement::isOdysseyGroundBrakeActive(*this));
 
-    u16 turnReadyPhase = mTurnReadyTimer;
-    if (NebulaModernizedMovement::quickTurnaround() && directOppositeStick && turnSlipOpposite && turnSlipMoveOk &&
-        !NebulaModernizedMovement::isCircleSpinGestureInProgress(*this)) {
-        turnReadyPhase = 0;
-        mTurnReadyTimer = 0;
-        if (!mMovementStates.turnStickNeutral) {
-            mTurnSlipFrontVec = mFrontVec;
-        }
+    f32 stickVsFacingDeg = 0.0f;
+    if (isStickOn()) {
+        stickVsFacingDeg = MR::diffAngleAbsHorizontal(getWorldPadDir(), mFrontVec, *getGravityVec()) * 180.0f / MR::pi();
     }
 
-    if (turnReadyPhase != 0) {
-        if (mStickPos.z < turnTable->mTurnSlipNeutral) {
-            mMovementStates.turnStickNeutral = true;
-        }
+    const bool stickBack = static_cast< u32 >(checkStickFrontBack()) == 2u;
+    const bool requestingStop = mTargetWalkSpeedIndex == 0;
 
-        if (mWalkSpeed < 0.1f) {
-            mTurnReadyTimer = 0;
-            mWalkSpeed = 0.0f;
-        }
-
-        if (isAnimationRun("ブレーキ")) {
-            keepFront = true;
-        }
-
-        if (mMovementStates.turnStickNeutral) {
-            keepFront = true;
-        }
+    if (odysseyQuickTurnGround) {
+        NebulaModernizedMovement::updateOdysseyGroundBrake(*this, keepFront, odysseyMoveOk, requestingStop, stickVsFacingDeg,
+                                                           stickBack);
     } else {
-        const bool turnSlipArmed = mMovementStates.turnStickNeutral || directOppositeStick;
-        if (turnSlipMoveOk && turnSlipArmed && turnSlipOpposite &&
-            !NebulaModernizedMovement::isCircleSpinGestureInProgress(*this)) {
-            if (mMovementStates.onSkatableFloor) {
+        u16 turnReadyPhase = mTurnReadyTimer;
+
+        if (turnReadyPhase != 0) {
+            if (mStickPos.z < turnTable->mTurnSlipNeutral) {
+                mMovementStates.turnStickNeutral = true;
+            }
+
+            if (mWalkSpeed < 0.1f) {
+                mTurnReadyTimer = 0;
+                mWalkSpeed = 0.0f;
+            }
+
+            if (isAnimationRun("ブレーキ")) {
                 keepFront = true;
             }
 
-            mTurnFrontVec = mTurnSlipFrontVec;
+            if (mMovementStates.turnStickNeutral) {
+                keepFront = true;
+            }
+        } else {
+            const bool turnSlipArmed = mMovementStates.turnStickNeutral || directOppositeStick;
+            if (turnSlipMoveOk && turnSlipArmed && turnSlipOpposite &&
+                !NebulaModernizedMovement::isCircleSpinGestureInProgress(*this)) {
+                if (mMovementStates.onSkatableFloor) {
+                    keepFront = true;
+                }
 
-            if (!keepFront) {
-                setFrontVecKeepUp(-mTurnFrontVec);
+                mTurnFrontVec = mTurnSlipFrontVec;
+
+                if (!keepFront) {
+                    setFrontVecKeepUp(-mTurnFrontVec);
+                }
+
+                if (mMovementStates.onSkatableFloor) {
+                    mTurnSlipTimer = mActor->getConst().getTable()->mTurnSlipTimeB;
+                    mMovementStates.turnBrake = true;
+                    changeAnimation("ターンブレーキ滑り床");
+                    mSlipTurnMove = mActor->getLastMove();
+                    stopWalk();
+                    mCorrectionTurnTimer = 10;
+                    pushTask(&Mario::taskOnSlipTurn, 1);
+                } else {
+                    mTurnSlipTimer = mActor->getConst().getTable()->mTurnSlipTime;
+                    mMovementStates.turnBrake = true;
+                    mWalkSpeed = 0.0f;
+                    changeAnimation("ターンブレーキ");
+                    playEffect("共通ブレーキ");
+                }
             }
 
-            if (mMovementStates.onSkatableFloor) {
-                mTurnSlipTimer = mActor->getConst().getTable()->mTurnSlipTimeB;
-                mMovementStates.turnBrake = true;
-                changeAnimation("ターンブレーキ滑り床");
-                mSlipTurnMove = mActor->getLastMove();
-                stopWalk();
-                mCorrectionTurnTimer = 10;
-                pushTask(&Mario::taskOnSlipTurn, 1);
-            } else {
-                mTurnSlipTimer = mActor->getConst().getTable()->mTurnSlipTime;
-                mMovementStates.turnBrake = true;
-                mWalkSpeed = 0.0f;
-                changeAnimation("ターンブレーキ");
-                playEffect("共通ブレーキ");
-            }
+            mMovementStates.turnStickNeutral = false;
         }
-
-        mMovementStates.turnStickNeutral = false;
     }
 
-    if (mTurnSlipTimer != 0) {
+    const bool odysseyBrakeActive = NebulaModernizedMovement::isOdysseyGroundBrakeActive(*this);
+    if (odysseyBrakeActive) {
+        keepFront = keepFront || mMovementStates.turnBrake;
+    }
+
+    if (mTurnSlipTimer != 0 && !odysseyBrakeActive) {
         if (!mMovementStates.onSkatableFloor) {
             playSound("スリップ");
         }
@@ -405,7 +426,7 @@ void Mario::mainMove() {
         }
     }
 
-    if (mTurnSlipTimer == 0) {
+    if (mTurnSlipTimer == 0 && !odysseyBrakeActive) {
         if (mMovementStates.turnBrake) {
             Vec3f* frontVec = &mFrontVec;
             if (MR::diffAngleAbsHorizontal(getWorldPadDir(), *frontVec, *getGravityVec()) > MR::pi() * 90.0f / 180.0f) {
@@ -527,8 +548,30 @@ void Mario::mainMove() {
         mPrevStickDir = stick;
 
         const s32 weakTurnTime = mActor->getConst().getTable()->mWeakTurnTime;
+        bool odysseyMidairQuickturnApplied = false;
 
-        if (mMovementStates.turning) {
+        if (mMovementStates.jumping && NebulaModernizedMovement::quickTurnaround()) {
+            Vec3f crossQuick(mFrontOnShadow.cross(mMoveDirOnShadow));
+            const f32 quickturnCross = crossQuick.dot(mHeadVec);
+            const f32 quickturnDeg = NebulaModernizedMovement::computeOdysseyMidairQuickturnDegrees(
+                *this, stickVsFacingDeg, quickturnCross, !isStickOn());
+            if (quickturnDeg != 0.0f) {
+                Vec3f quickturnFront;
+                const f32 quickturnRad = quickturnDeg * MR::pi() / 180.0f;
+                MR::vecRotAxis(mFrontOnShadow, mFrontOnShadow, mHeadVec, &quickturnFront, quickturnRad);
+                if (!keepFront) {
+                    setFrontVecKeepUp(quickturnFront);
+                }
+                mMovementStates.turning = true;
+                mPrevMoveDirOnShadow = mMoveDirOnShadow;
+                mActionStates.uTurn = false;
+            }
+            if (mModernizedAirQuickturnRotationSign != 0) {
+                odysseyMidairQuickturnApplied = true;
+            }
+        }
+
+        if (!odysseyMidairQuickturnApplied && mMovementStates.turning) {
             Vec3f cross3(mFrontOnShadow.cross((mMoveDirOnShadow)));
 
             if (cross3.dot(mTurnCross) < 0.0f) {
@@ -557,7 +600,7 @@ void Mario::mainMove() {
             }
 
             turnAngleSpeed *= MR::sqrt(weakTurnRatio);
-        } else {
+        } else if (!odysseyMidairQuickturnApplied) {
             if (mWeakTurnTimer != 0) {
                 mWeakTurnTimer--;
             }
@@ -577,9 +620,9 @@ void Mario::mainMove() {
             mPrevMoveDirOnShadow = mMoveDirOnShadow;
         }
 
-        bool turnControl = true;
+        bool turnControl = !odysseyMidairQuickturnApplied;
 
-        if (mDrawStates.onSlipFloor) {
+        if (turnControl && mDrawStates.onSlipFloor) {
             if (MR::diffAngleAbsHorizontal(mSlopeMoveVec, -mFrontVec, *getGravityVec()) < MR::pi() * 45.0f / 180.0f) {
                 turnAngleSpeed *= 0.1f;
             } else {
@@ -590,7 +633,8 @@ void Mario::mainMove() {
         Vec3f vec2;
 
         bool smoSnappierTurnApplied = false;
-        if (NebulaModernizedMovement::snappierTurnActive(*this) && !orbitSteer && !MR::isNearZero(mStickPos.z) && mTurnSlipTimer == 0) {
+        if (!odysseyMidairQuickturnApplied && NebulaModernizedMovement::snappierTurnActive(*this) && !orbitSteer &&
+            !MR::isNearZero(mStickPos.z) && mTurnSlipTimer == 0) {
             if (mMovementStates.jumping) {
                 smoSnappierTurnApplied =
                     NebulaModernizedMovement::tryApplySnappierMidairTurn(*this, mMoveDirOnShadow, mStickPos.z, orbitSteer, keepFront);
