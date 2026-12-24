@@ -697,13 +697,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                   owner == galaxy::input::PointerSource::Gyro ||
                                   owner == galaxy::input::PointerSource::Touch ||
                                   (owner == galaxy::input::PointerSource::None && use_pads);
+    float rest_hide_seconds = pointer_hide_seconds;
+    if (galaxy::input::menu_star_pointer_file_select(frame.star_pointer_mode) && controller_owned) {
+        rest_hide_seconds = galaxy::input::kFileSelectPointerHideSeconds;
+    }
     const bool rest_hidden = s_rest_hide.update(
         s_pointer_x, s_pointer_y, now_us, controller_owned,
         recenter.pinned || recenter.released ||
             (owner == galaxy::input::PointerSource::Stick && activity.stick) ||
             (owner == galaxy::input::PointerSource::Touch && activity.touch),
         owner == galaxy::input::PointerSource::Gyro,
-        pointer_hide_seconds, pointer_hide_radius);
+        rest_hide_seconds, pointer_hide_radius);
     if (rest_hidden) {
         pointer_active = false;
     }

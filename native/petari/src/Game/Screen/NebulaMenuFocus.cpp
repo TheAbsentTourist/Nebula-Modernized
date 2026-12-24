@@ -40,6 +40,7 @@ namespace {
     s32 sGapFrames = 0;
     Direction sPress = NebulaMenuFocus::Direction_None;    // this frame's
     Direction sUnmoved = NebulaMenuFocus::Direction_None;  // this frame's, with nothing that way
+    const void* sFocusBeforePress = nullptr;               // sFocus before this frame's press moved it
     bool sCovered = false;  // this frame's pad is a mod's menu's (cover)
 
     f32 absolute(f32 value) {
@@ -227,6 +228,7 @@ namespace NebulaMenuFocus {
     void update() {
         sPress = Direction_None;
         sUnmoved = Direction_None;
+        sFocusBeforePress = nullptr;
         const bool covered = sCovered;
         sCovered = false;
         sEntryCount = 0;
@@ -282,6 +284,7 @@ namespace NebulaMenuFocus {
         if (press == Direction_None) {
             return;
         }
+        sFocusBeforePress = sFocus;
         sPress = press;
         const Entry* pNext = pFocus != nullptr ? findNext(*pFocus, press) : findStart(press);
         if (pNext != nullptr && pNext == pFocus) {
@@ -331,8 +334,18 @@ namespace NebulaMenuFocus {
         return sUnmoved;
     }
 
+    const void* getFocusBeforePress() {
+        return sFocusBeforePress;
+    }
+
     void setFocus(const ButtonPaneController* pButton) {
         sFocus = pButton;
+        sActive = true;
+        sPointerAnchor = *MR::getStarPointerScreenPosition(PLAYER_1);
+    }
+
+    void setTargetFocus(const void* pKey) {
+        sFocus = pKey;
         sActive = true;
         sPointerAnchor = *MR::getStarPointerScreenPosition(PLAYER_1);
     }
