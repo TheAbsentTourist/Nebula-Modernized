@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Minimal render/host stubs so preview recorder run deadlock probes link in unit tests.
+#include "galaxy/render_api.h"
 #include "galaxy/render/host_window.h"
 #include "galaxy/render/render_config.h"
 #include "galaxy/render/renderer_common.h"
@@ -32,4 +33,8 @@ bool write_png(const std::filesystem::path& file, const std::uint32_t width, con
 
 namespace galaxy::render::host_window {
 std::atomic<bool> quit_request{false};
+}
+
+namespace galaxy::render {
+void request_native_settings_close() {}
 }

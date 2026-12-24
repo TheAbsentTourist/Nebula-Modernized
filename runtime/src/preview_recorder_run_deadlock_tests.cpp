@@ -41,6 +41,7 @@ bool run_probes() {
     ok &= expect(!probe.running_before_ended, "preview_rec ended after running cleared");
     ok &= expect(probe.run_mutex_free_in_ended, "preview_rec ended with run mutex free");
     ok &= expect(!probe.live_progress_in_ended, "preview_rec live_progress inactive in ended");
+    ok &= expect(!galaxy::preview_rec::hides_scene_overlays(), "preview_rec hides overlays only while recording clips");
     ok &= expect(probe.ended_call_count == 1u, "preview_rec ended invoked once");
     galaxy::preview_rec::testing::EndedProbe input_probe{};
     ok &= expect(galaxy::preview_input_rec::testing::probe_abort_unlocks_before_ended(input_probe),

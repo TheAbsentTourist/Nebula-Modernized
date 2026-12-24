@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/input/live_controls_engine.h"
 #include "galaxy/input/mod_actions.h"
+#include "galaxy/preview_recorder_run.h"
 #include "galaxy/luma_input_service.h"
 #include "galaxy/input/host_input.h"
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
@@ -736,6 +737,9 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         s_pointer_x = script.pointer_x;
         s_pointer_y = script.pointer_y;
         pointer_active = true;
+    }
+    if (galaxy::preview_rec::hides_scene_overlays()) {
+        pointer_active = false;
     }
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
     result.pointer_owner = owner;

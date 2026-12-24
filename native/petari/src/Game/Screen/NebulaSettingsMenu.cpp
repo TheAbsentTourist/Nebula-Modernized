@@ -2209,16 +2209,23 @@ bool NebulaSettingsScreen::build() {
     paint(mHighlight, cHighlightFill, cHighlightRing);
     mTabUnderline = makeWindow(mKits, mPage, "NsTabLine");
     mInspectorPane = makeWindow(mKits, mPage, "NsInspector");
-    mInspectorTitle = makeText(mKits, mPage, "NsInsTitle", 96);
-    mInspectorBody = makeText(mKits, mPage, "NsInsBody", 512);
-    if (mTabUnderline == nullptr || mInspectorPane == nullptr || mInspectorTitle == nullptr || mInspectorBody == nullptr) {
+    if (mTabUnderline == nullptr || mInspectorPane == nullptr) {
         return false;
     }
     paint(mTabUnderline, cAccent, cAccent);
     paint(mInspectorPane, 0xFFFFFF40, cRule);
+    mInspectorPicture = makePicture(mPage, "NsInsPic", &mInspectorPictureMap);
+    mInspectorTitle = makeText(mKits, mPage, "NsInsTitle", 96);
+    mInspectorBody = makeText(mKits, mPage, "NsInsBody", 512);
+    if (mInspectorPicture == nullptr || mInspectorTitle == nullptr || mInspectorBody == nullptr) {
+        return false;
+    }
+    setInfluencedAlphaRecursive(mInspectorPicture, 0);
+    mInspectorPicture->mBasePosition = 4;
     setTextStyle(mInspectorTitle, cInspectorTitleSize, cText, cText, 3);
     setTextStyle(mInspectorBody, cInspectorBodySize, cSubText, cSubText, 3);
     mInspectorPane->SetVisible(false);
+    mInspectorPicture->SetVisible(false);
     mInspectorTitle->SetVisible(false);
     mInspectorBody->SetVisible(false);
     mTabUnderline->SetVisible(false);
@@ -5464,7 +5471,8 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
             const f32 h = static_cast< f32 >(mInspectorPictureHeight);
             f32 scale = textW / w < picRoom / h ? textW / w : picRoom / h;
             pPic->mSize = Ui::Size(w * scale, h * scale);
-            pPic->mTranslate = Vec3f(mInspectorLeft + inset + pPic->mSize.width * 0.5f, (picTop + picBottom) * 0.5f, 0.0f);
+            const f32 picCentreX = (mInspectorLeft + mInspectorRight) * 0.5f;
+            pPic->mTranslate = Vec3f(picCentreX, (picTop + picBottom) * 0.5f, 0.0f);
         } else {
             pPic->SetVisible(false);
         }
@@ -5976,15 +5984,6 @@ void NebulaSettingsScreen::placeModPicture(bool shown, f32 width, f32 top, f32 b
 // The picture's pane, made when it is first shown, showing the picture last copied; null when it is not shown.
 Picture* NebulaSettingsScreen::readyInspectorPicture(bool shown) {
     shown = shown && mInspectorPictureReady;
-    if (shown && mInspectorPicture == nullptr) {
-        mInspectorPicture = makePicture(mInspectorPane, "NsInsPic", &mInspectorPictureMap);
-        if (mInspectorPicture == nullptr) {
-            return nullptr;
-        }
-        setInfluencedAlphaRecursive(mInspectorPicture, 0);
-        mInspectorPicture->mBasePosition = 4;
-        mInspectorPictureNew = false;
-    }
     if (mInspectorPicture == nullptr) {
         return nullptr;
     }

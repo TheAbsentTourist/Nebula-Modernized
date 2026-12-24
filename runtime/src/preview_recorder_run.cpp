@@ -12,6 +12,7 @@
 #include "galaxy/render/render_config.h"
 #include "galaxy/render/renderer_common.h"
 #include "galaxy/render/texture_pack.h"
+#include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
 #include "nebula_game_api.h"
 
@@ -173,6 +174,7 @@ bool promote_clip(const std::filesystem::path& staging, const std::filesystem::p
 }
 
 void reset_run(Run& r) noexcept {
+    g_hide_scene_overlays.store(false, std::memory_order_release);
     r.options = {};
     r.phase = Phase::Reset;
     r.phase_frames = 0u;
@@ -262,6 +264,8 @@ void begin_clip(Run& r) {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
         g_capture_path.clear();
     }
+    g_hide_scene_overlays.store(true, std::memory_order_release);
+    galaxy::render::request_native_settings_close();
     r.phase = Phase::ApplyStart;
     r.phase_frames = 0u;
     log_phase("apply start pose");
@@ -299,6 +303,7 @@ FinishTail finish_run_prepare(bool complete) {
     tail.complete = complete;
     tail.log = complete ? "done" : stopping() ? "skipped" : "failed";
     const bool here = g_run.options.here;
+    g_hide_scene_overlays.store(false, std::memory_order_release);
     g_running.store(false, std::memory_order_release);
     {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
