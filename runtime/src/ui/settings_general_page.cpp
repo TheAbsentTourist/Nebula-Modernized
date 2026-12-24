@@ -303,7 +303,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         },
                         "HOW FAR STAR BITS CAN BE COLLECTED WITHOUT TOUCHING THEM"});
         rows.push_back(settings_subheading("DEBUG"));
-        rows.push_back({"DEBUG MODE", runtime.debug_mode ? std::string("ON") : std::string("OFF"),
+        rows.push_back({"DEBUG MODE", draft_runtime.debug_mode ? std::string("ON") : std::string("OFF"),
                         [&draft_runtime](RenderConfig&, int delta) {
                             if (delta == 0) return;
                             draft_runtime.debug_mode = !draft_runtime.debug_mode;
@@ -317,7 +317,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                     [&host, key, field](RenderConfig&, unsigned button) {
                         host.record_input_script(movement_clip_target(key, button != 0u, field));
                     },
-                    nullptr);
+                    {});
             };
             rows.push_back(settings_subheading("INPUT SCRIPTS"));
             rows.push_back(input_row("QUICK 180", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));

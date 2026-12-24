@@ -1,4 +1,5 @@
 #include "galaxy/ui/settings_general_page.h"
+#include "galaxy/ui/preview_recorder.h"
 
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error The shared General page must not include Windows.h
@@ -7,6 +8,20 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
+
+namespace galaxy::ui::preview_recorder {
+// Linked only from this test binary; settings_general_page calls it from INPUT SCRIPT button presses.
+ClipTarget movement_clip_target(const std::string_view setting_key, const bool state_on,
+                                bool ModernizedMovementSettings::*movement_toggle) noexcept {
+    ClipTarget target;
+    target.setting_key = std::string(setting_key);
+    target.state = state_on ? "on" : "off";
+    target.toggle_value = state_on;
+    target.movement_toggle = movement_toggle;
+    return target;
+}
+}  // namespace galaxy::ui::preview_recorder
 
 namespace {
 class Host final : public galaxy::ui::GeneralPageHost {
@@ -25,6 +40,8 @@ public:
     mutable galaxy::ui::SaveImportTargets targets{};
     mutable unsigned stepped = 0;
     mutable int action = -1;
+    mutable std::string recorded_setting_key;
+    mutable bool recorded_state_on = false;
     galaxy::ui::GeneralPageState query(const galaxy::RuntimeSettings& settings) const override {
         galaxy::ui::GeneralPageState state;
         state.auto_icons = galaxy::ButtonIcons::Keyboard;
@@ -45,7 +62,10 @@ public:
         return state;
     }
     void act(galaxy::ui::GeneralPageAction value) const override { action = static_cast<int>(value); }
-    void record_input_script(const galaxy::ui::preview_recorder::ClipTarget&) const override {}
+    void record_input_script(const galaxy::ui::preview_recorder::ClipTarget& target) const override {
+        recorded_setting_key = target.setting_key;
+        recorded_state_on = target.toggle_value;
+    }
     void step_import_target(unsigned file, int delta) const override {
         stepped = file;
         galaxy::ui::save_import_step(targets, file, delta);
@@ -57,8 +77,18 @@ bool same(const galaxy::ui::SaveImportTargets& a, std::initializer_list<int> b) 
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](std::uint8_t x, int y) { return x == y; });
 }
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+bool has_subheading(const std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
+    return std::any_of(rows.begin(), rows.end(),
+                       [label](const auto& r) { return r.heading && r.label == label; });
+}
 galaxy::ui::SettingsRow& row(std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
     const auto found = std::find_if(rows.begin(), rows.end(), [label](const auto& r) { return !r.heading && r.label == label; });
+    if (found == rows.end()) throw std::runtime_error(label);
+    return *found;
+}
+galaxy::ui::SettingsRow& input_script_row(std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
+    const auto found =
+        std::find_if(rows.begin(), rows.end(), [label](const auto& r) { return !r.heading && r.label == label && static_cast<bool>(r.press); });
     if (found == rows.end()) throw std::runtime_error(label);
     return *found;
 }
@@ -281,6 +311,44 @@ int main() {
         rows = galaxy::ui::general_page(runtime, runtime, host);
         row(rows, "WHOLE SAVE").press(render, 0);
         check(host.action == static_cast<int>(galaxy::ui::GeneralPageAction::ReplaceAllSaves), "the whole save beside the choice");
+
+        {
+            host.saves = false;
+            host.step = galaxy::ui::SavesStep::Idle;
+            host.by_file = false;
+            galaxy::RuntimeSettings saved;
+            saved.debug_mode = false;
+            galaxy::RuntimeSettings draft = saved;
+            draft.debug_mode = true;
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(row(rows, "DEBUG MODE").value == "ON", "debug label follows draft while input script rows show");
+            check(has_subheading(rows, "  INPUT SCRIPTS"), "input script subheading when draft debug on");
+            for (const char* label : {"QUICK 180", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN"}) {
+                auto& script_row = input_script_row(rows, label);
+                check(static_cast<bool>(script_row.press), "input script row has press handler");
+                check(script_row.help.data() != nullptr, "input script help string is not null");
+            }
+            host.recorded_setting_key.clear();
+            input_script_row(rows, "QUICK 180").press(render, 1u);
+            check(host.recorded_setting_key == "movement.quick_turnaround" && host.recorded_state_on,
+                  "ON button records input script");
+            host.recorded_setting_key.clear();
+            input_script_row(rows, "QUICK 180").press(render, 0u);
+            check(host.recorded_setting_key == "movement.quick_turnaround" && !host.recorded_state_on,
+                  "OFF button records input script");
+        }
+        {
+            host.saves = false;
+            host.step = galaxy::ui::SavesStep::Idle;
+            galaxy::RuntimeSettings saved;
+            galaxy::RuntimeSettings draft = saved;
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(!draft.debug_mode && row(rows, "DEBUG MODE").value == "OFF", "debug mode off by default");
+            row(rows, "DEBUG MODE").change(render, 1);
+            check(draft.debug_mode, "debug mode toggles on");
+            row(rows, "DEBUG MODE").change(render, 1);
+            check(!draft.debug_mode, "debug mode toggles off");
+        }
         std::cout << "General page: passed\n";
         return 0;
     } catch (const std::exception& error) {
