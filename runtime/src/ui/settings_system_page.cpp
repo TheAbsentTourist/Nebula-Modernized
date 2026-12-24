@@ -175,7 +175,7 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
             used.names = 2u;
             rows.push_back(std::move(used));
         } else {
-            SettingsRow row{"GRAPHICS CARD", in_use, nullptr, {}};
+            SettingsRow row{"GRAPHICS CARD", in_use, nullptr, "THE GPU NEBULA IS USING FOR THIS SESSION"};
             row.names = 2u;
             rows.push_back(std::move(row));
         }
@@ -200,8 +200,8 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
     if (const std::size_t colon = post.find(": "); colon != std::string::npos) post.erase(0, colon + 2u);
     rows.push_back({"POST-PROCESS", post, nullptr, "ANTI-ALIASING, FSR 1 AND SHARPENING"});
     if (record_diagnostics != nullptr) {
-        rows.push_back(button_row("DIAGNOSTICS", {"RECORD"},
-                                  [record_diagnostics](RenderConfig&, unsigned) { record_diagnostics(); }, {}));
+        rows.push_back(button_row("DIAGNOSTICS", {"RECORD"}, [record_diagnostics](RenderConfig&, unsigned) { record_diagnostics(); },
+                                  "RESTARTS AND RECORDS A SHORT SESSION FOR BUG REPORTS"));
     }
     if (benchmark != nullptr) benchmark_rows(rows, *benchmark);
     if (updates != nullptr) {

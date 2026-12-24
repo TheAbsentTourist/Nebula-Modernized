@@ -7465,26 +7465,55 @@ NativeSettingsView build_native_settings_view() {
             }
             if (row == view.selected) {
                 switch (info.kind) {
-                case ControlsRow::CoStar: view.help = "A SECOND CONTROLLER AIMS A SECOND POINTER THAT COLLECTS STAR BITS"; break;
+                case ControlsRow::InputMode:
+                    view.help = "WHICH INPUT DEVICES THE GAME ACCEPTS; AUTO FOLLOWS WHAT IS CONNECTED";
+                    break;
+                case ControlsRow::Device:
+                    view.help = "THE CONTROLLER OR KEYBOARD SET USED FOR BINDINGS BELOW";
+                    break;
+                case ControlsRow::Binding:
+                    view.help = controls_capturing() ? "PRESS THE BUTTON, KEY OR AXIS TO ASSIGN"
+                                                    : "LEFT AND RIGHT STEP ALTERNATIVES; PRESS AGAIN TO REBIND";
+                    break;
+                case ControlsRow::CoStar:
+                    view.help = "A SECOND CONTROLLER AIMS AN EXTRA POINTER FOR COLLECTING STAR BITS";
+                    break;
                 case ControlsRow::TouchSize:
-                    view.help = "REMEMBERED FOR EACH SIZE AND TURN OF THE SCREEN. AUTO: FOR THIS SCREEN'S SIZE";
+                    view.help = "ON-SCREEN BUTTON SCALE PER SCREEN SIZE; AUTO FITS THIS DISPLAY";
                     break;
-                case ControlsRow::TouchOpacity: view.help = "HOW SOLID THE BUTTONS ARE DRAWN"; break;
-                case ControlsRow::TouchVibration: view.help = "A SHORT BUZZ WHEN A BUTTON IS PRESSED"; break;
+                case ControlsRow::TouchOpacity: view.help = "TRANSLUCENCY OF ON-SCREEN BUTTONS OVER THE GAME"; break;
+                case ControlsRow::TouchVibration: view.help = "SHORT VIBRATION WHEN YOU TAP AN ON-SCREEN BUTTON"; break;
                 case ControlsRow::TouchPlaces:
-                    view.help = s_touch_draft.reset_places ? "THE BUTTONS GO BACK TO THEIR FIRST PLACES WHEN APPLIED"
-                                                           : "PUTS THE BUTTONS BACK WHERE THE GAME PLACES THEM ON THIS SCREEN";
+                    view.help = s_touch_draft.reset_places ? "RESTORES DEFAULT BUTTON POSITIONS WHEN YOU APPLY"
+                                                           : "KEEPS YOUR CURRENT BUTTON POSITIONS; PRESS TO RESET";
                     break;
+                case ControlsRow::Reset:
+                    view.help = "RESTORES EVERY BINDING ON THIS PAGE FOR THE SHOWN SCHEME WHEN APPLIED";
+                    break;
+                case ControlsRow::PairJoyCon: view.help = "PAIR LEFT AND RIGHT JOY-CON AS ONE CONTROLLER"; break;
+                case ControlsRow::ArrangeTouch: view.help = "DRAG ON-SCREEN BUTTONS TO WHERE YOU WANT THEM"; break;
                 default: break;
                 }
             }
         }
-        if (tab == kAudioTab && row == kAudioSpeakersRow && row == view.selected) {
-            view.help = "WHICH SPEAKERS THE GAME PLAYS ON. AUTO USES WHAT THE DEVICE REPORTS";
+        if (tab == kAudioTab && row == view.selected) {
+            switch (row) {
+            case 0: view.help = "OVERALL LOUDNESS OF EVERY MIXED SOUND"; break;
+            case 1: view.help = "BACKGROUND MUSIC IN LEVELS AND GALAXIES"; break;
+            case 2: view.help = "JUMPS, COLLECTS, HITS AND OTHER GAME SOUNDS"; break;
+            case 3: view.help = "DIALOGUE FROM LUMA, ROSALINA AND OTHER SPEAKERS"; break;
+            case 4: view.help = "WIND, WATER AND OTHER ENVIRONMENTAL LOOPS"; break;
+            case 5: view.help = "PRE-RENDERED CUTSCENE AND BRIEFING AUDIO"; break;
+            case 6: view.help = "SOUNDS PLAYED THROUGH A CONNECTED WIIMOTE SPEAKER"; break;
+            case kAudioSpeakersRow:
+                view.help = "OUTPUT LAYOUT MATCHED TO YOUR DEVICE; AUTO USES WHAT IT REPORTS";
+                break;
+            default: break;
+            }
         }
         if (tab == kAudioTab && row == kAudioResetRow) {
             shown.buttons = true;
-            if (row == view.selected) view.help = "EVERY VOLUME AND THE SOUND OUTPUT BACK TO THEIR DEFAULTS WHEN APPLIED";
+            if (row == view.selected) view.help = "RESTORES EVERY VOLUME AND SPEAKER CHOICE WHEN YOU APPLY";
         }
         view.rows.push_back(std::move(shown));
     }
