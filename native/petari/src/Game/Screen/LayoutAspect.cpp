@@ -90,11 +90,11 @@ namespace {
         {"MiiSelect", "MiiGroupB", FitSlide, NebulaFrameClock::cLayoutWidth},
         // Nebula's achievement pop-up (NebulaAchievementToast) in the bottom-right corner.
         {"NebulaAchievementToast", "InfoWindowCenter", FitRight | FitBottom},
-        // The file select's Quit and Settings (NebulaFileSelectButton): its Start button in the top-left
-        // and top-right corners, sliding in from above as the file select's top buttons do.
-        {"NebulaQuitButton", "StartButton", FitLeft | FitTop},
+        // The file select's Quit and Settings (NebulaFileSelectButton): its Start button in the bottom-left
+        // and bottom-right corners, as the file select's own Start.
+        {"NebulaQuitButton", "StartButton", FitLeft | FitBottom},
         {"NebulaQuitButton", "SButton", FitFlipSlide},
-        {"NebulaSettingsButton", "StartButton", FitRight | FitTop},
+        {"NebulaSettingsButton", "StartButton", FitRight | FitBottom},
         {"NebulaSettingsButton", "SButton", FitFlipSlide},
         {"P2Manual", "BG", FitWidth | FitHeight},
         {"PauseMenu", "BG", FitWidth | FitHeight},

@@ -4,10 +4,10 @@
 
 class ButtonPaneController;
 
-// Nebula's buttons on the file select: Quit in the top-left corner and Settings in the top-right. Each is
+// Nebula's buttons on the file select: Quit in the bottom-left corner and Settings in the bottom-right. Each is
 // the file select's own Start button (its art, animations and pointer behaviour) at the size of the file select's
 // secondary buttons, its pill as wide as its label needs, growing toward the screen's middle when pointed.
-// FileSelector shows them while a file is being chosen and nothing else holds the top of the screen.
+// FileSelector shows them while a file is being chosen.
 class NebulaFileSelectButton : public LayoutActor {
 public:
     enum Role {
@@ -43,5 +43,4 @@ private:
     Role mRole;
     s32 mShownFrames;
     bool mIsDecided;
-    f32 mFoot;  // the pill's bottom edge below the canvas's top, in layout units (0: not laid out)
 };
