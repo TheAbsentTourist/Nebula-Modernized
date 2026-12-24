@@ -84,4 +84,7 @@ namespace NebulaModernizedMovement {
     void updateOdysseyGroundBrake(Mario& mario, bool& keepFront, bool movement_context_ok, bool requesting_stop,
                                   f32 stick_vs_facing_deg, bool stick_back);
     f32 computeOdysseyMidairQuickturnDegrees(Mario& mario, f32 stick_vs_facing_deg, f32 stick_cross_sign, bool stick_neutral);
+    std::uint16_t turnReadyFrames(const Mario& mario);
+    std::uint16_t turnSlipFrames(const Mario& mario);
+    float turnaroundAnimSpeed();
 }  // namespace NebulaModernizedMovement

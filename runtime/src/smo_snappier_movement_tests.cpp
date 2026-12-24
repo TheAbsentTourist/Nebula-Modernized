@@ -1,3 +1,4 @@
+#include "galaxy/odyssey_quick_turnaround.h"
 #include "galaxy/smo_snappier_movement.h"
 
 #include <cmath>
@@ -204,6 +205,48 @@ void test_toggle_off_restores_landing_timer() {
     check(kGalaxyVanillaLandingRecoveryLandTimerMax == 30u, "vanilla landing timer documented");
 }
 
+void test_pivot_near_pi_flicker_keeps_sign() {
+    PivotState state{};
+    begin_pivot(state, 180.0f);
+    while (state.wait_frames > 0u) {
+        step_pivot(state, 180.0f);
+    }
+
+    float facing = 0.0f;
+    const float stick = 180.0f;
+    int sign_changes = 0;
+    int last_sign = 1;
+    for (int frame = 0; frame < 20 && state.active; ++frame) {
+        float raw = stick - facing;
+        while (raw > 180.0f) {
+            raw -= 360.0f;
+        }
+        while (raw < -180.0f) {
+            raw += 360.0f;
+        }
+        if (std::fabs(std::fabs(raw) - 180.0f) < 0.5f) {
+            raw = (frame % 2 == 0) ? 180.0f : -180.0f;
+        }
+        const float signed_angle =
+            galaxy::modernized::stabilize_signed_near_pi_deg(raw, state.latched_angle_diff_deg);
+        const auto pivot_step = step_pivot(state, signed_angle);
+        facing += pivot_step.rotation_deg;
+        check(std::fabs(pivot_step.rotation_deg) < 90.0f, "near-pi pivot never snaps 180 in one frame");
+        if (pivot_step.rotation_deg != 0.0f) {
+            const int step_sign = pivot_step.rotation_deg >= 0.0f ? 1 : -1;
+            if (step_sign != last_sign) {
+                ++sign_changes;
+            }
+            last_sign = step_sign;
+        }
+        if (pivot_step.finished) {
+            break;
+        }
+    }
+    check(sign_changes == 0, "near-pi standstill pivot does not reverse yaw each frame");
+    check(std::fabs(std::fabs(facing) - 180.0f) < 6.0f, "near-pi standstill pivot still completes the reverse");
+}
+
 }  // namespace
 
 int main() {
@@ -221,6 +264,7 @@ int main() {
         test_midair_skips_quickturn_band();
         test_air_accel_ratios();
         test_toggle_off_restores_landing_timer();
+        test_pivot_near_pi_flicker_keeps_sign();
         std::cout << "smo_snappier_movement_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {

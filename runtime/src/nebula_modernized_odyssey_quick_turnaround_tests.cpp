@@ -1,33 +1,26 @@
 #include "galaxy/odyssey_quick_turnaround.h"
+#include "galaxy/smo_snappier_movement.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
 namespace {
-using galaxy::modernized::OdysseyGroundBrakePhase;
-using galaxy::modernized::OdysseyGroundBrakeState;
-using galaxy::modernized::OdysseyGroundBrakeStepInput;
-using galaxy::modernized::OdysseyMidairQuickturnState;
-using galaxy::modernized::kSmoBrakeAngleThresholdDeg;
-using galaxy::modernized::kSmoBrakeDecelerationOverNormalRunRatio;
-using galaxy::modernized::kSmoBrakeOnSpeedRate;
-using galaxy::modernized::kSmoBrakeTurnStartFrame;
-using galaxy::modernized::kSmoMidairQuickturnAngleThresholdDeg;
-using galaxy::modernized::kSmoMidairQuickturnContinuationMinDeg;
-using galaxy::modernized::kSmoMidairQuickturnDegreesPerFrame;
-using galaxy::modernized::kSmoNeutralBrakeStopFrames;
-using galaxy::modernized::kSmoTurnResumeAfterFlipFrames;
-using galaxy::modernized::odyssey_apply_brake_deceleration;
-using galaxy::modernized::odyssey_brake_deceleration_normalized;
-using galaxy::modernized::odyssey_braking_angle_exceeded;
-using galaxy::modernized::odyssey_frames_to_stop_from_full_run;
-using galaxy::modernized::odyssey_ground_brake_entry_allowed;
-using galaxy::modernized::odyssey_midair_quickturn_angle_exceeded;
-using galaxy::modernized::odyssey_midair_quickturn_rotation_deg;
-using galaxy::modernized::reset_odyssey_ground_brake;
-using galaxy::modernized::reset_odyssey_midair_quickturn;
-using galaxy::modernized::step_odyssey_ground_brake;
+using galaxy::modernized::galaxy_turnaround_duration_frames;
+using galaxy::modernized::kGalaxyVanillaTurnReadyFrames;
+using galaxy::modernized::kGalaxyVanillaTurnSlipFrames;
+using galaxy::modernized::kQuickTurnaroundDurationScale;
+using galaxy::modernized::midair_reverse_turn_deg_per_frame;
+using galaxy::modernized::scale_turnaround_frames;
+using galaxy::modernized::stabilize_signed_near_pi_deg;
+using galaxy::modernized::standstill_residual_blocks_turnaround;
+using galaxy::modernized::turn_ready_frames;
+using galaxy::modernized::turn_slip_frames;
+using galaxy::modernized::turnaround_anim_speed;
+using galaxy::modernized::smo::PivotState;
+using galaxy::modernized::smo::begin_pivot;
+using galaxy::modernized::smo::step_pivot;
 
 void check(bool ok, const char* message) {
     if (!ok) {
@@ -35,217 +28,132 @@ void check(bool ok, const char* message) {
     }
 }
 
-void test_braking_threshold() {
-    check(!odyssey_braking_angle_exceeded(kSmoBrakeAngleThresholdDeg - 0.1f), "just below braking threshold");
-    check(odyssey_braking_angle_exceeded(kSmoBrakeAngleThresholdDeg), "at braking threshold");
-    check(odyssey_braking_angle_exceeded(180.0f), "180° over braking threshold");
+void test_off_keeps_vanilla_galaxy_duration() {
+    check(turn_ready_frames(10u, false) == 10u, "OFF keeps vanilla turn ready frames");
+    check(turn_slip_frames(6u, false) == 6u, "OFF keeps vanilla turn slip frames");
+    check(galaxy_turnaround_duration_frames(false) == 16u, "OFF duration is vanilla ready+slip");
+    check(std::fabs(midair_reverse_turn_deg_per_frame(false) - 8.59f) < 1.0e-5f, "OFF midair reverse rate is vanilla");
 }
 
-void test_proportional_deceleration() {
-    check(std::fabs(kSmoBrakeDecelerationOverNormalRunRatio - 0.1f) < 1.0e-6f, "Odyssey 1.4/14 ratio documented");
-    check(std::fabs(odyssey_brake_deceleration_normalized() - (1.0f / static_cast<float>(kSmoNeutralBrakeStopFrames))) <
-              1.0e-6f,
-          "normalized decel matches tuned stop frames");
-    float speed = 1.0f;
-    std::uint8_t frames = 0u;
-    while (speed > 0.0f && frames < 32u) {
-        speed = odyssey_apply_brake_deceleration(speed);
+void test_on_is_forty_percent_shorter_galaxy_turnaround() {
+    check(std::fabs(kQuickTurnaroundDurationScale - 0.6f) < 1.0e-6f, "ON duration scale is 60% of Galaxy");
+    check(scale_turnaround_frames(10u) == 6u, "ready frames 10 -> 6");
+    check(scale_turnaround_frames(6u) == 4u, "slip frames 6 -> 4");
+    check(turn_ready_frames(10u, true) == 6u, "ON ready frames shortened");
+    check(turn_slip_frames(6u, true) == 4u, "ON slip frames shortened");
+
+    const float vanilla = static_cast<float>(galaxy_turnaround_duration_frames(false));
+    const float shorter = static_cast<float>(galaxy_turnaround_duration_frames(true));
+    check(std::fabs(shorter / vanilla - 0.6f) < 0.05f, "ON turnaround duration is about 60% of Galaxy");
+    check(std::fabs(turnaround_anim_speed() - (1.0f / 0.6f)) < 1.0e-5f, "ON skid animation plays 1/0.6 faster");
+    check(midair_reverse_turn_deg_per_frame(true) > midair_reverse_turn_deg_per_frame(false),
+          "ON midair reverse turn is faster than vanilla");
+    check(midair_reverse_turn_deg_per_frame(true) < 180.0f, "ON midair reverse is a smooth step, not a 180 snap");
+}
+
+void test_no_instant_180_snap_in_short_turnaround() {
+    const float max_step = midair_reverse_turn_deg_per_frame(true);
+    float remaining = 180.0f;
+    int frames = 0;
+    while (remaining > 0.5f && frames < 64) {
+        const float step = std::min(max_step, remaining);
+        check(step < 90.0f, "each reverse step stays well below a 180 snap");
+        remaining -= step;
         ++frames;
     }
-    check(frames >= kSmoNeutralBrakeStopFrames && frames <= kSmoNeutralBrakeStopFrames + 1u,
-          "stop frame count matches tuned neutral brake");
-    check(odyssey_frames_to_stop_from_full_run() == kSmoNeutralBrakeStopFrames, "frames_to_stop helper matches tuned stop");
+    const int vanilla_frames = static_cast<int>(std::ceil(180.0f / midair_reverse_turn_deg_per_frame(false)));
+    check(frames < vanilla_frames, "ON midair reverse finishes in fewer frames than vanilla");
+    check(std::fabs(static_cast<float>(frames) / static_cast<float>(vanilla_frames) - 0.6f) < 0.12f,
+          "ON midair reverse duration is about 60% of vanilla");
 }
 
-void test_turn_timing_and_resume() {
-    OdysseyGroundBrakeState state{};
-    OdysseyGroundBrakeStepInput input{};
-    input.stick_active = true;
-    input.stick_vs_facing_deg = 170.0f;
-    input.stick_back_relative_to_facing = true;
-    input.walk_speed = 1.0f;
-    input.min_walk_speed = 0.25f;
-    input.movement_ok = true;
-    input.entry_allowed = true;
-
-    bool saw_flip = false;
-    bool saw_resume = false;
-    std::uint8_t turn_flipped_frames = 0u;
-    for (int frame = 0; frame < 40; ++frame) {
-        input.walk_speed = state.phase == OdysseyGroundBrakePhase::Idle ? 1.0f : input.walk_speed;
-        const OdysseyGroundBrakePhase phase_before = state.phase;
-        const auto result = step_odyssey_ground_brake(state, input);
-        if (result.instant_flip_front) {
-            check(state.phase == OdysseyGroundBrakePhase::TurnFlipped, "flip enters TurnFlipped phase");
-            check(frame >= static_cast<int>(kSmoBrakeTurnStartFrame), "flip on or after brake turn start frame");
-            saw_flip = true;
-            input.walk_speed = result.walk_speed;
-            continue;
-        }
-        if (phase_before == OdysseyGroundBrakePhase::TurnFlipped && result.active) {
-            ++turn_flipped_frames;
-        }
-        if (result.resume_running) {
-            saw_resume = true;
-            check(std::fabs(result.walk_speed - kSmoBrakeOnSpeedRate) < 1.0e-5f, "resume at BrakeOnSpeedRate");
-            check(turn_flipped_frames == kSmoTurnResumeAfterFlipFrames, "TurnFlipped phase lasts exactly 13 frames");
-            break;
-        }
-        input.walk_speed = result.walk_speed;
-    }
-
-    check(saw_flip, "180° flip occurred while holding back");
-    check(saw_resume, "running resumed after turn");
+bool galaxy_turn_slip_can_arm(float walk_speed, float slip_speed, bool turn_brake) {
+    return !turn_brake && walk_speed > slip_speed;
 }
 
-void test_midair_quickturn() {
-    check(!odyssey_midair_quickturn_angle_exceeded(134.0f), "134° below midair threshold");
-    check(odyssey_midair_quickturn_angle_exceeded(135.0f), "135° at midair threshold");
+void test_standstill_residual_near_pi_does_not_reenter() {
+    constexpr float kSlip = 0.25f;
+    check(!galaxy_turn_slip_can_arm(0.0f, kSlip, false), "full stop cannot arm Galaxy turn-slip");
+    check(!galaxy_turn_slip_can_arm(0.20f, kSlip, false), "residual speed below slip cannot arm turn-slip");
+    check(!galaxy_turn_slip_can_arm(0.25f, kSlip, false), "speed at slip threshold cannot arm turn-slip");
+    check(galaxy_turn_slip_can_arm(0.80f, kSlip, false), "running reverse above slip speed can still arm");
 
-    OdysseyMidairQuickturnState state{};
-    const float first = odyssey_midair_quickturn_rotation_deg(state, true, 160.0f, 1.0f, false);
-    check(std::fabs(first - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "midair quickturn deg/frame on threshold exceed");
+    check(standstill_residual_blocks_turnaround(0.0f, 180.0f, false, kSlip),
+          "full stop with released stick blocks reverse re-entry");
+    check(standstill_residual_blocks_turnaround(0.20f, 179.0f, true, kSlip),
+          "residual speed below slip with near-pi angle blocks reverse re-entry");
+    check(standstill_residual_blocks_turnaround(0.25f, -179.0f, true, kSlip),
+          "speed at slip threshold with near -pi angle blocks reverse re-entry");
+    check(!standstill_residual_blocks_turnaround(0.80f, 175.0f, true, kSlip),
+          "running reverse above slip speed is still allowed");
 
-    const float cont = odyssey_midair_quickturn_rotation_deg(state, true, 120.0f, 1.0f, false);
-    check(std::fabs(cont - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f,
-          "continuation while prior rotation exceeded 3°");
-    check(kSmoMidairQuickturnContinuationMinDeg == 3.0f, "continuation min degrees documented");
-}
-
-void test_midair_180_finishes_and_neutral_stops() {
-    OdysseyMidairQuickturnState state{};
-    float remaining = 180.0f;
-    float total_rotated = 0.0f;
-    int max_frames = 32;
-    while (remaining > 0.5f && max_frames-- > 0) {
-        const float step = odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f, false);
-        if (step == 0.0f) {
-            break;
-        }
-        total_rotated += std::fabs(step);
-        remaining -= std::fabs(step);
-    }
-    check(remaining <= 0.5f, "180° quickturn reaches alignment");
-    check(total_rotated <= 180.0f + 0.5f, "quickturn does not overshoot stick bearing");
-    check(odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f, false) == 0.0f, "no rotation once aligned");
-    check(state.rotation_sign == 0, "quickturn state cleared when aligned");
-
-    reset_odyssey_midair_quickturn(state);
-    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 1.0f, false);
-    check(odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, true) == 0.0f, "neutral stick stops quickturn");
-    check(state.rotation_sign == 0, "quickturn state cleared on neutral stick");
-}
-
-void test_midair_exact_180_zero_cross() {
-    OdysseyMidairQuickturnState state{};
-    const float start =
-        odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
-    check(std::fabs(start - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "exact 180° with zero cross starts quickturn");
-    check(state.rotation_sign == 1, "default tiebreak rotation is clockwise when cross is zero");
-
-    reset_odyssey_midair_quickturn(state);
-    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
-    state.rotation_sign = -1;
-    const float keep = odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
-    check(keep < 0.0f, "zero cross keeps existing rotation sign");
-
-    reset_odyssey_midair_quickturn(state);
-    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
-    check(odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, true) == 0.0f,
-          "zero cross with neutral stick does not quickturn");
-    check(state.rotation_sign == 0, "neutral stick clears state after active quickturn");
-}
-
-void test_ground_brake_no_reflip_ping_pong_at_low_speed() {
-    OdysseyGroundBrakeState state{};
-    OdysseyGroundBrakeStepInput input{};
-    input.stick_active = true;
-    input.stick_vs_facing_deg = 175.0f;
-    input.stick_back_relative_to_facing = true;
-    input.walk_speed = 0.0f;
-    input.min_walk_speed = 0.25f;
-    input.movement_ok = true;
-    input.entry_allowed = true;
-
-    std::uint8_t flip_count = 0u;
+    bool turn_brake = false;
+    int brake_entries = 0;
+    int facing_flips = 0;
+    float facing = 0.0f;
+    float walk = 0.20f;
     for (int frame = 0; frame < 120; ++frame) {
-        const auto result = step_odyssey_ground_brake(state, input);
-        if (result.instant_flip_front) {
-            ++flip_count;
+        const float stick_vs = (frame % 2 == 0) ? 179.0f : 181.0f;
+        const float wrapped = stick_vs > 180.0f ? 360.0f - stick_vs : stick_vs;
+        if (galaxy_turn_slip_can_arm(walk, kSlip, turn_brake) && wrapped >= 170.0f) {
+            turn_brake = true;
+            ++brake_entries;
+            facing = facing == 0.0f ? 180.0f : 0.0f;
+            ++facing_flips;
         }
-        input.walk_speed = result.walk_speed;
+        if (turn_brake) {
+            turn_brake = false;
+        }
+        walk = std::max(0.0f, walk - 0.02f);
     }
-    check(flip_count == 0u, "no ground flip when walk speed stays below slip threshold");
+    check(brake_entries == 0, "standstill residual near +/-pi does not re-enter brake");
+    check(facing_flips == 0, "standstill residual near +/-pi does not flip facing");
 }
 
-void test_ground_brake_single_flip_with_lockout() {
-    OdysseyGroundBrakeState state{};
-    OdysseyGroundBrakeStepInput input{};
-    input.stick_active = true;
-    input.stick_vs_facing_deg = 175.0f;
-    input.stick_back_relative_to_facing = true;
-    input.walk_speed = 1.0f;
-    input.min_walk_speed = 0.25f;
-    input.movement_ok = true;
-    input.entry_allowed = true;
-
-    std::uint8_t flip_count = 0u;
-  bool finished = false;
-    for (int frame = 0; frame < 80 && !finished; ++frame) {
-        const auto result = step_odyssey_ground_brake(state, input);
-        if (result.instant_flip_front) {
-            ++flip_count;
+void test_near_pi_signed_angle_does_not_oscillate() {
+    float facing = 0.0f;
+    const float stick = 180.0f;
+    float latched = 0.0f;
+    int sign_flips = 0;
+    PivotState pivot{};
+    begin_pivot(pivot, 180.0f);
+    latched = pivot.latched_angle_diff_deg;
+    for (int frame = 0; frame < 24; ++frame) {
+        float raw = stick - facing;
+        while (raw > 180.0f) {
+            raw -= 360.0f;
         }
-        if (result.resume_running) {
-            finished = true;
+        while (raw < -180.0f) {
+            raw += 360.0f;
         }
-        input.walk_speed = result.walk_speed;
-        input.stick_vs_facing_deg = 175.0f;
+        if (std::fabs(std::fabs(raw) - 180.0f) < 0.5f) {
+            raw = (frame % 2 == 0) ? 180.0f : -180.0f;
+        }
+        const float signed_deg = stabilize_signed_near_pi_deg(raw, latched);
+        if (latched != 0.0f && latched * signed_deg < 0.0f) {
+            ++sign_flips;
+        }
+        latched = signed_deg;
+        const auto step = step_pivot(pivot, signed_deg);
+        facing += step.rotation_deg;
+        check(std::fabs(step.rotation_deg) < 90.0f, "standstill pivot never snaps 180 in one frame");
+        if (step.finished) {
+            break;
+        }
     }
-
-    check(flip_count == 1u, "exactly one 180 flip per braking gesture");
-    check(finished, "resume completes");
-
-    flip_count = 0u;
-    input.walk_speed = 1.0f;
-    for (int frame = 0; frame < static_cast<int>(kSmoTurnResumeAfterFlipFrames) + 5; ++frame) {
-        const auto result = step_odyssey_ground_brake(state, input);
-        if (result.instant_flip_front) {
-            ++flip_count;
-        }
-        input.walk_speed = result.walk_speed;
-    }
-    check(flip_count == 0u, "post-flip lockout blocks immediate re-flip while stick still opposed");
-}
-
-void test_midpoint_quickturn_rate() {
-    check(std::fabs(kSmoMidairQuickturnDegreesPerFrame - 23.75f) < 1.0e-5f, "midair quickturn deg/frame midpoint");
-    check(kSmoBrakeTurnStartFrame == 8u, "brake turn start frame midpoint");
-    check(kSmoTurnResumeAfterFlipFrames == 10u, "turn resume frame midpoint");
-    check(kSmoNeutralBrakeStopFrames == 13u, "neutral stop frame midpoint");
-}
-
-void test_toggle_off_vanilla_path_helpers() {
-    check(!odyssey_ground_brake_entry_allowed(false, true, false), "toggle off skips odyssey entry helper");
-    OdysseyGroundBrakeState state{};
-    reset_odyssey_ground_brake(state);
-    check(state.phase == OdysseyGroundBrakePhase::Idle, "reset leaves idle phase");
+    check(sign_flips == 0, "near +/-pi signed angle keeps a stable turn sign");
+    check(std::fabs(std::fabs(facing) - 180.0f) < 6.0f, "stabilized pivot still completes the reverse");
 }
 
 }  // namespace
 
 int main() {
     try {
-        test_braking_threshold();
-        test_proportional_deceleration();
-        test_turn_timing_and_resume();
-        test_midair_quickturn();
-        test_midair_180_finishes_and_neutral_stops();
-        test_midair_exact_180_zero_cross();
-        test_ground_brake_no_reflip_ping_pong_at_low_speed();
-        test_ground_brake_single_flip_with_lockout();
-        test_midpoint_quickturn_rate();
-        test_toggle_off_vanilla_path_helpers();
+        test_off_keeps_vanilla_galaxy_duration();
+        test_on_is_forty_percent_shorter_galaxy_turnaround();
+        test_no_instant_180_snap_in_short_turnaround();
+        test_standstill_residual_near_pi_does_not_reenter();
+        test_near_pi_signed_angle_does_not_oscillate();
         std::cout << "nebula_modernized_odyssey_quick_turnaround_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {

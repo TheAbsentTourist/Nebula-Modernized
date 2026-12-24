@@ -262,9 +262,9 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::hip_drop_jump),
                         "FORWARD SPEED AFTER A GROUND POUND INTO A JUMP"});
-        rows.push_back({"QUICK 180 TURNAROUND", m.quick_turnaround ? std::string("ON") : std::string("OFF"),
+        rows.push_back({"QUICK TURNAROUND", m.quick_turnaround ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::quick_turnaround),
-                        "TAP OPPOSITE STICK OR KEYS TO SNAP AROUND INSTANTLY"});
+                        "GALAXY TURNAROUND AT 60% DURATION"});
         rows.push_back({"COYOTE TIME", m.coyote_time ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::coyote_time),
                         "LETS YOU JUMP BRIEFLY AFTER WALKING OFF A LEDGE"});
@@ -319,7 +319,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                     {});
             };
             rows.push_back(settings_subheading("PREVIEW RECORDING"));
-            rows.push_back(input_row("QUICK 180", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));
+            rows.push_back(input_row("QUICK TURNAROUND", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));
             rows.push_back(input_row("GROUND-POUND JUMP", "movement.hip_drop_jump", &ModernizedMovementSettings::hip_drop_jump));
             rows.push_back(input_row("FASTER GROUND POUND", "movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop));
             rows.push_back(input_row("SNAPPIER MOVEMENT", "movement.snappier_movement", &ModernizedMovementSettings::snappier_movement));
