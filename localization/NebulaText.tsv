@@ -146,7 +146,7 @@ S.#	{0}		{0}	{0}	{0}	{0}	{0}	{0}	{0}	{0}	{0}	{0}	{0}	{0}
 S.#X#	{0}×{1}		{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}	{0}×{1}
 S.#:#	{0}:{1}		{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}	{0}:{1}
 S.#_HZ	{0} Hz		{0} Hz	{0} Hz	{0} Hz	{0} Hz	{0} Hz	{0} Hz	{0} Hz	{0} Hz	{0}Hz	{0}Hz	{0} Hz	{0} Hz
-S.#_FPS	{0} FPS		{0} IPS	{0} IPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0}FPS	{0}FPS	{0} FPS	{0} FPS
+S.#_FPS	{0} Fps		{0} IPS	{0} IPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0}FPS	{0}FPS	{0} FPS	{0} FPS
 S.SCREEN	Screen		Écran	Écran	Pantalla	Pantalla	Bildschirm	Schermo	Scherm	Tela	スクリーン	스크린	屏幕	螢幕
 S.MONITOR	Monitor		Moniteur	Moniteur	Monitor	Monitor	Monitor	Monitor	Monitor	Monitor	モニター	모니터	显示器	顯示器
 S.PRIMARY	Main display		Écran principal	Écran principal	Pantalla principal	Pantalla principal	Hauptbildschirm	Schermo principale	Hoofdscherm	Tela principal	メインディスプレイ	기본 디스플레이	主显示器	主顯示器
@@ -178,7 +178,7 @@ S.DLSS_AND_FSR_#_RENDER_FEWER_PIXELS_AND_REBUILD_A_SHARP_IMAGE	DLSS and FSR 3 re
 S.DLSS_MODE	DLSS mode		Mode DLSS	Mode DLSS	Modo DLSS	Modo DLSS	DLSS-Modus	Modalità DLSS	DLSS-modus	Modo DLSS	DLSS モード	DLSS 모드	DLSS 模式	DLSS 模式
 S.FSR_#_MODE	FSR {0} mode		Mode FSR {0}	Mode FSR {0}	Modo FSR {0}	Modo FSR {0}	FSR-{0}-Modus	Modalità FSR {0}	FSR {0}-modus	Modo FSR {0}	FSR {0} モード	FSR {0} 모드	FSR {0} 模式	FSR {0} 模式
 S.QUALITY_MODE	Quality mode		Mode de qualité	Mode de qualité	Modo de calidad	Modo de calidad	Qualitätsmodus	Modalità qualità	Kwaliteitsmodus	Modo de qualidade	がしつモード	품질 모드	画质模式	畫質模式
-S.DLAA	DLAA		DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA
+S.DLAA	Dlaa		DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA	DLAA
 S.NATIVE_AA	Native AA		AA native	AA native	AA nativo	AA nativo	Natives AA	AA nativo	Native AA	AA nativo	ネイティブ AA	네이티브 AA	原生 AA	原生 AA
 S.QUALITY	Quality		Qualité	Qualité	Calidad	Calidad	Qualität	Qualità	Kwaliteit	Qualidade	がしつ優先	품질	质量	品質
 S.BALANCED	Balanced		Équilibré	Équilibré	Equilibrado	Equilibrado	Ausgewogen	Bilanciato	Gebalanceerd	Equilibrado	バランス	균형	平衡	平衡
@@ -196,7 +196,7 @@ S.SHARPENING	Sharpening		Netteté	Netteté	Nitidez	Nitidez	Schärfe	Nitidezza	Ve
 S.CONTRAST-ADAPTIVE_SHARPENING_OF_THE_FINAL_IMAGE	Contrast-adaptive sharpening of the final image.		Netteté adaptée au contraste de l'image finale.	Netteté adaptée au contraste de l'image finale.	Nitidez adaptada al contraste de la imagen final.	Nitidez adaptada al contraste de la imagen final.	Kontrastabhängiges Schärfen des fertigen Bildes.	Nitidezza adattiva al contrasto dell'immagine finale.	Contrastafhankelijke verscherping van het eindbeeld.	Nitidez adaptativa ao contraste da imagem final.	最終画像のコントラストに応じたシャープ化です。	최종 이미지의 대비에 맞춘 선명화입니다.	对最终画面进行对比度自适应锐化。	對最終畫面進行對比度自適應銳利化。
 S.ANTI-ALIASING	Anti-aliasing		Anticrénelage	Anticrénelage	Antialiasing	Antialiasing	Kantenglättung	Anti-aliasing	Anti-aliasing	Antisserrilhado	アンチエイリアス	안티 앨리어싱	抗锯齿	反鋸齒
 S.SMAA	SMAA		SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA	SMAA
-S.FXAA	FXAA		FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA
+S.FXAA	Fxaa		FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA	FXAA
 S.SMAA_LOW	SMAA, low		SMAA, basse	SMAA, basse	SMAA, baja	SMAA, baja	SMAA, niedrig	SMAA, bassa	SMAA, laag	SMAA, baixa	SMAA ひくい	SMAA 낮음	SMAA 低	SMAA 低
 S.SMAA_MEDIUM	SMAA, medium		SMAA, moyenne	SMAA, moyenne	SMAA, media	SMAA, media	SMAA, mittel	SMAA, media	SMAA, middel	SMAA, média	SMAA 中	SMAA 중간	SMAA 中	SMAA 中
 S.SMAA_HIGH	SMAA, high		SMAA, haute	SMAA, haute	SMAA, alta	SMAA, alta	SMAA, hoch	SMAA, alta	SMAA, hoog	SMAA, alta	SMAA 高	SMAA 높음	SMAA 高	SMAA 高
@@ -291,7 +291,7 @@ S.C	C		C	C	C	C	C	C	C	C	C	C	C	C
 S.Z	Z		Z	Z	Z	Z	Z	Z	Z	Z	Z	Z	Z	Z
 S.+	+		+	+	+	+	+	+	+	+	+	+	+	+
 S.-	-		-	-	-	-	-	-	-	-	-	-	-	-
-S.HOME	HOME		HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME
+S.HOME	Home		HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME	HOME
 S.D-PAD_UP	D-pad up		Croix haut	Croix haut	Cruceta arriba	Cruceta arriba	Steuerkreuz oben	Croce su	D-pad omhoog	Direcional para cima	じゅうじボタン上	십자 버튼 위	十字键上	十字鍵上
 S.D-PAD_DOWN	D-pad down		Croix bas	Croix bas	Cruceta abajo	Cruceta abajo	Steuerkreuz unten	Croce giù	D-pad omlaag	Direcional para baixo	じゅうじボタン下	십자 버튼 아래	十字键下	十字鍵下
 S.D-PAD_LEFT	D-pad left		Croix gauche	Croix gauche	Cruceta izquierda	Cruceta izquierda	Steuerkreuz links	Croce sinistra	D-pad links	Direcional para a esquerda	じゅうじボタン左	십자 버튼 왼쪽	十字键左	十字鍵左
@@ -494,7 +494,7 @@ S.PLANETS_AND_LANDS	Planets and lands		Planètes et terrains	Planètes et terrai
 S.OBJECTS	Objects		Décors	Décors	Elementos	Elementos	Objekte	Elementi	Objecten	Objetos	オブジェクト	오브젝트	物体	物體
 S.SKIES	Skies		Ciels	Ciels	Cielos	Cielos	Himmel	Cieli	Luchten	Céus	空	하늘	天空	天空
 S.PARTICLES_AND_EFFECTS	Particles and effects		Particules et effets	Particules et effets	Partículas y efectos	Partículas y efectos	Partikel und Effekte	Particelle ed effetti	Deeltjes en effecten	Partículas e efeitos	パーティクルとエフェクト	파티클과 효과	粒子和特效	粒子和特效
-S.HUD	HUD		ATH	ATH	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD
+S.HUD	Hud		ATH	ATH	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD	HUD
 S.MENUS	Menus		Menus	Menus	Menús	Menús	Menüs	Menu	Menu's	Menus	メニュー	메뉴	菜单	選單
 S.GALAXY_MAP	Galaxy map		Carte des galaxies	Carte des galaxies	Mapa de galaxias	Mapa de galaxias	Galaxienkarte	Mappa delle galassie	Sterrenstelselkaart	Mapa das galáxias	銀河マップ	은하 지도	星系地图	星系地圖
 S.BUTTONS_AND_ICONS	Buttons and icons		Boutons et icônes	Boutons et icônes	Botones e iconos	Botones e iconos	Tasten und Symbole	Pulsanti e icone	Knoppen en pictogrammen	Botões e ícones	ボタンとアイコン	버튼과 아이콘	按钮和图标	按鈕和圖示
@@ -1021,15 +1021,15 @@ SettingsChoiceCancel	Cancel		Annuler	Annuler	Cancelar	Cancelar	Abbrechen	Annulla
 SettingsChoiceSkip	Skip		Passer	Passer	Omitir	Omitir	Überspringen	Salta	Overslaan	Pular	スキップ	건너뛰기	跳过	跳過
 PreviewRecording	Recording previews		Enregistrement d’aperçus	Enregistrement d’aperçus	Grabando vistas previas	Grabando vistas previas	Aufnahme von Vorschauen	Registrazione anteprime	Voorbeelden opnemen	Gravando prévias	プレビューを録画中	미리 보기 녹화 중	正在录制预览	正在錄製預覽
 RecordingInput	Recording input		Enregistrement d’entrées	Enregistrement d’entrées	Grabando entradas	Grabando entradas	Eingaben aufnehmen	Registrazione input	Invoer opnemen	Gravando entrada	入力を録画中	입력 녹화 중	正在录制输入	正在錄製輸入
-S.RECORD_SETTING_PREVIEWS	RECORD SETTING PREVIEWS		ENREGISTRER DES APERÇUS DE RÉGLAGES	ENREGISTRER DES APERÇUS DE RÉGLAGES	GRABAR VISTAS PREVIAS DE AJUSTES	GRABAR VISTAS PREVIAS DE AJUSTES	EINSTELLUNGSVORSCHAUEN AUFNEHMEN	REGISTRA ANTEPRIME IMPOSTAZIONI	INSTELLINGSVOORBEELDEN OPNEMEN	GRAVAR PRÉVIAS DE CONFIGURAÇÕES	設定プレビューを録画	설정 미리 보기 녹화	录制设置预览	錄製設定預覽
-S.CAPTURE_LOCAL_ON_VS_OFF_CLIPS_FOR_THE_SETTINGS_INSPECTOR	CAPTURE LOCAL ON VS OFF CLIPS FOR THE SETTINGS INSPECTOR		ENREGISTRE LOCALEMENT DES CLIPS ON/OFF POUR L’INSPECTEUR DE RÉGLAGES	ENREGISTRE LOCALEMENT DES CLIPS ON/OFF POUR L’INSPECTEUR DE RÉGLAGES	GRABA LOCALMENTE CLIPS ON/OFF PARA EL INSPECTOR DE AJUSTES	GRABA LOCALMENTE CLIPS ON/OFF PARA EL INSPECTOR DE AJUSTES	NIMMT LOKAL ON/OFF-CLIPS FÜR DEN EINSTELLUNGSINSPEKTOR AUF	REGISTRA IN LOCALE CLIP ON/OFF PER L’ISPETTORE IMPOSTAZIONI	NEEMT LOKALE ON/OFF-CLIPS OP VOOR DE INSTELLINGENINSPECTEUR	GRAVA LOCALMENTE CLIPS ON/OFF PARA O INSPETOR DE CONFIGURAÇÕES	設定インスペクター用にオン/オフのクリップをローカル保存	설정 검사기용 온/오프 클립을 로컬에 저장	在本地录制设置检查器用的开关对比片段	在本機錄製設定檢視器用的開關對比片段
+S.RECORD_SETTING_PREVIEWS	Record Setting Previews		ENREGISTRER DES APERÇUS DE RÉGLAGES	ENREGISTRER DES APERÇUS DE RÉGLAGES	GRABAR VISTAS PREVIAS DE AJUSTES	GRABAR VISTAS PREVIAS DE AJUSTES	EINSTELLUNGSVORSCHAUEN AUFNEHMEN	REGISTRA ANTEPRIME IMPOSTAZIONI	INSTELLINGSVOORBEELDEN OPNEMEN	GRAVAR PRÉVIAS DE CONFIGURAÇÕES	設定プレビューを録画	설정 미리 보기 녹화	录制设置预览	錄製設定預覽
+S.CAPTURE_LOCAL_ON_VS_OFF_CLIPS_FOR_THE_SETTINGS_INSPECTOR	Capture Local on vs off Clips for the Settings Inspector		ENREGISTRE LOCALEMENT DES CLIPS ON/OFF POUR L’INSPECTEUR DE RÉGLAGES	ENREGISTRE LOCALEMENT DES CLIPS ON/OFF POUR L’INSPECTEUR DE RÉGLAGES	GRABA LOCALMENTE CLIPS ON/OFF PARA EL INSPECTOR DE AJUSTES	GRABA LOCALMENTE CLIPS ON/OFF PARA EL INSPECTOR DE AJUSTES	NIMMT LOKAL ON/OFF-CLIPS FÜR DEN EINSTELLUNGSINSPEKTOR AUF	REGISTRA IN LOCALE CLIP ON/OFF PER L’ISPETTORE IMPOSTAZIONI	NEEMT LOKALE ON/OFF-CLIPS OP VOOR DE INSTELLINGENINSPECTEUR	GRAVA LOCALMENTE CLIPS ON/OFF PARA O INSPETOR DE CONFIGURAÇÕES	設定インスペクター用にオン/オフのクリップをローカル保存	설정 검사기용 온/오프 클립을 로컬에 저장	在本地录制设置检查器用的开关对比片段	在本機錄製設定檢視器用的開關對比片段
 SettingsChoicePrevious	Previous		Précédent	Précédent	Anterior	Anterior	Vorherige	Precedente	Vorige	Anterior	前へ	이전	上一页	上一頁
 SettingsChoiceNext	Next		Suivant	Suivant	Siguiente	Siguiente	Weiter	Avanti	Volgende	Próximo	次へ	다음	下一页	下一頁
 SettingsLicenseLoading	Loading the license...		Chargement de la licence...	Chargement de la licence...	Cargando la licencia...	Cargando la licencia...	Lizenz wird geladen...	Caricamento della licenza...	Licentie laden...	Carregando a licença...	ライセンスを読み込み中...	라이선스를 불러오는 중...	正在加载许可协议...	正在載入授權條款...
 SettingsLicenseFailed	The license couldn't be loaded. Check your connection.		Impossible de charger la licence. Vérifiez votre connexion.	Impossible de charger la licence. Vérifiez votre connexion.	No se pudo cargar la licencia. Comprueba tu conexión.	No se pudo cargar la licencia. Comprueba tu conexión.	Die Lizenz konnte nicht geladen werden. Prüfe deine Verbindung.	Impossibile caricare la licenza. Controlla la connessione.	De licentie kon niet worden geladen. Controleer je verbinding.	Não foi possível carregar a licença. Verifique sua conexão.	ライセンスを読み込めませんでした。接続を確認してください。	라이선스를 불러올 수 없습니다. 연결을 확인하세요.	无法加载许可协议。请检查网络连接。	無法載入授權條款。請檢查網路連線。
 S.XESS	XeSS		XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS	XeSS
 S.XESS_MODE	XeSS mode		Mode XeSS	Mode XeSS	Modo XeSS	Modo XeSS	XeSS-Modus	Modalità XeSS	XeSS-modus	Modo XeSS	XeSS モード	XeSS 모드	XeSS 模式	XeSS 模式
-S.SGSR_#	SGSR {0}		SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}
+S.SGSR_#	Sgsr {0}		SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}	SGSR {0}
 S.SGSR_#_MODE	SGSR {0} mode		Mode SGSR {0}	Mode SGSR {0}	Modo SGSR {0}	Modo SGSR {0}	SGSR-{0}-Modus	Modalità SGSR {0}	SGSR {0}-modus	Modo SGSR {0}	SGSR {0} モード	SGSR {0} 모드	SGSR {0} 模式	SGSR {0} 模式
 S.OFF_WITH_TEMPORAL_UPSCALING	off with temporal upscaling		désactivé avec la mise à l'échelle temporelle	désactivé avec la mise à l'échelle temporelle	desactivado con escalado temporal	desactivado con escalado temporal	aus bei temporaler Hochskalierung	disattivato con upscaling temporale	uit bij temporele upscaling	desligado com upscaling temporal	テンポラルアップスケーリング中はオフ	템포럴 업스케일링 사용 시 꺼짐	时域超分辨率时关闭	時域超解析度時關閉
 S.FSR_#_AND_XESS_RENDER_FEWER_PIXELS_AND_REBUILD_A_SHARP_IMAGE	FSR {0} and XeSS render fewer pixels and rebuild a sharp image.		FSR {0} et XeSS calculent moins de pixels et reconstruisent une image nette.	FSR {0} et XeSS calculent moins de pixels et reconstruisent une image nette.	FSR {0} y XeSS renderizan menos píxeles y reconstruyen una imagen nítida.	FSR {0} y XeSS renderizan menos píxeles y reconstruyen una imagen nítida.	FSR {0} und XeSS berechnen weniger Pixel und rekonstruieren ein scharfes Bild.	FSR {0} e XeSS calcolano meno pixel e ricostruiscono un'immagine nitida.	FSR {0} en XeSS renderen minder pixels en bouwen een scherp beeld op.	FSR {0} e XeSS renderizam menos pixels e reconstroem uma imagem nítida.	FSR {0} と XeSS は少ないピクセルでびょうがし、せんめいな画像をさいこうせいします。	FSR {0}와 XeSS는 더 적은 픽셀을 렌더링해 선명한 이미지를 재구성합니다.	FSR {0} 和 XeSS 渲染更少的像素并重建清晰的图像。	FSR {0} 和 XeSS 算繪較少像素並重建清晰的影像。
@@ -1106,7 +1106,7 @@ S.PAUSE	Pause		Pause	Pause	Pausa	Pausa	Pause	Pausa	Pauze	Pausar	ポーズ	일시
 S.MUTE	Mute		Couper le son	Couper le son	Silenciar	Silenciar	Stumm	Muto	Dempen	Silenciar	音を消す	음소거	静音	靜音
 S.WHEN_ANOTHER_PROGRAM_COMES_IN_FRONT._PAUSE_USES_THE_GAME'S_OWN_PAUSE_MENU._MINIMISING_ALWAYS_HOLDS_THE_GAME	When another program comes in front. Pause uses the game's own pause menu. Minimising always holds the game.		Quand un autre programme passe devant. Pause ouvre le menu pause du jeu. Réduire la fenêtre met toujours le jeu en attente.	Quand un autre programme passe devant. Pause ouvre le menu pause du jeu. Réduire la fenêtre met toujours le jeu en attente.	Cuando otro programa pasa al frente. Pausa usa el menú de pausa del propio juego. Minimizar siempre detiene el juego.	Cuando otro programa pasa al frente. Pausa usa el menú de pausa del propio juego. Minimizar siempre detiene el juego.	Wenn ein anderes Programm in den Vordergrund kommt. Pause nutzt das Pausenmenü des Spiels. Minimieren hält das Spiel immer an.	Quando un altro programma passa davanti. Pausa usa il menu di pausa del gioco. Ridurre a icona ferma sempre il gioco.	Als een ander programma naar voren komt. Pauze gebruikt het pauzemenu van het spel zelf. Minimaliseren houdt het spel altijd stil.	Quando outro programa vem para a frente. Pausar usa o menu de pausa do próprio jogo. Minimizar sempre segura o jogo.	ほかのプログラムが前に来たとき。ポーズはゲームのポーズメニューを使います。最小化するとゲームは必ず止まります。	다른 프로그램이 앞으로 올 때. 일시 정지는 게임 자체의 일시 정지 메뉴를 씁니다. 최소화하면 게임은 항상 멈춥니다.	当其他程序来到前台时。暂停使用游戏自己的暂停菜单。最小化时游戏总会暂停。	當其他程式來到前景時。暫停使用遊戲自己的暫停選單。最小化時遊戲總會暫停。
 S.SHOW_FPS	Show FPS		Afficher les FPS	Afficher les FPS	Mostrar FPS	Mostrar FPS	FPS anzeigen	Mostra FPS	FPS tonen	Mostrar FPS	FPSを表示	FPS 표시	显示 FPS	顯示 FPS
-S.FPS	FPS		FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS
+S.FPS	Fps		FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS	FPS
 S.FPS_+_FRAME_TIME	FPS + frame time		FPS + temps d'image	FPS + temps d'image	FPS + tiempo de fotograma	FPS + tiempo de fotograma	FPS + Bildzeit	FPS + tempo per frame	FPS + frametijd	FPS + tempo de quadro	FPS + フレーム時間	FPS + 프레임 시간	FPS + 帧时间	FPS + 影格時間
 S.THE_FRAME_RATE_IN_THE_PICTURE'S_TOP_RIGHT_CORNER._FRAME_TIME_ADDS_HOW_LONG_EACH_PICTURE_TOOK	The frame rate in the picture's top right corner. Frame time adds how long each picture took.		La fréquence d'images dans le coin supérieur droit de l'image. Le temps d'image ajoute la durée de chaque image.	La fréquence d'images dans le coin supérieur droit de l'image. Le temps d'image ajoute la durée de chaque image.	La velocidad de fotogramas en la esquina superior derecha de la imagen. El tiempo de fotograma añade cuánto tardó cada imagen.	La velocidad de fotogramas en la esquina superior derecha de la imagen. El tiempo de fotograma añade cuánto tardó cada imagen.	Die Bildrate oben rechts im Bild. Die Bildzeit zeigt dazu, wie lange jedes Bild gedauert hat.	Il frame rate nell'angolo in alto a destra dell'immagine. Il tempo per frame aggiunge quanto è durata ogni immagine.	De framerate in de rechterbovenhoek van het beeld. Frametijd voegt toe hoe lang elk beeld duurde.	A taxa de quadros no canto superior direito da imagem. O tempo de quadro mostra também quanto durou cada imagem.	がめんの右上にフレームレートを出します。フレーム時間は、1まいごとにかかった時間も出します。	화면 오른쪽 위에 프레임 레이트를 표시합니다. 프레임 시간은 각 화면에 걸린 시간도 표시합니다.	在画面右上角显示帧率。帧时间还会显示每一帧所用的时间。	在畫面右上角顯示影格率。影格時間還會顯示每一格所用的時間。
 S.SENSOR_BAR	sensor bar		barre de capteurs	barre de capteurs	barra de sensores	barra de sensores	Sensorleiste	barra sensore	sensorbalk	barra de sensores	センサーバー	센서 바	感应条	感應條
@@ -1136,11 +1136,11 @@ S.FILES_WITH_A_DOLPHIN_NAME	Files with a Dolphin name		Fichiers avec un nom Dolp
 S.IMPORT_THE_PACK_AS_A_MOD_TO_USE_THEM	Import the pack as a mod to use them		Importez le pack comme mod pour les utiliser	Importez le pack comme mod pour les utiliser	Importa el paquete como mod para usarlos	Importa el paquete como mod para usarlos	Importiere das Paket als Mod, um sie zu nutzen	Importa il pacchetto come mod per usarli	Importeer het pakket als mod om ze te gebruiken	Importe o pacote como mod para usá-los	使うにはパックをMODとして取り込んでください	사용하려면 팩을 모드로 가져오세요	将此包作为模组导入即可使用	將此包作為模組匯入即可使用
 S.FILES_THAT_NAME_NO_TEXTURE_OF_THIS_GAME	Files that name no texture of this game		Fichiers ne nommant aucune texture de ce jeu	Fichiers ne nommant aucune texture de ce jeu	Archivos que no nombran ninguna textura de este juego	Archivos que no nombran ninguna textura de este juego	Dateien, die keine Textur dieses Spiels benennen	File che non indicano alcuna texture di questo gioco	Bestanden die geen textuur van dit spel noemen	Arquivos que não indicam nenhuma textura deste jogo	このゲームのテクスチャに当たらないファイル	이 게임의 텍스처와 맞지 않는 파일	未对应本游戏任何纹理的文件	未對應本遊戲任何紋理的檔案
 S.THE_FIRST	The first		Le premier	Le premier	El primero	El primero	Die erste	Il primo	De eerste	O primeiro	最初	첫 번째	第一个	第一個
-S.US	US													
-S.PAL	PAL													
-S.JP	JP													
-S.KR	KR													
-S.NVIDIA_DLSS	NVIDIA DLSS													
+S.US	Us													
+S.PAL	Pal													
+S.JP	Jp													
+S.KR	Kr													
+S.NVIDIA_DLSS	Nvidia DLSS													
 S.INTEL_XESS	Intel XeSS													
 L.THE_GAME_FILES_COULD_NOT_BE_VERIFIED_NOTHING_WAS_CHANGED_ECBA	The game files could not be verified. Nothing was changed.		Les fichiers du jeu n'ont pas pu être vérifiés. Rien n'a été modifié.	Les fichiers du jeu n'ont pas pu être vérifiés. Rien n'a été modifié.	No se pudieron verificar los archivos del juego. No se ha cambiado nada.	No se pudieron verificar los archivos del juego. No se ha cambiado nada.	Die Spieldateien konnten nicht überprüft werden. Es wurde nichts geändert.	Impossibile verificare i file del gioco. Non è stato modificato nulla.	De spelbestanden konden niet worden gecontroleerd. Er is niets gewijzigd.	Não foi possível verificar os arquivos do jogo. Nada foi alterado.	ゲームファイルを検証できませんでした。何も変更していません。	게임 파일을 확인할 수 없습니다. 변경된 내용은 없습니다.	无法验证游戏文件。未做任何更改。	無法驗證遊戲檔案。未做任何變更。
 L.THE_UPDATE_COULD_NOT_BE_VERIFIED_THE_PREVIOUS_VERSION_WAS_RE_355D	The update could not be verified. The previous version was restored.		La mise à jour n'a pas pu être vérifiée. La version précédente a été restaurée.	La mise à jour n'a pas pu être vérifiée. La version précédente a été restaurée.	No se pudo verificar la actualización. Se ha restaurado la versión anterior.	No se pudo verificar la actualización. Se ha restaurado la versión anterior.	Das Update konnte nicht überprüft werden. Die vorherige Version wurde wiederhergestellt.	Impossibile verificare l'aggiornamento. È stata ripristinata la versione precedente.	De update kon niet worden gecontroleerd. De vorige versie is hersteld.	Não foi possível verificar a atualização. A versão anterior foi restaurada.	更新を検証できませんでした。以前のバージョンに戻しました。	업데이트를 확인할 수 없습니다. 이전 버전으로 되돌렸습니다.	无法验证更新。已还原到之前的版本。	無法驗證更新。已還原至先前的版本。
@@ -2524,8 +2524,8 @@ S.PROCESSOR	Processor		Processeur	Processeur	Procesador	Procesador	Prozessor	Pro
 S.LOGICAL_PROCESSORS	Logical processors		Processeurs logiques	Processeurs logiques	Procesadores lógicos	Procesadores lógicos	Logische Prozessoren	Processori logici	Logische processors	Processadores lógicos	プロセッサーのスレッド	프로세서 스레드	处理器线程	處理器執行緒
 S.MEMORY	Memory		Mémoire	Mémoire	Memoria	Memoria	Arbeitsspeicher	Memoria	Geheugen	Memória	メモリー	메모리	内存	記憶體
 S.RENDERER	Renderer		Moteur de rendu	Moteur de rendu	Renderizador	Renderizador	Renderer	Renderer	Renderer	Renderizador	レンダラー	렌더러	渲染器	算繪器
-S.#_MB	{0} MB		{0} Mo	{0} Mo	{0} MB	{0} MB	{0} MB	{0} MB	{0} MB	{0} MB	{0}MB	{0}MB	{0} MB	{0} MB
-S.#_GB	{0} GB		{0} Go	{0} Go	{0} GB	{0} GB	{0} GB	{0} GB	{0} GB	{0} GB	{0}GB	{0}GB	{0} GB	{0} GB
+S.#_MB	{0} Mb		{0} Mo	{0} Mo	{0} MB	{0} MB	{0} MB	{0} MB	{0} MB	{0} MB	{0}MB	{0}MB	{0} MB	{0} MB
+S.#_GB	{0} Gb		{0} Go	{0} Go	{0} GB	{0} GB	{0} GB	{0} GB	{0} GB	{0} GB	{0}GB	{0}GB	{0} GB	{0} GB
 S.DATE	Date		Date	Date	Fecha	Fecha	Datum	Data	Datum	Data	日時	날짜	日期	日期
 S.LOADING	Loading		Chargement	Chargement	Cargando	Cargando	Wird geladen	Caricamento	Laden	Carregando	読みこみ中	불러오는 중	正在载入	正在載入
 S.STEP_#_OF_#	Step {0} of {1}		Étape {0} sur {1}	Étape {0} sur {1}	Paso {0} de {1}	Paso {0} de {1}	Schritt {0} von {1}	Passo {0} di {1}	Stap {0} van {1}	Etapa {0} de {1}	ステップ {0}/{1}	{1}단계 중 {0}단계	第 {0}/{1} 步	第 {0}/{1} 步
@@ -2570,3 +2570,68 @@ S.NOT_IN_THIS_VERSION	Not in this version		Absent de cette version	Absent de cet
 S.NEEDS_NVIDIA_STREAMLINE	needs NVIDIA Streamline		nécessite NVIDIA Streamline	nécessite NVIDIA Streamline	requiere NVIDIA Streamline	requiere NVIDIA Streamline	braucht NVIDIA Streamline	richiede NVIDIA Streamline	vereist NVIDIA Streamline	requer NVIDIA Streamline	NVIDIA Streamline が必要	NVIDIA Streamline 필요	需要 NVIDIA Streamline	需要 NVIDIA Streamline
 L.NEBULA_SETUP_IS_SWITCHING_VERSIONS_IT_TAKES_A_MOMENT_6037	Nebula Setup is switching versions. It takes a moment.		Nebula Setup change de version. Cela prend un instant.	Nebula Setup change de version. Cela prend un instant.	Nebula Setup está cambiando de versión. Tardará un momento.	Nebula Setup está cambiando de versión. Tardará un momento.	Nebula Setup wechselt die Version. Das dauert einen Moment.	Nebula Setup sta cambiando versione. Ci vuole un momento.	Nebula Setup wisselt van versie. Dit duurt even.	O Nebula Setup está trocando de versão. Isso leva um momento.	Nebula Setup がバージョンを切り替えています。少しお待ちください。	Nebula Setup이 버전을 전환하는 중입니다. 잠시만 기다려 주세요.	Nebula Setup 正在切换版本，请稍候。	Nebula Setup 正在切換版本，請稍候。
 L.NEBULA_NEEDS_THE_UNIVERSAL_C_RUNTIME_UPDATE_FOR_WINDOWS_KB2_BE5D	Nebula needs the Universal C Runtime update for Windows (KB2999226). Install it from Windows Update, then run Setup again.		Nebula a besoin de la mise à jour Universal C Runtime pour Windows (KB2999226). Installez-la depuis Windows Update, puis relancez le programme d'installation.	Nebula a besoin de la mise à jour Universal C Runtime pour Windows (KB2999226). Installez-la depuis Windows Update, puis relancez le programme d'installation.	Nebula necesita la actualización Universal C Runtime para Windows (KB2999226). Instálala desde Windows Update y vuelve a ejecutar el instalador.	Nebula necesita la actualización Universal C Runtime para Windows (KB2999226). Instálala desde Windows Update y vuelve a ejecutar el instalador.	Nebula benötigt das Update Universal C Runtime für Windows (KB2999226). Installiere es über Windows Update und starte Setup dann erneut.	Nebula richiede l'aggiornamento Universal C Runtime per Windows (KB2999226). Installalo da Windows Update, poi esegui di nuovo l'installazione.	Nebula heeft de update Universal C Runtime voor Windows (KB2999226) nodig. Installeer deze via Windows Update en start Setup daarna opnieuw.	O Nebula precisa da atualização Universal C Runtime para Windows (KB2999226). Instale-a pelo Windows Update e execute o instalador novamente.	Nebula には Windows 用の更新プログラム Universal C Runtime (KB2999226) が必要です。Windows Update からインストールしてから、セットアップをもう一度実行してください。	Nebula를 실행하려면 Windows용 Universal C Runtime 업데이트(KB2999226)가 필요합니다. Windows 업데이트에서 설치한 후 설치 프로그램을 다시 실행하세요.	Nebula 需要 Windows 的 Universal C Runtime 更新 (KB2999226)。请通过 Windows 更新安装，然后重新运行安装程序。	Nebula 需要 Windows 的 Universal C Runtime 更新 (KB2999226)。請透過 Windows Update 安裝，然後重新執行安裝程式。
+S.A_QUICK_CIRCLE_ON_THE_STICK_TRIGGERS_A_SPIN_ATTACK	A Quick Circle on the Stick Triggers a Spin Attack													
+S.A_SECOND_CONTROLLER_AIMS_AN_EXTRA_POINTER_FOR_COLLECTING_STAR_BITS	A Second Controller Aims an Extra Pointer for Collecting Star Bits													
+S.ACTIONS	Actions													
+S.BACKGROUND_MUSIC_IN_LEVELS_AND_GALAXIES	Background Music in Levels and Galaxies													
+S.COLLECTS	Collects													
+S.COUNTS_A_JUMP_PRESSED_JUST_BEFORE_YOU_LAND	Counts a Jump Pressed Just Before You Land													
+S.DEVICE	Device													
+S.DIALOGUE_FROM_LUMA	Dialogue From Luma													
+S.DRAG_ON-SCREEN_BUTTONS_TO_WHERE_YOU_WANT_THEM	Drag On-screen Buttons to Where You Want Them													
+S.FORWARD_SPEED_AFTER_A_GROUND_POUND_INTO_A_JUMP	Forward Speed After a Ground Pound Into a Jump													
+S.HITS_AND_OTHER_GAME_SOUNDS	Hits and Other Game Sounds													
+S.HOW_FAR_STAR_BITS_CAN_BE_COLLECTED_WITHOUT_TOUCHING_THEM	How Far Star Bits Can Be Collected Without Touching Them													
+S.IN_PLAY	In Play													
+S.JUMPS	Jumps													
+S.KEEPS_YOUR_CURRENT_BUTTON_POSITIONS;_PRESS_TO_RESET	Keeps Your Current Button Positions; Press to Reset													
+S.KEY_OR_AXIS_TO_ASSIGN	Key or Axis to Assign													
+S.KEYBINDINGS	Keybindings													
+S.LEFT_AND_RIGHT_STEP_ALTERNATIVES;_PRESS_AGAIN_TO_REBIND	Left and Right Step Alternatives; Press Again to Rebind													
+S.LETS_YOU_JUMP_BRIEFLY_AFTER_WALKING_OFF_A_LEDGE	Lets You Jump Briefly After Walking off a Ledge													
+S.LOOK	Look													
+S.MOD_ACTIONS	Mod Actions													
+S.MODERNIZED_CONTROLS	Modernized Controls													
+S.MOVEMENT	Movement													
+S.NVIDIA	Nvidia													
+S.ON-SCREEN_BUTTON_SCALE_PER_SCREEN_SIZE;_AUTO_FITS_THIS_DISPLAY	On-screen Button Scale Per Screen Size; AUTO Fits This Display													
+S.ORBIT_LOOK	Orbit Look													
+S.OUTPUT	Output													
+S.OUTPUT_LAYOUT_MATCHED_TO_YOUR_DEVICE;_AUTO_USES_WHAT_IT_REPORTS	Output Layout Matched to Your Device; AUTO Uses What It Reports													
+S.OVERALL_LOUDNESS_OF_EVERY_MIXED_SOUND	Overall Loudness of Every Mixed Sound													
+S.PAIR_LEFT_AND_RIGHT_JOY-CON_AS_ONE_CONTROLLER	Pair Left and Right Joy-con As One Controller													
+S.PRE-RENDERED_CUTSCENE_AND_BRIEFING_AUDIO	Pre-rendered Cutscene and Briefing Audio													
+S.PRESS_THE_BUTTON	Press the Button													
+S.QUALITY_OF_LIFE	Quality of Life													
+S.R#_STILL_FIRES	R1 Still Fires													
+S.RESET_AUDIO	Reset Audio													
+S.RESTARTS_AND_RECORDS_A_SHORT_SESSION_FOR_BUG_REPORTS	Restarts and Records a Short Session for Bug Reports													
+S.RESTORES_DEFAULT_BUTTON_POSITIONS_WHEN_YOU_APPLY	Restores Default Button Positions When You Apply													
+S.RESTORES_EVERY_BINDING_ON_THIS_PAGE_FOR_THE_SHOWN_SCHEME_WHEN_APPLIED	Restores Every Binding on This Page for the Shown Scheme When Applied													
+S.RESTORES_EVERY_VOLUME_AND_SPEAKER_CHOICE_WHEN_YOU_APPLY	Restores Every Volume and Speaker Choice When You Apply													
+S.ROSALINA_AND_OTHER_SPEAKERS	Rosalina and Other Speakers													
+S.RUMBLE	Rumble													
+S.SHORT_VIBRATION_WHEN_YOU_TAP_AN_ON-SCREEN_BUTTON	Short Vibration When You Tap an On-screen Button													
+S.SHORTENS_THE_WIND-UP_BEFORE_SLAMMING_DOWN	Shortens the Wind-up Before Slamming Down													
+S.SOUNDS_PLAYED_THROUGH_A_CONNECTED_WIIMOTE_SPEAKER	Sounds Played Through a Connected Wiimote Speaker													
+S.STEAM	Steam													
+S.TAP_OPPOSITE_STICK_OR_KEYS_TO_SNAP_AROUND_INSTANTLY	Tap Opposite Stick or Keys to Snap Around Instantly													
+S.THE_CONTROLLER_OR_KEYBOARD_SET_USED_FOR_BINDINGS_BELOW	The Controller or Keyboard Set Used for Bindings Below													
+S.THE_GPU_NEBULA_IS_USING_FOR_THIS_SESSION	The GPU Nebula Is Using for This Session													
+S.TIGHTER_TURNS_AND_FASTER_DIRECTION_CHANGES_ON_THE_GROUND	Tighter Turns and Faster Direction Changes on the Ground													
+S.TOUCH	Touch													
+S.TOUCHING_THE_RIGHT_TRACKPAD_SHOWS_THE_POINTER;_LIFTING_HIDES_IT	Touching the Right Trackpad Shows the Pointer; Lifting Hides It													
+S.TRANSLUCENCY_OF_ON-SCREEN_BUTTONS_OVER_THE_GAME	Translucency of On-screen Buttons Over the Game													
+S.USE_PACKS	Use Packs													
+S.VOLUMES	Volumes													
+S.WATER_AND_OTHER_ENVIRONMENTAL_LOOPS	Water and Other Environmental Loops													
+S.WHICH_INPUT_DEVICES_THE_GAME_ACCEPTS;_AUTO_FOLLOWS_WHAT_IS_CONNECTED	Which Input Devices the Game Accepts; AUTO Follows What Is Connected													
+S.WIND	Wind													
+S.CIRCLE_TO_SPIN	Circle To Spin													
+S.DEBUG	Debug													
+S.DEBUG_MODE	Debug Mode													
+S.GROUND-POUND_JUMP	Ground-Pound Jump													
+S.INPUT_SCRIPTS	Input Scripts													
+S.QUICK_#	Quick 180													
+S.RECORD_CUSTOM_INPUT_SCRIPTS_FOR_SETTING_PREVIEWS_IN_THE_OBSERVATORY	Record Custom Input Scripts For Setting Previews In The Observatory													
+S.RECORD_DIAGNOSTICS	Record Diagnostics													

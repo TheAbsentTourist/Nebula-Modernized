@@ -153,6 +153,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         add_saves_import_rows(rows, state, host);
         return rows;
     }
+    rows.push_back({"INTERFACE", {}, nullptr, {}, true});
     char text[32]{};
     std::snprintf(text, sizeof(text), "%uX", std::clamp(runtime.text_speed, 1u, 4u));
     rows.push_back({"TEXT SPEED", runtime.text_speed >= 4u ? std::string("INSTANT") : std::string(text),
@@ -256,7 +257,8 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                 draft_runtime.modernized_movement.*field = !(draft_runtime.modernized_movement.*field);
             };
         };
-        rows.push_back({"MODERNIZATION", {}, nullptr, {}, true});
+        rows.push_back({"MODERNIZED CONTROLS", {}, nullptr, {}, true});
+        rows.push_back(settings_subheading("MOVEMENT"));
         const auto& m = draft_runtime.modernized_movement;
         rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::hip_drop_jump),
@@ -279,32 +281,10 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
-        rows.push_back({"DEBUG MODE", runtime.debug_mode ? std::string("ON") : std::string("OFF"),
-                        [&draft_runtime](RenderConfig&, int delta) {
-                            if (delta == 0) return;
-                            draft_runtime.debug_mode = !draft_runtime.debug_mode;
-                        },
-                        "RECORD CUSTOM INPUT SCRIPTS FOR SETTING PREVIEWS IN THE OBSERVATORY"});
+        rows.push_back(settings_subheading("QUALITY OF LIFE"));
         rows.push_back(button_row("RECORD SETTING PREVIEWS", {"RECORD"},
                                   [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RecordPreviews); },
                                   "CAPTURE LOCAL ON VS OFF CLIPS FOR THE SETTINGS INSPECTOR"));
-        if (draft_runtime.debug_mode) {
-            using preview_recorder::movement_clip_target;
-            const auto input_row = [&host](const char* title, const char* key, bool ModernizedMovementSettings::*field) {
-                return button_row(
-                    title, {"OFF", "ON"},
-                    [&host, key, field](RenderConfig&, unsigned button) {
-                        host.record_input_script(movement_clip_target(key, button != 0u, field));
-                    },
-                    nullptr);
-            };
-            rows.push_back({"INPUT SCRIPTS", {}, nullptr, {}, true});
-            rows.push_back(input_row("QUICK 180", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));
-            rows.push_back(input_row("GROUND-POUND JUMP", "movement.hip_drop_jump", &ModernizedMovementSettings::hip_drop_jump));
-            rows.push_back(input_row("FASTER GROUND POUND", "movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop));
-            rows.push_back(input_row("SNAPPIER MOVEMENT", "movement.snappier_movement", &ModernizedMovementSettings::snappier_movement));
-            rows.push_back(input_row("CIRCLE TO SPIN", "movement.spin_circle", &ModernizedMovementSettings::spin_circle));
-        }
         static constexpr unsigned kStarBitPickupRadius[] = {
             50u,  75u,  100u, 125u, 150u, 175u, 200u, 225u, 250u, 275u, 300u,
         };
@@ -322,6 +302,30 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                                 kStarBitPickupRadius[settings_step(index, static_cast<unsigned>(std::size(kStarBitPickupRadius)), delta)];
                         },
                         "HOW FAR STAR BITS CAN BE COLLECTED WITHOUT TOUCHING THEM"});
+        rows.push_back(settings_subheading("DEBUG"));
+        rows.push_back({"DEBUG MODE", runtime.debug_mode ? std::string("ON") : std::string("OFF"),
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            draft_runtime.debug_mode = !draft_runtime.debug_mode;
+                        },
+                        "RECORD CUSTOM INPUT SCRIPTS FOR SETTING PREVIEWS IN THE OBSERVATORY"});
+        if (draft_runtime.debug_mode) {
+            using preview_recorder::movement_clip_target;
+            const auto input_row = [&host](const char* title, const char* key, bool ModernizedMovementSettings::*field) {
+                return button_row(
+                    title, {"OFF", "ON"},
+                    [&host, key, field](RenderConfig&, unsigned button) {
+                        host.record_input_script(movement_clip_target(key, button != 0u, field));
+                    },
+                    nullptr);
+            };
+            rows.push_back(settings_subheading("INPUT SCRIPTS"));
+            rows.push_back(input_row("QUICK 180", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));
+            rows.push_back(input_row("GROUND-POUND JUMP", "movement.hip_drop_jump", &ModernizedMovementSettings::hip_drop_jump));
+            rows.push_back(input_row("FASTER GROUND POUND", "movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop));
+            rows.push_back(input_row("SNAPPIER MOVEMENT", "movement.snappier_movement", &ModernizedMovementSettings::snappier_movement));
+            rows.push_back(input_row("CIRCLE TO SPIN", "movement.spin_circle", &ModernizedMovementSettings::spin_circle));
+        }
     }
     {
         rows.push_back({"MIIS", {}, nullptr, {}, true});
