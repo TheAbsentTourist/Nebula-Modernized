@@ -479,7 +479,7 @@ std::int32_t save_request(int op, std::string_view name, void* buffer, std::uint
     return g_run.saves.request(op, name, buffer, size, length);
 }
 
-galaxy::host::controls::NativeInputScriptOverlay controls(const std::uint64_t frame) noexcept {
+galaxy::host::controls::NativeInputScriptOverlay controls(const std::uint64_t /*frame*/) noexcept {
     if (!running()) return {};
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (g_run.clip_index >= g_run.clips.size() || g_run.phase != Phase::Record) return {};

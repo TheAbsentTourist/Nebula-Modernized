@@ -6479,7 +6479,7 @@ ui::SettingPreviewTarget inspector_preview_target(unsigned tab, unsigned selecte
                                               const std::vector<SettingsRow>& page, const bool page_tab,
                                               const std::vector<ControlsRowInfo>& controls,
                                               const RenderConfig& render, const RuntimeSettings& runtime) {
-    SettingsPagePreviewContext ctx;
+    ui::SettingsPagePreviewContext ctx;
     ctx.tab = tab;
     ctx.row = selected;
     ctx.render = &render;
