@@ -62,11 +62,11 @@ int main() {
     const auto km = target_for(2u, "INPUT", "", &render, &runtime, 0u);
     ok &= expect(km.key == "input_mode" && km.state == "keyboard_mouse", "input_mode keyboard_mouse");
     runtime.input_mode = galaxy::RuntimeInputMode::Controller;
-    ok &= expect(target_for(2u, "", "", &render, &runtime, 0u).state == "controller", "input_mode controller");
+    ok &= expect(target_for(2u, "INPUT", "", &render, &runtime, 0u).state == "controller", "input_mode controller");
     runtime.input_mode = galaxy::RuntimeInputMode::Phone;
-    ok &= expect(target_for(2u, "", "", &render, &runtime, 0u).state == "phone", "input_mode phone");
+    ok &= expect(target_for(2u, "INPUT", "", &render, &runtime, 0u).state == "phone", "input_mode phone");
     runtime.input_mode = galaxy::RuntimeInputMode::WiimoteMotion;
-    ok &= expect(target_for(2u, "", "", &render, &runtime, 0u).state == "wiimote_motion", "input_mode wiimote_motion");
+    ok &= expect(target_for(2u, "INPUT", "", &render, &runtime, 0u).state == "wiimote_motion", "input_mode wiimote_motion");
 
     runtime.audio.speakers = galaxy::SpeakerChoice::Stereo;
     const auto spk = target_for(3u, "SPEAKERS", "STEREO", &render, &runtime);
