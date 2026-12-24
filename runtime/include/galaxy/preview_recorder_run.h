@@ -47,8 +47,8 @@ void note_play(bool play) noexcept;
 
 [[nodiscard]] galaxy::host::controls::NativeInputScriptOverlay controls(std::uint64_t frame) noexcept;
 
-// Render thread: path for the next backbuffer PPM capture, or empty.
-[[nodiscard]] const char* capture_ppm_path() noexcept;
+// Render thread: path for the next backbuffer PPM capture, or empty (consumes the pending path).
+[[nodiscard]] std::string capture_ppm_path() noexcept;
 // Game thread after wait_picture_files: finish the capture at `ppm_path`.
 void finish_capture(const std::filesystem::path& ppm_path) noexcept;
 

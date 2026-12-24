@@ -9,9 +9,11 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace galaxy::ui::preview_recorder {
@@ -54,6 +56,38 @@ ManifestStatus status_from_name(std::string_view name) noexcept {
     if (name == "failed") return ManifestStatus::Failed;
     return ManifestStatus::Missing;
 }
+
+[[nodiscard]] std::string_view label_for_key(std::string_view setting_key) noexcept {
+    if (setting_key == "movement.quick_turnaround") return "Quick 180 turnaround";
+    if (setting_key == "movement.hip_drop_jump") return "Ground-pound jump boost";
+    if (setting_key == "movement.faster_hip_drop") return "Faster ground pound";
+    if (setting_key == "movement.snappier_movement") return "Snappier movement";
+    if (setting_key == "movement.spin_circle") return "Circle movement to spin";
+    return setting_key;
+}
+
+bool read_ppm_dimension(std::istream& in, unsigned& value) noexcept {
+    value = 0u;
+    for (;;) {
+        const int ch = in.peek();
+        if (ch == std::char_traits<char>::eof()) {
+            return false;
+        }
+        if (ch == '#') {
+            in.ignore(static_cast<std::streamsize>(std::numeric_limits<std::streamsize>::max()), '\n');
+            continue;
+        }
+        if (std::isspace(static_cast<unsigned char>(ch)) != 0) {
+            in.get();
+            continue;
+        }
+        break;
+    }
+    in >> value;
+    return in.good() && value > 0u;
+}
+
+constexpr unsigned kPpmDimensionCap = 16384u;
 
 }  // namespace
 
@@ -137,45 +171,45 @@ std::vector<ClipScript> build_suite() noexcept {
     std::vector<ClipScript> clips;
     const std::uint32_t dur = kFramesPerClip * kCaptureStepInterval;
 
-    auto add_pair = [&](std::string_view key, std::size_t field, std::vector<InputKeyframe> keys) {
+    auto add_pair = [&](std::string_view key, bool ModernizedMovementSettings::*field, std::vector<InputKeyframe> keys) {
         for (const bool on : {false, true}) {
             ClipScript s;
             s.target.setting_key = std::string(key);
             s.target.state = on ? "on" : "off";
             s.target.toggle_value = on;
-            s.target.movement_field = field;
+            s.target.movement_toggle = field;
             s.keys = keys;
             s.duration_frames = dur;
             clips.push_back(std::move(s));
         }
     };
 
-    add_pair("movement.quick_turnaround", 1u, {{0u, 0u, 0.0f, 1.0f}, {60u, 0u, 0.0f, 1.0f}, {90u, 0u, 0.0f, -1.0f}});
-    add_pair("movement.hip_drop_jump", 0u,
-             {{0u, 0u, 0.0f, 0.85f},
-              {24u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.85f},
-              {48u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_DOWN), 0.0f, 0.0f},
-              {72u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.85f}});
-    add_pair("movement.faster_hip_drop", 4u,
-             {{0u, 0u, 0.0f, 0.85f},
-              {24u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.85f},
-              {48u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_DOWN), 0.0f, 0.0f}});
-    add_pair("movement.snappier_movement", 5u,
-             {{0u, 0u, 1.0f, 0.0f},
-              {30u, 0u, -1.0f, 0.0f},
-              {60u, 0u, 0.0f, 1.0f},
-              {90u, 0u, 0.0f, -1.0f},
-              {120u, 0u, 1.0f, 0.0f}});
-    add_pair("movement.spin_circle", 6u,
-             {{0u, 0u, 0.0f, 1.0f},
-              {10u, 0u, 0.7f, 0.7f},
-              {20u, 0u, 1.0f, 0.0f},
-              {30u, 0u, 0.7f, -0.7f},
-              {40u, 0u, 0.0f, -1.0f},
-              {50u, 0u, -0.7f, -0.7f},
-              {60u, 0u, -1.0f, 0.0f},
-              {70u, 0u, -0.7f, 0.7f},
-              {80u, 0u, 0.0f, 1.0f}});
+    add_pair("movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround,
+             {{0u, 0u, 0.0f, 0.75f}, {36u, 0u, 0.0f, 0.75f}, {60u, 0u, 0.0f, -0.75f}});
+    add_pair("movement.hip_drop_jump", &ModernizedMovementSettings::hip_drop_jump,
+             {{0u, 0u, 0.0f, 0.65f},
+              {20u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.65f},
+              {44u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_Z), 0.0f, 0.0f},
+              {68u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.65f}});
+    add_pair("movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop,
+             {{0u, 0u, 0.0f, 0.65f},
+              {20u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.65f},
+              {44u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_Z), 0.0f, 0.0f}});
+    add_pair("movement.snappier_movement", &ModernizedMovementSettings::snappier_movement,
+             {{0u, 0u, 0.75f, 0.0f},
+              {24u, 0u, -0.75f, 0.0f},
+              {48u, 0u, 0.0f, 0.75f},
+              {72u, 0u, 0.0f, -0.75f}});
+    add_pair("movement.spin_circle", &ModernizedMovementSettings::spin_circle,
+             {{0u, 0u, 0.0f, 0.75f},
+              {10u, 0u, 0.55f, 0.55f},
+              {20u, 0u, 0.75f, 0.0f},
+              {30u, 0u, 0.55f, -0.55f},
+              {40u, 0u, 0.0f, -0.75f},
+              {50u, 0u, -0.55f, -0.55f},
+              {60u, 0u, -0.75f, 0.0f},
+              {70u, 0u, -0.55f, 0.55f},
+              {80u, 0u, 0.0f, 0.75f}});
     return clips;
 }
 
@@ -208,13 +242,7 @@ std::filesystem::path frame_png_path(const std::filesystem::path& clip_dir, cons
 }
 
 std::string clip_label(const ClipTarget& target) {
-    static constexpr const char* kLabels[] = {"Quick 180 turnaround", "Ground-pound jump boost", "Coyote time",
-                                              "Jump buffer",          "Faster ground pound",     "Snappier movement",
-                                              "Circle movement to spin"};
-    std::string label = target.setting_key;
-    if (target.movement_field < std::size(kLabels)) {
-        label = kLabels[target.movement_field];
-    }
+    std::string label(label_for_key(target.setting_key));
     label += " (";
     label += target.state;
     label += ')';
@@ -228,31 +256,8 @@ std::string progress_line(const std::size_t clip_index, const std::size_t clip_c
 }
 
 void apply_movement_toggle(RuntimeSettings& settings, const ClipTarget& target) noexcept {
-    auto& m = settings.modernized_movement;
-    switch (target.movement_field) {
-    case 0u:
-        m.hip_drop_jump = target.toggle_value;
-        break;
-    case 1u:
-        m.quick_turnaround = target.toggle_value;
-        break;
-    case 2u:
-        m.coyote_time = target.toggle_value;
-        break;
-    case 3u:
-        m.jump_buffer = target.toggle_value;
-        break;
-    case 4u:
-        m.faster_hip_drop = target.toggle_value;
-        break;
-    case 5u:
-        m.snappier_movement = target.toggle_value;
-        break;
-    case 6u:
-        m.spin_circle = target.toggle_value;
-        break;
-    default:
-        break;
+    if (target.movement_toggle != nullptr) {
+        settings.modernized_movement.*(target.movement_toggle) = target.toggle_value;
     }
 }
 
@@ -279,6 +284,8 @@ galaxy::host::controls::NativeInputScriptOverlay sample_script(const ClipScript&
     out.buttons.down = (b & NEBULA_EXT_BUTTON_DOWN) != 0u;
     out.buttons.left = (b & NEBULA_EXT_BUTTON_LEFT) != 0u;
     out.buttons.right = (b & NEBULA_EXT_BUTTON_RIGHT) != 0u;
+    out.buttons.c = (b & NEBULA_EXT_BUTTON_C) != 0u;
+    out.buttons.z = (b & NEBULA_EXT_BUTTON_Z) != 0u;
     return out;
 }
 
@@ -289,9 +296,9 @@ bool downscale_rgb_to_rgba(const std::uint8_t* rgb, const unsigned src_w, const 
     }
     rgba.assign(static_cast<std::size_t>(dst_w) * dst_h * 4u, 255u);
     for (unsigned y = 0u; y < dst_h; ++y) {
-        const unsigned src_y = y * src_h / dst_h;
+        const unsigned src_y = static_cast<unsigned>((static_cast<std::uint64_t>(y) * src_h) / dst_h);
         for (unsigned x = 0u; x < dst_w; ++x) {
-            const unsigned src_x = x * src_w / dst_w;
+            const unsigned src_x = static_cast<unsigned>((static_cast<std::uint64_t>(x) * src_w) / dst_w);
             const std::size_t src_i = (static_cast<std::size_t>(src_y) * src_w + src_x) * 3u;
             const std::size_t dst_i = (static_cast<std::size_t>(y) * dst_w + x) * 4u;
             rgba[dst_i] = rgb[src_i];
@@ -312,16 +319,21 @@ bool read_ppm_rgb_file(const std::filesystem::path& ppm, unsigned& width, unsign
     if (magic != "P6") {
         return false;
     }
-    in >> width >> height;
+    if (!read_ppm_dimension(in, width) || !read_ppm_dimension(in, height)) {
+        return false;
+    }
     unsigned maxval = 0u;
-    in >> maxval;
-    if (maxval != 255u || width == 0u || height == 0u) {
+    if (!read_ppm_dimension(in, maxval)) {
+        return false;
+    }
+    if (maxval != 255u || width > kPpmDimensionCap || height > kPpmDimensionCap) {
         return false;
     }
     in.get();
-    rgb.resize(static_cast<std::size_t>(width) * height * 3u);
-    in.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
-    return static_cast<std::size_t>(in.gcount()) == rgb.size();
+    const std::size_t bytes = static_cast<std::size_t>(width) * height * 3u;
+    rgb.resize(bytes);
+    in.read(reinterpret_cast<char*>(rgb.data()), static_cast<std::streamsize>(bytes));
+    return static_cast<std::size_t>(in.gcount()) == bytes;
 }
 
 }  // namespace galaxy::ui::preview_recorder

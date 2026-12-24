@@ -21,6 +21,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace galaxy::preview_rec {
@@ -38,7 +39,7 @@ using galaxy::ui::preview_recorder::kRecordStageScenario;
 constexpr std::uint32_t kTitleFrames = 90u;
 constexpr std::uint32_t kWarmFrames = 45u;
 constexpr std::uint32_t kArriveFrames = 1200u;
-constexpr std::uint32_t kPlayFrames = 2400u;
+constexpr std::uint32_t kPlayWaitFrames = 2400u;
 constexpr std::int64_t kCoverNs = 300'000'000;
 constexpr std::int64_t kArriveTimeoutNs = 90'000'000'000;
 
@@ -50,7 +51,6 @@ enum class Phase : unsigned {
     Warm,
     Record,
     NextClip,
-    Finalize,
     Done,
     Failed
 };
@@ -63,8 +63,8 @@ struct Run {
     std::size_t clip_index = 0u;
     std::uint32_t record_frame = 0u;
     std::uint32_t captured_frames = 0u;
-    std::uint32_t clip_start_frame = 0u;
     bool arrived = false;
+    std::int64_t arrive_start_ns = 0;
     bool configured = false;
     bool settings_held = false;
     render::RenderConfig chosen{};
@@ -80,6 +80,7 @@ struct Run {
 
 Run g_run;
 std::mutex g_mutex;
+std::mutex g_capture_mutex;
 std::atomic<bool> g_here{false};
 std::atomic<bool> g_play{false};
 std::atomic<std::uint32_t> g_resets_asked{0u};
@@ -169,7 +170,11 @@ void begin_clip(Run& r) {
     fps << galaxy::ui::preview_recorder::kCaptureFps;
     r.record_frame = 0u;
     r.captured_frames = 0u;
-    r.clip_start_frame = 0u;
+    r.pending_ppm.clear();
+    {
+        const std::lock_guard<std::mutex> capture(g_capture_mutex);
+        g_capture_path.clear();
+    }
     r.phase = Phase::Warm;
     r.phase_frames = 0u;
 }
@@ -194,7 +199,10 @@ void finish_run(bool complete) {
     void (*ended)(bool) = g_run.options.ended;
     const bool here = g_run.options.here;
     g_running.store(false, std::memory_order_release);
-    g_capture_path.clear();
+    {
+        const std::lock_guard<std::mutex> capture(g_capture_mutex);
+        g_capture_path.clear();
+    }
     if (here) {
         g_ending.store(true, std::memory_order_release);
         g_resets_asked.fetch_add(1u, std::memory_order_release);
@@ -312,6 +320,7 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         r.phase = Phase::Arrive;
         r.phase_frames = 0u;
         r.arrived = false;
+        r.arrive_start_ns = now;
         return NEBULA_GALAXY_TRAVEL_ENTER;
     }
     case Phase::Arrive:
@@ -319,13 +328,15 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
             r.cover_to = 0u;
             r.cover_ns = now;
             begin_clip(r);
-        } else if (current_stage == kRecordStageId) {
-            r.arrived = true;
-        } else if (r.phase_frames >= kArriveFrames) {
-            r.failure = "stage did not arrive";
-            r.phase = Phase::Failed;
-            finish_run(false);
-        } else if (r.phase_frames >= kPlayFrames) {
+        } else if (!r.arrived) {
+            if (current_stage == kRecordStageId) {
+                r.arrived = true;
+            } else if (r.phase_frames >= kArriveFrames || now - r.arrive_start_ns >= kArriveTimeoutNs) {
+                r.failure = "stage did not arrive";
+                r.phase = Phase::Failed;
+                finish_run(false);
+            }
+        } else if (r.phase_frames >= kPlayWaitFrames) {
             r.failure = "play not reached";
             r.phase = Phase::Failed;
             finish_run(false);
@@ -333,7 +344,6 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         break;
     case Phase::Warm:
         if (r.phase_frames >= kWarmFrames) {
-            r.clip_start_frame = r.phase_frames;
             r.phase = Phase::Record;
             r.phase_frames = 0u;
             r.record_frame = 0u;
@@ -343,15 +353,22 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         drain_capture(r);
         ++r.record_frame;
         const bool capture_tick = (r.record_frame % kCaptureStepInterval) == 0u;
-        if (capture_tick && r.captured_frames < kFramesPerClip) {
+        if (capture_tick && r.captured_frames < kFramesPerClip && r.pending_ppm.empty()) {
             r.pending_frame_index = r.captured_frames + 1u;
             r.pending_ppm = r.active_clip_dir / (".capture_" + std::to_string(r.pending_frame_index) + ".ppm");
-            g_capture_path = r.pending_ppm.string();
+            {
+                const std::lock_guard<std::mutex> capture(g_capture_mutex);
+                g_capture_path = r.pending_ppm.string();
+            }
         }
         if (r.record_frame >= r.clips[r.clip_index].duration_frames) {
+            drain_capture(r);
+            {
+                const std::lock_guard<std::mutex> capture(g_capture_mutex);
+                g_capture_path.clear();
+            }
             r.phase = Phase::NextClip;
             r.phase_frames = 0u;
-            g_capture_path.clear();
         }
         break;
     }
@@ -375,10 +392,8 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
     }
     case Phase::Done:
     case Phase::Failed:
-    case Phase::Finalize:
         break;
     }
-    (void)kArriveTimeoutNs;
     return NEBULA_GALAXY_TRAVEL_NONE;
 }
 
@@ -402,9 +417,9 @@ galaxy::host::controls::NativeInputScriptOverlay controls(const std::uint64_t fr
     return galaxy::ui::preview_recorder::sample_script(g_run.clips[g_run.clip_index], local);
 }
 
-const char* capture_ppm_path() noexcept {
-    if (g_capture_path.empty()) return nullptr;
-    return g_capture_path.c_str();
+std::string capture_ppm_path() noexcept {
+    const std::lock_guard<std::mutex> lock(g_capture_mutex);
+    return std::exchange(g_capture_path, std::string{});
 }
 
 void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexcept {
@@ -416,12 +431,22 @@ void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexce
     if (!galaxy::ui::preview_recorder::read_ppm_rgb_file(ppm_path, w, h, rgb)) {
         std::error_code error;
         std::filesystem::remove(ppm_path, error);
+        r.pending_ppm.clear();
+        {
+            const std::lock_guard<std::mutex> capture(g_capture_mutex);
+            g_capture_path.clear();
+        }
         return;
     }
     std::vector<std::uint8_t> rgba;
     if (!galaxy::ui::preview_recorder::downscale_rgb_to_rgba(rgb.data(), w, h, rgba, kCaptureWidth, kCaptureHeight)) {
         std::error_code error;
         std::filesystem::remove(ppm_path, error);
+        r.pending_ppm.clear();
+        {
+            const std::lock_guard<std::mutex> capture(g_capture_mutex);
+            g_capture_path.clear();
+        }
         return;
     }
     const std::filesystem::path png =
@@ -432,7 +457,10 @@ void finish_capture_locked(Run& r, const std::filesystem::path& ppm_path) noexce
     std::error_code error;
     std::filesystem::remove(ppm_path, error);
     r.pending_ppm.clear();
-    g_capture_path.clear();
+    {
+        const std::lock_guard<std::mutex> capture(g_capture_mutex);
+        g_capture_path.clear();
+    }
 }
 
 void finish_capture(const std::filesystem::path& ppm_path) noexcept {

@@ -5062,6 +5062,7 @@ bool start_preview_recording_here() {
     options.ended = [](bool complete) {
         log_line("host:", complete ? "preview recording finished" : "preview recording stopped");
         galaxy::ui::preview_recorder_menu::close();
+        galaxy::render::native_settings_input(galaxy::render::NativeSettingsInput::Close, 0);
     };
     if (!galaxy::preview_rec::start(options)) return false;
     galaxy::ui::preview_recorder_menu::open();

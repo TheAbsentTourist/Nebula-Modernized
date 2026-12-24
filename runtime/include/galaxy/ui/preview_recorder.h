@@ -25,7 +25,7 @@ inline constexpr unsigned kFramesPerClip = 24u;
 inline constexpr unsigned kCaptureWidth = 426u;
 inline constexpr unsigned kCaptureHeight = 240u;
 
-// Flat challenge stage used in the built-in benchmark list; loads on a blank in-memory save.
+// Flat challenge stage in render::kGalaxyStages; loads on a blank in-memory save.
 inline constexpr const char* kRecordStageId = "FlipPanelExGalaxy";
 inline constexpr std::uint32_t kRecordStageScenario = 1u;
 
@@ -41,7 +41,7 @@ struct ClipTarget {
     std::string setting_key;
     std::string state;  // sanitized preview state slug (on/off)
     bool toggle_value = false;
-    std::size_t movement_field = SIZE_MAX;  // index in ModernizedMovementSettings bool layout, or SIZE_MAX
+    bool ModernizedMovementSettings::*movement_toggle = nullptr;
 };
 
 struct InputKeyframe {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/preview_recorder_menu.h"
 
+#include "galaxy/native_settings_pad.h"
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/virtual_keys.h"
 
@@ -45,7 +46,10 @@ bool fill(render::NativeSettingsView& view) {
 
 bool key(const unsigned key, const bool was_down, const bool accept) {
     if (!up()) return false;
-    if (!was_down && (key == VK_ESCAPE || key == VK_BACK || (accept && key == VK_RETURN))) {
+    const bool skip =
+        !was_down && (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE || key == VK_BACK ||
+                      key == VK_ESCAPE);
+    if (skip) {
         galaxy::preview_rec::request_stop();
         return true;
     }

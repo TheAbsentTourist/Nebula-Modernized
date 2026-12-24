@@ -1764,6 +1764,9 @@ void set_native_settings_visible(bool visible) {
     }
     if (!visible) {
         ui::benchmark_menu::close();
+        if (!galaxy::preview_rec::running()) {
+            ui::preview_recorder_menu::close();
+        }
         ui::hdr_calibration::close();
         s_hdr_calibration_due = false;
         // A mod's request screen left unanswered is the player's no (services/mods.md 9, services/save.md 8).
@@ -2048,6 +2051,9 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // opens over it, and the game, which plays nothing then, gets no key.
     if (galaxy::preview_rec::running()) {
         if (!was_down && key == VK_ESCAPE) galaxy::preview_rec::request_stop();
+        if (!from_pad) galaxy::host::note_keyboard_input();
+        s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+        return true;
     } else if (galaxy::bench::running()) {
         if (!was_down && key == VK_ESCAPE) galaxy::bench::stop();
         if (!from_pad) galaxy::host::note_keyboard_input();
@@ -2151,7 +2157,9 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // with it; the questions take it and do nothing; the calibration and the benchmark's window leave it to the lock
     // below.
     if (s_native_settings_visible.load(std::memory_order_relaxed) &&
-        ((key != VK_F1 && ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
+        ((key != VK_F1 &&
+          ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
+                                            accept)) ||
          (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
          mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
@@ -8186,7 +8194,7 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up();
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up();
 }
 
 void native_settings_reopen_held() {
@@ -8220,6 +8228,16 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
         ui::hdr_calibration::close();
+        if (galaxy::preview_rec::running()) {
+            if (!native_settings_asking()) {
+                galaxy::preview_rec::request_stop();
+                (void)handle_native_settings_key(VK_ESCAPE, false, true);
+            } else {
+                s_settings_held = true;
+                s_native_settings_visible.store(false, std::memory_order_relaxed);
+            }
+            return;
+        }
         if (!native_settings_asking()) {
             (void)handle_native_settings_key(VK_ESCAPE, false, true);
             return;

@@ -152,8 +152,10 @@ std::uint32_t g_drawn_game_frame = 0u;
 // NEBULA_EXT_PICTURE_*: the picture the game made shown for the first time, shown again, or a frame generated between
 // two of the game's, so a capture with interpolation on compares with one with it off by its game frames alone.
 std::string present_snapshot_path(std::uint32_t kind) {
-    if (const char* preview = galaxy::preview_rec::capture_ppm_path(); preview != nullptr && preview[0] != '\0') {
-        return preview;
+    if (kind == NEBULA_EXT_PICTURE_GAME) {
+        if (std::string preview = galaxy::preview_rec::capture_ppm_path(); !preview.empty()) {
+            return preview;
+        }
     }
     if (!galaxy::extensions::keeps_pictures()) {
         return {};
