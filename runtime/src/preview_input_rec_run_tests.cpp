@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/preview_input_rec_run.h"
 
+#include "galaxy/input_bindings.h"
 #include "galaxy/ui/preview_recorder.h"
 
 #include <cstdio>
@@ -35,8 +36,15 @@ int main() {
 
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Position);
     ok &= expect(galaxy::preview_input_rec::testing::current_phase() == Phase::Position, "position phase");
+    ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 0, "hud status position");
     ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "overlay can begin in position");
     ok &= expect(!galaxy::preview_input_rec::overlay_offers_save(), "overlay save only while recording");
+    const std::uint32_t l3 = galaxy::input::pad::bit(galaxy::input::pad::kLeftStickBit);
+    std::uint32_t pad_press[1] = {l3};
+    galaxy::preview_input_rec::poll_recorder_hotkeys(pad_press, 1u);
+    std::uint32_t pad_hold[1] = {l3};
+    galaxy::preview_input_rec::poll_recorder_hotkeys(pad_hold, 1u);
+    ok &= expect(galaxy::preview_input_rec::testing::testing_begin_record_asked(), "L3 asks to begin record");
     galaxy::preview_input_rec::request_begin_record();
     ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "still positioning until pose capture runs");
     galaxy::preview_input_rec::abort_run();
@@ -45,7 +53,11 @@ int main() {
 
     ok &= expect(galaxy::preview_input_rec::start(options), "restart session");
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Record);
+    ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 1, "hud status recording");
     galaxy::preview_input_rec::testing::testing_begin_clip_capture();
+    galaxy::preview_input_rec::poll_recorder_hotkeys(pad_press, 1u);
+    galaxy::preview_input_rec::poll_recorder_hotkeys(pad_hold, 1u);
+    ok &= expect(galaxy::preview_input_rec::testing::testing_stop_requested(), "L3 requests save");
     galaxy::preview_input_rec::testing::testing_add_script_keyframe();
     galaxy::preview_input_rec::testing::testing_set_captured_frames(2u);
     const std::filesystem::path staging =

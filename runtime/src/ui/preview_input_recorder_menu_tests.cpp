@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/preview_recorder.h"
+#include "galaxy/virtual_keys.h"
 
 #include <cstdio>
+
+namespace galaxy::preview_input_rec::menu_test_stub {
+void set_running(bool on) noexcept;
+void set_status(int status) noexcept;
+void reset_calls() noexcept;
+unsigned begin_calls() noexcept;
+unsigned stop_calls() noexcept;
+unsigned abort_calls() noexcept;
+}  // namespace galaxy::preview_input_rec::menu_test_stub
 
 namespace {
 
@@ -44,6 +55,31 @@ int main() {
 
     galaxy::ui::preview_input_recorder_menu::set_start(mock_reject);
     ok &= expect(!galaxy::ui::preview_input_recorder_menu::request_start(target), "rejected start propagates");
+
+    galaxy::ui::preview_input_recorder_menu::open();
+    galaxy::preview_input_rec::menu_test_stub::set_running(true);
+    galaxy::preview_input_rec::menu_test_stub::set_status(0);
+    galaxy::preview_input_rec::menu_test_stub::reset_calls();
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::up(), "menu up while session runs");
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::settings_action(galaxy::render::NativeSettingsInput::Apply),
+                 "apply routed");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::begin_calls() == 1u, "apply begins record in position");
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::settings_action(galaxy::render::NativeSettingsInput::Close),
+                 "close routed");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::abort_calls() == 1u, "close aborts run");
+
+    galaxy::preview_input_rec::menu_test_stub::reset_calls();
+    galaxy::preview_input_rec::menu_test_stub::set_status(1);
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::settings_action(galaxy::render::NativeSettingsInput::Apply),
+                 "apply while recording");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::stop_calls() == 1u, "apply stops recording");
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::key(VK_F9, false), "F9 hotkey");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::stop_calls() == 2u, "F9 saves while recording");
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::key(VK_ESCAPE, false), "escape cancels");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::abort_calls() == 1u, "escape aborts");
+
+    galaxy::ui::preview_input_recorder_menu::close();
+    galaxy::preview_input_rec::menu_test_stub::set_running(false);
 
     std::fprintf(stderr, "%s\n",
                  ok ? "preview_input_recorder_menu_tests: every case holds" : "preview_input_recorder_menu_tests: FAILED");

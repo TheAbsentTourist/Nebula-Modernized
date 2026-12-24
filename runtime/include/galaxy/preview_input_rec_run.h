@@ -37,8 +37,12 @@ void note_play(bool play) noexcept;
 // Position phase: the player may confirm to start clip + input capture (controller A / keyboard).
 [[nodiscard]] bool overlay_can_begin_record() noexcept;
 void request_begin_record() noexcept;
+// L3 (left stick click) while gameplay reaches the scene during positioning or recording.
+void poll_recorder_hotkeys(const std::uint32_t* pad_button_words, std::size_t pad_count) noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;
+// NebulaSettingsMenu question variant: 0 position, 1 recording, 2 saving pose.
+[[nodiscard]] int overlay_status_number() noexcept;
 // True while inputs are captured without the settings overlay or Star Pointer (same flag as preview clip capture).
 [[nodiscard]] bool hides_scene_overlays() noexcept;
 
@@ -67,5 +71,7 @@ void testing_add_script_keyframe() noexcept;
 void testing_begin_clip_capture() noexcept;
 [[nodiscard]] bool testing_try_save_recording() noexcept;
 [[nodiscard]] bool testing_staging_has_files() noexcept;
+[[nodiscard]] bool testing_begin_record_asked() noexcept;
+[[nodiscard]] bool testing_stop_requested() noexcept;
 }  // namespace galaxy::preview_input_rec::testing
 #endif

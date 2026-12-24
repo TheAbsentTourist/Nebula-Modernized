@@ -746,7 +746,7 @@ enum {
                                                 the picture (NEBULA_HDR_BOX_*) on black, the window under it; at the
                                                 paper white step the game shows as it is over the window. */
     NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
-    NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording (`status_text` hint). Esc saves */
+    NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording HUD (`status_text`, `status_number` phase) */
 };
 /* The benchmark's results table (NEBULA_SETTINGS_STATUS_BENCHMARK_RESULTS' `long_text`): lines split by '\n', cells by
    '\t'. A cell starts with any of these, in this order: '*' the shown run's line (the menu's blue), '#' a heading (the

@@ -15,4 +15,6 @@ void close() noexcept;
 [[nodiscard]] bool up() noexcept;
 bool fill(render::NativeSettingsView& view);
 bool key(unsigned key, bool was_down, bool accept = false);
+// Mouse or Apply/Close from the game menu's HUD buttons.
+bool settings_action(render::NativeSettingsInput input) noexcept;
 }  // namespace galaxy::ui::preview_input_recorder_menu
