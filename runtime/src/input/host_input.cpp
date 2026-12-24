@@ -19,6 +19,8 @@
 #include "galaxy/native_settings_pad.h"
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
+#include "luma_input.h"
 #include "galaxy/rumble.h"
 #include "galaxy/tilt.h"
 #include "galaxy/display_aspect.h"
@@ -89,6 +91,7 @@ static std::atomic<std::uint64_t> g_last_input{kLastInputNone};
 static std::atomic<std::uint8_t> g_live_pointer_owner{
     static_cast<std::uint8_t>(galaxy::input::PointerSource::None)};
 static std::atomic<bool> g_live_menu_pointer_cursor{true};
+static std::atomic<bool> g_live_steam_touch_pointer{false};
 
 // An armed capture holds the scheme as 1 + scheme in its low byte and the
 // device slot above it.
@@ -1128,7 +1131,8 @@ galaxy::input::PlayerInput build_live_input(
     std::uint64_t current_frame,
     const galaxy::RuntimeInputModeState& input_mode_state,
     galaxy::input::PlayContext play_context,
-    galaxy::input::tilt::Section tilt_section) {
+    galaxy::input::tilt::Section tilt_section,
+    std::int32_t star_pointer_mode) {
     const NativeInputScriptOverlay script = extension_controls(current_frame);
     // A hidden start (a test) is no keyboard or mouse source: no focus, key or cursor calls are made, while controllers
     // and extensions still work.
@@ -1255,12 +1259,14 @@ galaxy::input::PlayerInput build_live_input(
     frame.context = play_context;
     const bool settings_overlay = galaxy::render::native_settings_overlay_visible() && !galaxy::preview_input_rec::gameplay_input_active();
     frame.host_menu = settings_overlay || galaxy::render::home_menu_visible();
+    frame.star_pointer_mode = star_pointer_mode;
     frame.tilt_section = tilt_section;
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused);
     auto result = engine.sample(frame, host);
     g_live_pointer_owner.store(static_cast<std::uint8_t>(result.pointer_owner), std::memory_order_release);
     g_live_menu_pointer_cursor.store(result.menu_pointer_cursor, std::memory_order_release);
+    g_live_steam_touch_pointer.store(result.steam_touch_pointer, std::memory_order_release);
     hold_mouse_for_look(focused_window,
                         result.mouse_look && window_focused &&
                             !galaxy::render::native_settings_overlay_visible());
@@ -1282,6 +1288,16 @@ galaxy::input::PlayerInput build_live_input(
             result.frame_look ? result.frame_look_yaw_deg : 0.0f, result.frame_look ? result.frame_look_pitch_deg : 0.0f,
             result.frame_look);
     }
+    if (result.orbit_pad_mouse_right || result.orbit_pad_mouse_left) {
+        galaxy::orbit_camera::OrbitHostFrame orbit_host = galaxy::orbit_camera::orbit_host_frame();
+        if (result.orbit_pad_mouse_right) {
+            orbit_host.mouse_buttons |= LUMA_INPUT_MOUSE_RIGHT;
+        }
+        if (result.orbit_pad_mouse_left) {
+            orbit_host.mouse_buttons |= LUMA_INPUT_MOUSE_LEFT;
+        }
+        galaxy::orbit_camera::set_orbit_host_frame(orbit_host);
+    }
     return result.input;
 }
 
@@ -1296,7 +1312,7 @@ galaxy::input::PlayerInput native_game_input(
         ? galaxy::input::play_context_from_star_pointer_mode(static_cast<std::uint32_t>(star_pointer_mode))
         : galaxy::input::PlayContext::Play;
     return build_live_input(current_frame, galaxy::get_runtime_input_mode_state(), context,
-                            galaxy::input::tilt::section_of(tilt_section));
+                            galaxy::input::tilt::section_of(tilt_section), star_pointer_mode);
 }
 
 galaxy::input::PointerSource live_pointer_owner() noexcept {
@@ -1305,6 +1321,10 @@ galaxy::input::PointerSource live_pointer_owner() noexcept {
 
 bool live_menu_pointer_cursor() noexcept {
     return g_live_menu_pointer_cursor.load(std::memory_order_acquire);
+}
+
+bool live_steam_touch_pointer() noexcept {
+    return g_live_steam_touch_pointer.load(std::memory_order_acquire);
 }
 
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept {

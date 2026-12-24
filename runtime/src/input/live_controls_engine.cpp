@@ -544,8 +544,19 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 motion.gyro_x = gyro_x;
                 motion.gyro_y = gyro_y;
             }
-            motion.touch_x = touch_x + look_sample.finger_x;
-            motion.touch_y = touch_y + look_sample.finger_y;
+            const bool steam_touch_steers_pointer =
+                steam_touch_cursor && use_pads && play_context == galaxy::input::PlayContext::Play &&
+                !frame.host_menu &&
+                std::any_of(live_pads.begin(), live_pads.end(),
+                            [](const LivePad& pad) {
+                                return pad.sample.connected && pad.sample.scheme == galaxy::input::ControlScheme::Steam &&
+                                       pad.touch_live &&
+                                       (pad.touch_down || std::fabs(pad.touch_dx) + std::fabs(pad.touch_dy) > 0.0005f);
+                            });
+            if (!steam_touch_steers_pointer) {
+                motion.touch_x = touch_x + look_sample.finger_x;
+                motion.touch_y = touch_y + look_sample.finger_y;
+            }
             motion.dt = dt;
             const bool by_mouse = motion.mouse_x != 0.0f || motion.mouse_y != 0.0f || motion.keys_x != 0.0f ||
                                   motion.keys_y != 0.0f;
@@ -710,7 +721,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             s_menu_pointer_pad_suppressed = false;
         } else if (pointer_device_active) {
             s_menu_pointer_pad_suppressed = false;
-        } else if (use_pads) {
+        } else if (use_pads && !galaxy::input::menu_star_pointer_file_select(frame.star_pointer_mode)) {
             for (const LivePad& pad : live_pads) {
                 if (pad.sample.connected && pad_has_input(pad.sample)) {
                     s_menu_pointer_pad_suppressed = true;
@@ -720,12 +731,16 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         }
         menu_pointer_cursor = !s_menu_pointer_pad_suppressed &&
                               galaxy::input::menu_star_pointer_cursor_visible(owner,
-                                                                                galaxy::host::real_wiimote_in_use());
+                                                                                galaxy::host::real_wiimote_in_use(),
+                                                                                frame.star_pointer_mode);
         if (!menu_pointer_cursor) {
             pointer_active = false;
         }
     }
-    if (look_holding) {
+    const bool steam_touch_moves_pointer =
+        steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
+        !frame.host_menu && (steam_trackpad_touch_down || owner == galaxy::input::PointerSource::Touch);
+    if (look_holding && !steam_touch_moves_pointer) {
         s_pointer_x = 0.0f;
         s_pointer_y = 0.0f;
         pointer_active = true;
@@ -740,6 +755,15 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
     result.pointer_owner = owner;
     result.menu_pointer_cursor = menu_pointer_cursor;
+    result.orbit_pad_mouse_right =
+        use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
+        held(galaxy::input::GameInput::PointerRecenter);
+    result.orbit_pad_mouse_left =
+        use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
+        held(galaxy::input::GameInput::B);
+    result.steam_touch_pointer =
+        steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
+        !frame.host_menu && pointer_active && owner == galaxy::input::PointerSource::Touch;
     {
         PresentState state;
         state.x = s_pointer_x;

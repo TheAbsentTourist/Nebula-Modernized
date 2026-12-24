@@ -95,10 +95,12 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
     std::uint8_t pointing = 0;
     if (play.aiming || play.bits || grab) {
         pointing = 1;
+    } else if (play.steam_touch_pointer && raw.pointer_on != 0u) {
+        pointing = raw.pointer_on;
     }
     out.buttons = buttons;
     out.shake = shake;
-    if (play.aiming && play.use_host_pointer) {
+    if ((play.aiming && play.use_host_pointer) || play.steam_touch_pointer) {
         out.pointer_x = raw.pointer_x;
         out.pointer_y = raw.pointer_y;
     } else {

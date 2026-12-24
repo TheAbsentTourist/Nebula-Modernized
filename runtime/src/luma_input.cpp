@@ -2018,6 +2018,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             galaxy::orbit_camera::OrbitPlayInject play{};
             play.aiming = game.play_aiming;
             play.bits = game.play_bits;
+            play.steam_touch_pointer = galaxy::host::live_steam_touch_pointer();
             play.use_host_pointer = false;
             play.pointer_x = game.pointer_x;
             play.pointer_y = game.pointer_y;
