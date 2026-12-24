@@ -52,6 +52,27 @@ void right_stick_scroll() {
           "full deflection wheel delta matches kWheelPerSecond");
 }
 
+void pad_scroll_keeps_selection_in_view() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    using galaxy::ui::kNativeSettingsVisibleRows;
+    constexpr unsigned kCount = 20u;
+    constexpr float kScreen = scroll::kMenuRowHeightLayout * static_cast<float>(kNativeSettingsVisibleRows);
+    const auto is_heading = [](unsigned row) { return row == 5u || row == 15u; };
+    float first = 0.0f;
+    constexpr unsigned kSelected = 2u;
+    const float row_delta = scroll::wheel_turn_to_row_scroll(-1200.0f, kScreen);
+    first = scroll::advance_first_visible_row(first, row_delta, kCount);
+    check(first > static_cast<float>(kSelected), "stick down scrolls the list down (larger first row)");
+    const unsigned clamped =
+        scroll::clamp_selected_to_pad_visible_window(kSelected, first, kCount, is_heading);
+    check(clamped >= static_cast<unsigned>(first) &&
+              clamped < static_cast<unsigned>(first) + kNativeSettingsVisibleRows,
+          "selection moves into the visible window");
+    check(!is_heading(clamped), "clamped selection skips headings");
+    const unsigned unchanged = scroll::clamp_selected_to_pad_visible_window(9u, 1.0f, kCount, is_heading);
+    check(unchanged == 9u, "selection inside the window is unchanged");
+}
+
 void home_menu_escape_back_closes() {
     using galaxy::ui::HomeAction;
     using galaxy::ui::HomeMenuModel;
@@ -76,6 +97,7 @@ int main() {
         steam_visibility();
         prune_empty_steam_subheading();
         right_stick_scroll();
+        pad_scroll_keeps_selection_in_view();
         home_menu_escape_back_closes();
     } catch (const std::exception& ex) {
         std::cerr << "controls_settings_layout_tests FAILED: " << ex.what() << '\n';

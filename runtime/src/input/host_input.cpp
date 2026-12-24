@@ -19,6 +19,7 @@
 #include "galaxy/native_settings_pad.h"
 #include "galaxy/ui/controls_settings_layout.h"
 #include "galaxy/render/host_window.h"
+#include "galaxy/render_api.h"
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
@@ -838,6 +839,7 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         const float wheel = galaxy::ui::settings_pad_scroll::right_stick_wheel_delta(
             right_stick_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
         if (wheel != 0.0f) {
+            galaxy::render::native_settings_pad_list_wheel(wheel);
             galaxy::render::host_window::pointer_wheel.fetch_add(static_cast<std::int32_t>(std::lround(wheel)),
                                                                  std::memory_order_relaxed);
         }
