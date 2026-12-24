@@ -753,7 +753,7 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     const RuntimeSettings& b = s_runtime_base;
     // A setting added to RuntimeSettings is drafted here too: these bindings stop compiling until it is.
     [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps, orbit_camera,
-                                 modernized_movement] = d;
+                                 steam_controller, modernized_movement] = d;
     [[maybe_unused]] const auto& [master, music, sfx, voice, ambience, cutscene, wiimote_speaker, speakers] = d.audio;
     RuntimeSettings scratch{};
     RuntimeSettings& out = live != nullptr ? *live : scratch;
