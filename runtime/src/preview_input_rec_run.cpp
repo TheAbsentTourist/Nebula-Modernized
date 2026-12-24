@@ -73,6 +73,17 @@ constexpr std::uint32_t kPoseWaitFrames = 180u;
 constexpr std::uint32_t kMaxRecordFrames = 1800u;
 constexpr unsigned kGeneralSettingsTab = 4u;
 
+void log_rec(const char* text) noexcept {
+    std::fprintf(stderr, "[preview_input_rec] %s\n", text);
+    std::fflush(stderr);
+}
+
+void log_rec_target(const char* verb, const galaxy::ui::preview_recorder::ClipTarget& target) noexcept {
+    const std::string label = galaxy::ui::preview_recorder::clip_label(target);
+    std::fprintf(stderr, "[preview_input_rec] %s %s\n", verb, label.c_str());
+    std::fflush(stderr);
+}
+
 void hold_settings() {
     if (g_state.settings_held) {
         return;
@@ -201,6 +212,7 @@ void begin_clip_capture(State& state) {
     state.active_clip_dir =
         galaxy::ui::preview_recorder::clip_staging_dir(state.script.target.setting_key, state.script.target.state);
     if (state.active_clip_dir.empty()) {
+        log_rec("clip capture unavailable: previews folder missing");
         state.clip_capture_active = false;
         return;
     }
@@ -262,6 +274,7 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
     if (g_finishing.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
+    log_rec(saved ? "finished: saved" : "finished: cancelled");
     if (!saved) {
         discard_active_staging_locked(g_state);
     }
@@ -286,7 +299,12 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
 
 bool start(const Options& options) {
     const std::lock_guard<std::mutex> lock(g_mutex);
-    if (running() || galaxy::preview_rec::running()) {
+    if (running()) {
+        log_rec("start rejected: already running");
+        return false;
+    }
+    if (galaxy::preview_rec::running()) {
+        log_rec("start rejected: bulk preview recording running");
         return false;
     }
     reset_state(g_state);
@@ -301,6 +319,7 @@ bool start(const Options& options) {
     g_resets_asked.store(1u, std::memory_order_release);
     g_finishing.store(false, std::memory_order_release);
     g_running.store(true, std::memory_order_release);
+    log_rec_target("started", options.target);
     return true;
 }
 
@@ -374,10 +393,19 @@ bool overlay_offers_save() noexcept {
     return g_state.phase == Phase::Record;
 }
 
+bool overlay_can_begin_record() noexcept {
+    if (!running()) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.phase == Phase::Position;
+}
+
 void request_begin_record() noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
     if (g_state.phase == Phase::Position) {
         g_state.begin_record_asked = true;
+        log_rec("record confirmed: capturing start pose");
     }
 }
 
@@ -402,6 +430,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         if (g_state.phase_frames >= 90u) {
             g_state.phase = Phase::Travel;
             g_state.phase_frames = 0u;
+            log_rec("phase: travel to observatory");
         }
         break;
     case Phase::Travel: {
@@ -417,6 +446,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         g_state.phase = Phase::Arrive;
         g_state.phase_frames = 0u;
         g_state.arrived = false;
+        log_rec("phase: warp to observatory");
         return NEBULA_GALAXY_TRAVEL_GRAND_STARS;
     }
     case Phase::Arrive:
@@ -424,9 +454,11 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
             g_state.phase = Phase::Position;
             g_state.phase_frames = 0u;
             g_state.begin_record_asked = false;
+            log_rec("phase: position in observatory");
         } else if (!g_state.arrived && current_stage == galaxy::ui::preview_recorder::kRecordStageId) {
             g_state.arrived = true;
         } else if (g_state.phase_frames >= kArriveFrames || g_state.phase_frames >= kPlayWaitFrames) {
+            log_rec("arrive timed out before play");
             finish(lock, false);
         }
         break;
@@ -447,7 +479,9 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
             g_state.phase_frames = 0u;
             g_state.record_frame = 0u;
             g_state.script.keys.clear();
+            log_rec("phase: recording");
         } else if (g_state.phase_frames >= kPoseWaitFrames) {
+            log_rec("pose capture timed out");
             finish(lock, false);
         }
         break;
@@ -552,13 +586,13 @@ bool live_status(std::string& line) noexcept {
     line = galaxy::ui::preview_recorder::clip_label(g_state.script.target);
     switch (g_state.phase) {
     case Phase::Position:
-        line += " · Shift+R record · Esc cancel";
+        line += " · A or Shift+R record · Esc cancel";
         break;
     case Phase::CapturePose:
         line += " · Saving start pose";
         break;
     case Phase::Record:
-        line = "Recording · Esc save";
+        line = "Recording · A or Esc save";
         break;
     default:
         line += " · …";

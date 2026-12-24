@@ -122,6 +122,8 @@ struct ClipScript {
 [[nodiscard]] std::filesystem::path frame_png_path(const std::filesystem::path& clip_dir, unsigned index_1_based);
 
 [[nodiscard]] std::string clip_label(const ClipTarget& target);
+// General settings row label for a movement preview target (preview recording submenu).
+[[nodiscard]] std::string general_preview_row_label(std::string_view setting_key) noexcept;
 [[nodiscard]] std::string progress_line(std::size_t clip_index, std::size_t clip_count, const ClipTarget& target);
 [[nodiscard]] bool progress_line_has_title_prefix(std::string_view line) noexcept;
 

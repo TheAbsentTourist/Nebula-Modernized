@@ -31,9 +31,14 @@ int main() {
     ok &= expect(!galaxy::preview_input_rec::running(), "not running at start");
     ok &= expect(galaxy::preview_input_rec::start(options), "start session");
     ok &= expect(galaxy::preview_input_rec::running(), "running after start");
+    ok &= expect(!galaxy::preview_input_rec::start(options), "second start rejected");
 
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Position);
     ok &= expect(galaxy::preview_input_rec::testing::current_phase() == Phase::Position, "position phase");
+    ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "overlay can begin in position");
+    ok &= expect(!galaxy::preview_input_rec::overlay_offers_save(), "overlay save only while recording");
+    galaxy::preview_input_rec::request_begin_record();
+    ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "still positioning until pose capture runs");
     galaxy::preview_input_rec::abort_run();
     ok &= expect(!galaxy::preview_input_rec::running(), "aborted before record");
     ok &= expect(!galaxy::preview_input_rec::testing::testing_staging_has_files(), "cancel before record leaves staging empty");

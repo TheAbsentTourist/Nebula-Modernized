@@ -6,6 +6,7 @@
 #include "galaxy/virtual_keys.h"
 
 #include <atomic>
+#include <cstdio>
 
 namespace galaxy::ui::preview_recorder_menu {
 namespace {
@@ -19,8 +20,15 @@ void set_start(const StartFn start) noexcept { s_start = start; }
 
 bool request_start() noexcept {
     if (StartFn start = s_start; start != nullptr) {
-        return start();
+        const bool ok = start();
+        if (!ok) {
+            std::fprintf(stderr, "[preview_rec] menu start failed (host rejected)\n");
+            std::fflush(stderr);
+        }
+        return ok;
     }
+    std::fprintf(stderr, "[preview_rec] menu start failed: host hook not registered\n");
+    std::fflush(stderr);
     return false;
 }
 

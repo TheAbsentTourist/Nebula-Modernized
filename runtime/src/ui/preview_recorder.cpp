@@ -360,6 +360,17 @@ std::string clip_label(const ClipTarget& target) {
     return label;
 }
 
+std::string general_preview_row_label(const std::string_view setting_key) noexcept {
+    if (setting_key == "movement.quick_turnaround") return "QUICK TURNAROUND";
+    if (setting_key == "movement.hip_drop_jump") return "GROUND-POUND JUMP";
+    if (setting_key == "movement.faster_hip_drop") return "FASTER GROUND POUND";
+    if (setting_key == "movement.snappier_movement") return "SNAPPIER MOVEMENT";
+    if (setting_key == "movement.spin_circle") return "CIRCLE TO SPIN";
+    if (setting_key == "movement.coyote_time") return "COYOTE TIME";
+    if (setting_key == "movement.jump_buffer") return "JUMP BUFFER";
+    return {};
+}
+
 std::string progress_line(const std::size_t clip_index, const std::size_t clip_count, const ClipTarget& target) {
     char line[96]{};
     std::snprintf(line, sizeof(line), "%zu/%zu · %s", clip_index + 1u, clip_count, clip_label(target).c_str());

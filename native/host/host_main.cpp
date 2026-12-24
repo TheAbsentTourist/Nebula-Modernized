@@ -5070,7 +5070,16 @@ bool start_benchmark_here() {
 }
 
 bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::ClipTarget& target) {
-    if (galaxy::live_pause::active() || galaxy::bench::running() || galaxy::preview_rec::running()) {
+    if (galaxy::live_pause::active()) {
+        log_line("host:", "setting preview recording cannot start while a mod live pause is active");
+        return false;
+    }
+    if (galaxy::bench::running()) {
+        log_line("host:", "setting preview recording cannot start during a benchmark");
+        return false;
+    }
+    if (galaxy::preview_rec::running()) {
+        log_line("host:", "setting preview recording cannot start while bulk preview recording runs");
         return false;
     }
     galaxy::preview_input_rec::Options options;
@@ -5079,9 +5088,13 @@ bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::Clip
         log_line("host:", saved ? "setting preview clip saved" : "setting preview recording stopped");
         galaxy::ui::preview_input_recorder_menu::close();
     };
-    if (!galaxy::preview_input_rec::start(options)) return false;
+    if (!galaxy::preview_input_rec::start(options)) {
+        log_line("host:", "setting preview recording could not start");
+        return false;
+    }
     galaxy::ui::preview_input_recorder_menu::open();
     galaxy::render::host_window::open_native_settings(4u);
+    log_line("host:", "setting preview recording session started");
     return true;
 }
 
@@ -8160,9 +8173,9 @@ int main(int argc, char** argv) {
         // The HDR calibration's paper white step: the player's own scene, held still, where a file is in play; else
         // (the boot, the title, the save select, the home screen: no Mario to look at) its synthetic still.
         galaxy::ui::hdr_calibration::set_scene_check([]() { return gInPlay.load(std::memory_order_relaxed); });
-        galaxy::ui::preview_recorder_menu::set_start(start_preview_recording_here);
-        galaxy::ui::preview_input_recorder_menu::set_start(start_preview_input_recording_here);
     }
+    galaxy::ui::preview_recorder_menu::set_start(start_preview_recording_here);
+    galaxy::ui::preview_input_recorder_menu::set_start(start_preview_input_recording_here);
 #if defined(NEBULA_DIAG_REPORTS)
     // Send to developer, where the build has the developer's endpoint; What is sent where the system has a viewer.
     if (galaxy::diag::uploads_enabled()) {
