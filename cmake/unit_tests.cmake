@@ -104,6 +104,8 @@ galaxy_test(galaxy_crash_report_tests SOURCES ${rt}/crash_report_tests.cpp ${rt}
 galaxy_test(galaxy_runtime_settings_tests SOURCES ${rt}/runtime_settings_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_modernized_movement_circle_tests SOURCES ${rt}/nebula_modernized_movement_circle_tests.cpp)
 target_include_directories(galaxy_modernized_movement_circle_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_smo_snappier_movement_tests SOURCES ${rt}/smo_snappier_movement_tests.cpp)
+target_include_directories(galaxy_smo_snappier_movement_tests PRIVATE "${galaxy_root}/runtime/include")
 galaxy_test(galaxy_achievements_tests SOURCES ${rt}/achievements_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_achievement_hook_tests SOURCES ${rt}/achievement_hook_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_live_pause_tests SOURCES ${rt}/live_pause_tests.cpp LIBS galaxy_runtime_settings)

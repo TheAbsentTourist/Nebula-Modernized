@@ -1,8 +1,10 @@
 #pragma once
 
 #include <galaxy/circle_spin_accumulator.h>
+#include <galaxy/smo_snappier_movement.h>
 
 #include <cstdint>
+#include <nebula_geometry.hpp>
 
 class Mario;
 class MarioActor;
@@ -20,12 +22,6 @@ namespace NebulaModernizedMovement {
     constexpr std::uint16_t kHipDropSpinLandCancelFrame = 0x2Du;
 
     constexpr std::uint16_t kHipDropZeroGrTimeModernized = 0u;
-
-    // Snappier-movement multipliers (applied only while the toggle is on).
-    constexpr float kGroundTurnAngleSpeedScale = 1.12f;
-    constexpr float kAirTurnWeakRatioScale = 1.2f;
-    constexpr std::uint16_t kLandingRecoveryLandTimerMax = 20u;
-    constexpr float kGroundWalkAccelScale = 1.08f;
 
     using CircleSpinAccumulatorState = galaxy::modernized::CircleSpinAccumulatorState;
     constexpr std::uint8_t kCircleSpinMinWindowFrames = galaxy::modernized::kCircleSpinMinWindowFrames;
@@ -54,10 +50,15 @@ namespace NebulaModernizedMovement {
     bool spinCircle();
 
     std::uint16_t hipDropZeroGrTime(const MarioConstTable& table);
-    float scaleGroundTurnAngleSpeed(float turnAngleSpeed);
-    float scaleAirWeakTurnRatio(float weakTurnRatio);
     std::uint16_t landingRecoveryLandTimerMax();
-    float scaleGroundWalkAccel(float accel);
+
+    void resetSnappierMovementKinematics(Mario& mario);
+
+    bool snappierTurnActive(const Mario& mario);
+    bool handleStandstillPivot(Mario& mario, const Vec3f& moveDirOnShadow, f32 turnAngleRad, bool keepFront);
+    bool tryApplySnappierMidairTurn(Mario& mario, const Vec3f& moveDirOnShadow, f32 stickRadius, bool orbitSteer, bool keepFront);
+    bool tryApplySnappierGroundTurn(Mario& mario, const Vec3f& moveDirOnShadow, f32 stickRadius, bool orbitSteer, bool keepFront);
+    float scaleSnappierAirWalkAccel(float baseAccel, const Vec3f& moveDir, const Vec3f& initialJumpHorizontal);
 
     bool isCoyoteEligible(const Mario& mario);
     void resetCoyoteAndJumpBuffer(Mario& mario);
