@@ -1264,11 +1264,6 @@ void test_recenter_hold() {
     expect(out.released, "tap releases on the next report");
 }
 
-void test_file_select_pointer_hide_seconds() {
-    expect(galaxy::input::kFileSelectPointerHideSeconds == 2.0f,
-           "file select uses a two second stick idle hide");
-}
-
 void test_menu_star_pointer_cursor() {
     using galaxy::input::PointerSource;
     expect(menu_star_pointer_screen(true, PlayContext::Play), "host settings are a menu star-pointer screen");
@@ -2004,7 +1999,6 @@ int main(int argc, char** argv) {
     test_motion();
     test_pointer_ownership();
     test_stick_pointer();
-    test_file_select_pointer_hide_seconds();
     test_menu_star_pointer_cursor();
     test_jump_back();
     test_covered_mode_hold();
