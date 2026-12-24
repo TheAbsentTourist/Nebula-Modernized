@@ -45,6 +45,7 @@
 #include "Game/System/NebulaInput.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/System/NebulaHost.hpp"
+#include "galaxy/ui/controls_settings_layout.h"
 #include "Game/Render/RenderTexture.hpp"
 #include <nebula_cooked_texture.h>
 
@@ -168,6 +169,8 @@ namespace {
     const u32 cRowButtonEdge = 0x3E86C8FF;
     const u32 cRowButtonOff = 0xEEF1F6FF;  // unavailable
     const u32 cThumb = 0x7EA8E8FF;
+    const u32 cThumbHover = 0xA8C8F8FF;
+    const u32 cThumbActive = 0xD0E8FFFF;
     const u32 cButtonText = 0x505050FF;
 
     enum { FooterApply, FooterBack, FooterNum };
@@ -1733,6 +1736,10 @@ private:
     f32 mPressY;
     f32 mPressScroll;
     bool mScrollDrag;
+    bool mScrollbarDrag;
+    bool mScrollbarHoverThumb;
+    f32 mScrollbarPressThumbY;
+    f32 mScrollbarPressScroll;
     // The drags drawn at the picture's moment (dragMove): a row's slider knob, the rows' list, the HDR slider's knob.
     NebulaFrameMove mKnobMove;
     NebulaFrameMove mListMove;
@@ -1829,7 +1836,8 @@ NebulaSettingsScreen::NebulaSettingsScreen()
       mQuestionText(nullptr), mProgressTrack(nullptr), mProgressFill(nullptr), mChoiceCount(0), mJoyCon(nullptr), mJoyConPaired(false), mJoyConBits(0), mQuestionInk(0.0f), mModPicture(nullptr), mModPictureRecord(nullptr), mModPictureRoom(0), mModPictureFrom(nullptr), mModPictureWidth(0), mModPictureHeight(0), mModPictureReady(false), mModPictureNew(false), mOpen(0.0f), mClosing(false), mFading(false), mQuestionShown(-1), mHome(false), mHomeView(-1),
       mFocusButton(nullptr), mFrame(0), mScroll(0.0f),
       mScrollTarget(0.0f), mHighlightY(0.0f), mPointerMode(false), mPointerX(0.0f), mPointerY(0.0f), mPointerRow(-1), mHoverRow(-1),
-      mHoverTab(-1), mPressing(false), mPressRow(-1), mPressArrow(0), mPressSlider(false), mPressX(0.0f), mPressY(0.0f), mPressScroll(0.0f), mScrollDrag(false), mSwipeFrames(0), mDraggedAt(-1), mHoverArrow(0),
+      mHoverTab(-1), mPressing(false), mPressRow(-1), mPressArrow(0), mPressSlider(false), mPressX(0.0f), mPressY(0.0f), mPressScroll(0.0f), mScrollDrag(false), mScrollbarDrag(false), mScrollbarHoverThumb(false),
+      mScrollbarPressThumbY(0.0f), mScrollbarPressScroll(0.0f), mSwipeFrames(0), mDraggedAt(-1), mHoverArrow(0),
       mHoverSlider(false), mHeldArrow(0), mHeldFrames(0), mSliderRow(-1), mHoverRowButton(-1), mHoverButton(nullptr), mWidth(0.0f), mHeight(0.0f), mPanelWidth(0.0f),
       mPanelHeight(0.0f), mLeft(0.0f), mRight(0.0f), mTitleY(0.0f), mTabY(0.0f), mListTop(0.0f), mListBottom(0.0f), mStatusY(0.0f),
       mHintsY(0.0f), mFooterY(0.0f), mValueRight(0.0f) {
@@ -4312,6 +4320,7 @@ void NebulaSettingsScreen::readPointer(const NebulaSettingsView& rView) {
     mHoverSlider = false;
     mHoverButton = nullptr;
     mHoverModButton = -1;
+    mScrollbarHoverThumb = false;
     glideList();
     if (mSwipeFrames > 0) {
         mSwipeFrames--;
@@ -4347,6 +4356,7 @@ void NebulaSettingsScreen::readPointer(const NebulaSettingsView& rView) {
         mModPageSwipeLive = false;
         mPressing = false;
         mScrollDrag = false;
+        mScrollbarDrag = false;
         mHeldArrow = 0;
         mSliderRow = -1;
         return;
@@ -4405,9 +4415,52 @@ void NebulaSettingsScreen::readPointer(const NebulaSettingsView& rView) {
                 mHoverButton = &mFooter[i];
             }
         }
+        namespace scroll = galaxy::ui::settings_list_scroll;
+        const f32 listContent = rView.total_rows * cRowHeight;
+        const scroll::Metrics scrollbar =
+            scroll::metrics(mListTop, mListBottom, mListRight, listContent, mScrollTarget, mInspectorActive);
+        const scroll::Hit scrollbarHit = mScrollbarDrag ? scroll::Hit::Thumb : scroll::hit_test(x, y, scrollbar);
+        if (mScrollbarDrag) {
+            if (mHeld) {
+                mPointerMode = true;
+                mGlide = 0.0f;
+                mPressing = false;
+                mScrollDrag = false;
+                mScrollTarget =
+                    scroll::scroll_from_thumb_drag(mScrollbarPressThumbY, y, mScrollbarPressScroll, scrollbar);
+                mDraggedAt = static_cast< s32 >(rView.selected);
+                return;
+            }
+            mScrollbarDrag = false;
+        }
+        if (!hasModLists(rView) && scrollbar.visible && scrollbarHit != scroll::Hit::None) {
+            mScrollbarHoverThumb = scrollbarHit == scroll::Hit::Thumb;
+            if (mPressed && scrollbarHit == scroll::Hit::Thumb) {
+                mPointerMode = true;
+                mScrollbarDrag = true;
+                mScrollbarPressThumbY = y;
+                mScrollbarPressScroll = mScrollTarget;
+                mPressing = false;
+                mScrollDrag = false;
+                mGlide = 0.0f;
+                mScrollTarget = scroll::scroll_for_thumb_center_y(y, scrollbar);
+                mDraggedAt = static_cast< s32 >(rView.selected);
+                return;
+            }
+            if (mPressed && scrollbarHit == scroll::Hit::Track) {
+                mPointerMode = true;
+                mGlide = 0.0f;
+                mPressing = false;
+                mScrollDrag = false;
+                mScrollTarget = scroll::scroll_for_thumb_center_y(y, scrollbar);
+                mDraggedAt = static_cast< s32 >(rView.selected);
+                return;
+            }
+        }
         if (hasModLists(rView)) {
             readModsPointer(rView, x, y, wheel);
-        } else if (x >= mLeft && x <= mListRight && y <= mListTop && y >= mListBottom && !mScrollDrag && mSwipeFrames == 0) {
+        } else if (x >= mLeft && x <= mListRight && y <= mListTop && y >= mListBottom && !mScrollDrag && !mScrollbarDrag &&
+                   mSwipeFrames == 0) {
             const s32 row = static_cast< s32 >((mListTop - y + mScroll) / cRowHeight);
             const NebulaSettingsRow* pData = row >= 0 ? rowAt(rView, static_cast< u32 >(row)) : nullptr;
             if (pData != nullptr && (pData->flags & NEBULA_SETTINGS_ROW_HEADING) == 0) {
@@ -5514,7 +5567,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
         static_cast< s32 >(rView.selected) != mPlacedSelected || static_cast< s32 >(rView.selected_button) != mPlacedButton;
     mPlacedSelected = static_cast< s32 >(rView.selected);
     mPlacedButton = static_cast< s32 >(rView.selected_button);
-    if (!mScrollDrag && selectionMoved && static_cast< s32 >(rView.selected) != mDraggedAt) {
+    if (!mScrollDrag && !mScrollbarDrag && selectionMoved && static_cast< s32 >(rView.selected) != mDraggedAt) {
         mDraggedAt = -1;
         if (selectedTop - room < mScrollTarget) {
             mScrollTarget = selectedTop - room;
@@ -5526,13 +5579,23 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
     mMaxScroll = maxScroll;
     mScrollTarget = clamp(mScrollTarget, 0.0f, maxScroll);
     // Under the pointer or gliding, the list is where it is taken to; moved by the keys or the wheel, it eases there.
-    mScroll = mFrame <= 1 || mScrollDrag || mGlide != 0.0f ? mScrollTarget : mScroll + (mScrollTarget - mScroll) * 0.5f;
+    mScroll = mFrame <= 1 || mScrollDrag || mScrollbarDrag || mGlide != 0.0f ? mScrollTarget
+                                                                          : mScroll + (mScrollTarget - mScroll) * 0.5f;
     // A list the pointer or the finger drags follows it at the picture's moment (P-163): the pointer at `base` puts the
     // list at its top, and the list is held to its ends.
     mList->mpMove = nullptr;
     if (mScrollDrag && mHeld) {
         const f32 base = mPressY - mPressScroll;
         if (dragMove(&mListMove, NEBULA_MOVE_DOWN, base + mScroll, base, base + maxScroll)) {
+            mList->mpMove = &mListMove;
+        }
+    } else if (mScrollbarDrag && mHeld) {
+        namespace scroll = galaxy::ui::settings_list_scroll;
+        const scroll::Metrics scrollbar =
+            scroll::metrics(mListTop, mListBottom, mListRight, content, mScroll, mInspectorActive);
+        const f32 thumbLo = scrollbar.list_top - scrollbar.thumb_height * 0.5f - scrollbar.travel;
+        const f32 thumbHi = scrollbar.list_top - scrollbar.thumb_height * 0.5f;
+        if (dragMove(&mListMove, NEBULA_MOVE_DOWN, scrollbar.thumb_center_y, thumbLo, thumbHi)) {
             mList->mpMove = &mListMove;
         }
     }
@@ -5637,16 +5700,16 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
     placeRowButtons(rView);
     mHighlight->SetVisible(false);
 
-    // The scroll bar, when the page is longer than the list.
-    const bool scrolls = maxScroll > 0.5f;
-    mTrack->SetVisible(scrolls);
-    mThumb->SetVisible(scrolls);
-    if (scrolls) {
-        const f32 trackX = mListRight + (mInspectorActive ? 6.0f : 12.0f);
-        shape(mTrack, trackX, (mListTop + mListBottom) * 0.5f, 4.0f, listHeight, 2.0f);
-        const f32 thumbHeight = listHeight * listHeight / content;
-        const f32 thumbY = mListTop - thumbHeight * 0.5f - (listHeight - thumbHeight) * (mScroll / maxScroll);
-        shape(mThumb, trackX, thumbY, 4.0f, thumbHeight, 2.0f);
+    namespace scroll = galaxy::ui::settings_list_scroll;
+    const scroll::Metrics scrollbar =
+        scroll::metrics(mListTop, mListBottom, mListRight, content, mScroll, mInspectorActive);
+    mTrack->SetVisible(scrollbar.visible);
+    mThumb->SetVisible(scrollbar.visible);
+    if (scrollbar.visible) {
+        shape(mTrack, scrollbar.track_x, scrollbar.track_center_y, scroll::kTrackVisualWidth, scrollbar.track_height, 2.0f);
+        shape(mThumb, scrollbar.track_x, scrollbar.thumb_center_y, scroll::kTrackVisualWidth, scrollbar.thumb_height, 2.0f);
+        const u32 thumbColor = mScrollbarDrag ? cThumbActive : mScrollbarHoverThumb ? cThumbHover : cThumb;
+        paint(mThumb, thumbColor, thumbColor);
     }
 }
 
@@ -6175,6 +6238,7 @@ void NebulaSettingsScreen::step(const NebulaSettingsView& rView, s32 homeView) {
             mPointerRow = -1;
             mPressing = false;
             mScrollDrag = false;
+            mScrollbarDrag = false;
             mDraggedAt = -1;
             // The menu opening on a screen of its own shows its top (MODQA-072); on a page, the selection.
             mPlacedSelected = rView.crumb_count > 0 ? static_cast< s32 >(rView.selected) : -1;
@@ -6297,6 +6361,7 @@ void NebulaSettingsScreen::step(const NebulaSettingsView& rView, s32 homeView) {
             mSliderRow = -1;
             mPressing = false;
             mScrollDrag = false;
+            mScrollbarDrag = false;
             mDraggedAt = -1;
             mPlacedSelected = -1;  // the new page's selection is followed into view
             mDragRow = -1;
