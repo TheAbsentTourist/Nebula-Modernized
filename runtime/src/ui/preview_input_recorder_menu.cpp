@@ -2,6 +2,7 @@
 #include "galaxy/ui/preview_input_recorder_menu.h"
 
 #include "galaxy/preview_input_rec_run.h"
+#include "galaxy/preview_recorder_run.h"
 #include "galaxy/virtual_keys.h"
 
 #include <atomic>
@@ -30,7 +31,7 @@ void close() noexcept { s_open.store(false, std::memory_order_relaxed); }
 bool up() noexcept { return s_open.load(std::memory_order_relaxed) && galaxy::preview_input_rec::running(); }
 
 bool fill(render::NativeSettingsView& view) {
-    if (!up()) return false;
+    if (!up() || galaxy::preview_rec::hides_scene_overlays()) return false;
     std::string line;
     if (!galaxy::preview_input_rec::live_status(line)) {
         return false;

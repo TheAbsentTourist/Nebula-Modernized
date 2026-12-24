@@ -121,6 +121,7 @@ int main() {
         check(runtime.language.empty(), "empty language snapshot is ignored");
         row(rows, "DISCORD STATUS").change(render, 1);
         check(!runtime.discord_status, "status action");
+        check(!has_subheading(rows, "MOVEMENT"), "movement toggles sit directly under modernized controls");
         check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
         check(row(rows, "STAR BIT PICKUP RADIUS").value == "150%", "star bit pickup radius default");
         row(rows, "STAR BIT PICKUP RADIUS").change(render, 1);
@@ -323,7 +324,9 @@ int main() {
             rows = galaxy::ui::general_page(saved, draft, host);
             check(row(rows, "DEBUG MODE").value == "ON", "debug label follows draft while input script rows show");
             check(has_subheading(rows, "  INPUT SCRIPTS"), "input script subheading when draft debug on");
-            for (const char* label : {"QUICK 180", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN"}) {
+            for (const char* label :
+                 {"QUICK 180", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN", "COYOTE TIME",
+                  "JUMP BUFFER"}) {
                 auto& script_row = input_script_row(rows, label);
                 check(static_cast<bool>(script_row.press), "input script row has press handler");
                 check(script_row.help.data() != nullptr, "input script help string is not null");

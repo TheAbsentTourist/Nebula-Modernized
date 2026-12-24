@@ -258,7 +258,6 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
             };
         };
         rows.push_back({"MODERNIZED CONTROLS", {}, nullptr, {}, true});
-        rows.push_back(settings_subheading("MOVEMENT"));
         const auto& m = draft_runtime.modernized_movement;
         rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::hip_drop_jump),
@@ -325,6 +324,8 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
             rows.push_back(input_row("FASTER GROUND POUND", "movement.faster_hip_drop", &ModernizedMovementSettings::faster_hip_drop));
             rows.push_back(input_row("SNAPPIER MOVEMENT", "movement.snappier_movement", &ModernizedMovementSettings::snappier_movement));
             rows.push_back(input_row("CIRCLE TO SPIN", "movement.spin_circle", &ModernizedMovementSettings::spin_circle));
+            rows.push_back(input_row("COYOTE TIME", "movement.coyote_time", &ModernizedMovementSettings::coyote_time));
+            rows.push_back(input_row("JUMP BUFFER", "movement.jump_buffer", &ModernizedMovementSettings::jump_buffer));
         }
     }
     {
