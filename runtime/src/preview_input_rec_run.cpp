@@ -333,7 +333,7 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         break;
     case Phase::CapturePose:
         if (galaxy::ui::preview_recorder::poll_capture_scene_pose(g_state.script)) {
-            galaxy::ui::preview_recorder::apply_scene_pose(g_state.script);
+            galaxy::ui::preview_recorder::apply_scene_pose(g_state.script, galaxy::ui::preview_recorder::kScenePoseApplyMario);
             g_state.phase = Phase::Record;
             g_state.phase_frames = 0u;
             g_state.record_frame = 0u;

@@ -32,8 +32,14 @@ void CameraManEvent::init(const TableIter& /*rIter*/) {
 void CameraManEvent::calc() {
     takeRequests();
     applyChunk();
+    if (mChunk == nullptr) {
+        return;
+    }
     changeCamera();
     resetCameraIfRequested();
+    if (mCamera == nullptr) {
+        return;
+    }
     CameraTargetObj* target = mCamera->calc();
     CameraLocalUtil::setUsedTarget(this, target);
     setSafePose();
@@ -189,11 +195,26 @@ void CameraManEvent::applyChunk() {
         }
     }
 
+    if (item == nullptr) {
+        if (mChunk != nullptr) {
+            mRequestReset = true;
+            mChunk = nullptr;
+        }
+        return;
+    }
+
     checkReset(item);
     mChunk = item->mChunk;
 }
 
 void CameraManEvent::checkReset(Request* pItem) {
+    if (pItem == nullptr || pItem->mChunk == nullptr) {
+        if (mChunk != nullptr) {
+            mRequestReset = true;
+        }
+        return;
+    }
+
     CameraParamChunkEvent* itemChunk = pItem->mChunk;
 
     if (mChunk != itemChunk) {
@@ -210,6 +231,11 @@ void CameraManEvent::checkReset(Request* pItem) {
 }
 
 void CameraManEvent::changeCamera() {
+    if (mChunk == nullptr) {
+        mCamera = nullptr;
+        return;
+    }
+
     mCamera = mHolder->getCameraInner(mChunk->mCameraTypeIndex);
     mCamera->setParamFromChunk(mChunk);
     setExtraParam();
