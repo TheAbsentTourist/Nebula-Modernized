@@ -33,6 +33,24 @@ void prune_empty_steam_subheading() {
     check(rows.size() == 2u && rows[1].label == "INPUT MODE", "empty Steam subheading is pruned; Input rows stay");
 }
 
+void list_scrollbar() {
+    namespace scroll = galaxy::ui::settings_list_scroll;
+    const scroll::Metrics bar = scroll::metrics(100.0f, 0.0f, 200.0f, 400.0f, 0.0f, false);
+    check(bar.visible, "overflowing list shows a scrollbar");
+    check(bar.track_x == 212.0f, "track sits inset from the list right edge");
+    check(bar.thumb_height == 25.0f, "thumb height matches content proportion");
+    check(bar.thumb_center_y == 87.5f, "scroll zero pins the thumb to the top");
+    check(scroll::scroll_for_thumb_center_y(bar.thumb_center_y, bar) == 0.0f, "top thumb is scroll zero");
+    const scroll::Metrics mid = scroll::metrics(100.0f, 0.0f, 200.0f, 400.0f, 150.0f, false);
+    check(scroll::scroll_for_thumb_center_y(mid.thumb_center_y, mid) == 150.0f, "thumb center matches its scroll");
+    check(scroll::hit_test(mid.track_x, mid.thumb_center_y, mid) == scroll::Hit::Thumb, "pointer over thumb hits thumb");
+    check(scroll::hit_test(mid.track_x, mid.list_top, mid) == scroll::Hit::Track, "pointer above thumb hits track");
+    check(scroll::hit_test(mid.track_x + 20.0f, mid.thumb_center_y, mid) == scroll::Hit::None,
+          "wide hit test still misses far from the track");
+    check(scroll::scroll_from_thumb_drag(80.0f, 40.0f, 150.0f, mid) == 300.0f,
+          "dragging the thumb down doubles scroll at half travel");
+}
+
 void right_stick_scroll() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
     std::uint64_t last = 0u;
@@ -75,6 +93,7 @@ int main() {
     try {
         steam_visibility();
         prune_empty_steam_subheading();
+        list_scrollbar();
         right_stick_scroll();
         home_menu_escape_back_closes();
     } catch (const std::exception& ex) {

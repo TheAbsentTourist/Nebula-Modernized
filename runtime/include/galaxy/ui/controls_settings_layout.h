@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "galaxy/ui/settings_list_scroll.h"
 #include "galaxy/input_bindings.h"
 #include <cmath>
 #include <cstdint>
@@ -39,4 +40,5 @@ inline constexpr float kWheelPerSecond = 1800.0f;
 }
 }  // namespace settings_pad_scroll
 
+// Settings list scrollbar: one layout for draw and hit-test (NebulaSettingsMenu placeRows / readPointer).
 }  // namespace galaxy::ui
