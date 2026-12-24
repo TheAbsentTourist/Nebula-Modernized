@@ -76,8 +76,6 @@ inline constexpr float kDefaultPointerHideRadius = 0.12f;
 
 // Five seconds, as in the game's Switch release: long enough that a pause to look never loses the pointer.
 inline constexpr float kDefaultPointerHideSeconds = 5.0f;
-// File select: hide the stick-owned Star Pointer quickly when it is not moved.
-inline constexpr float kFileSelectPointerHideSeconds = 2.0f;
 struct PointerRestHide {
     bool hidden = false;
     bool anchored = false;

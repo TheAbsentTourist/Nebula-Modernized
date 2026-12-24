@@ -45,7 +45,6 @@
 #include "Game/AudioLib/AudSystem.hpp"
 #include "Game/AudioLib/AudWrap.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
-#include "Game/Screen/NebulaFileSelectPad.hpp"
 #include "Game/Screen/NebulaSettingsMenu.hpp"
 #include "Game/System/GameSystemFunction.hpp"
 #include "Game/System/NebulaCalendar.hpp"
@@ -56,6 +55,7 @@ namespace {
     // The save's user files (SaveDataHandler's cUserFiles).
     const s32 cUserFileNum = 6;
     const f32 cSlopeDegree = 20.0f;
+    const f32 cItemPosRadius = 5000.0f;
     const f32 cSelectEffectOffset = 1000.0f;
     const char* const cLuigiNameMessageID = "System_FileSelect_Icon001";
     const char* const cMarioNameMessageID = "System_FileSelect_Icon000";
@@ -63,7 +63,8 @@ namespace {
     const u32 cBgmFarStateChangeFrames = 60;
     const s32 cBgmNearState = 6;
     const u32 cBgmNearStateChangeFrames = 60;
-    const s32 cIndexOrder[cUserFileNum] = {1, 2, 3, 4, 5, 6};
+    const f32 cItemThetaOffset[cUserFileNum] = {10.0f, -10.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    const s32 cIndexOrder[cUserFileNum] = {1, 2, 4, 6, 5, 3};
 };  // namespace
 
 namespace {
@@ -389,7 +390,6 @@ void FileSelector::updateCornerButtons() {
 // 900 above the file). While the D-pad or stick holds the highlight, the file it is on stands for the one the pointer
 // would point at: it lights up as pointed, and A chooses it.
 void FileSelector::offerFilesToMenuFocus() {
-    NebulaFileSelectPad::offerCornerButtons(mQuitButton, mSettingsButton);
     for (int i = 0; i < mItems->getObjNum(); i++) {
         FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
         Vec2f screen;
@@ -397,7 +397,50 @@ void FileSelector::offerFilesToMenuFocus() {
             NebulaMenuFocus::offerTarget(pItem, screen);
         }
     }
-    NebulaFileSelectPad::updateMenuFocus(this, isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)));
+    if (!NebulaMenuFocus::isActive() || !isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
+        mFocusWanted = nullptr;
+    }
+    if (!NebulaMenuFocus::isActive()) {
+        return;
+    }
+    mPointCandidate = nullptr;
+    for (int i = 0; i < mItems->getObjNum(); i++) {
+        FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
+        if (NebulaMenuFocus::isTargetFocused(pItem)) {
+            mPointCandidate = pItem;
+        }
+    }
+
+    // Up from a file at the top: the nearer of Quit (top left) and Settings (top right), in the top a file's
+    // information holds. The information goes (no file is pointed at), the buttons show, the highlight moves to it.
+    // Another press first keeps the files.
+    if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) && mPointCandidate != nullptr &&
+        NebulaMenuFocus::getUnmovedPress() == NebulaMenuFocus::Direction_Up) {
+        // Left or right of the files' middle, as they are on screen.
+        f32 sumX = 0.0f;
+        s32 count = 0;
+        f32 candidateX = 0.0f;
+        for (int i = 0; i < mItems->getObjNum(); i++) {
+            FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
+            Vec2f screen;
+            if (MR::calcScreenPosition(&screen, pItem->mPosition)) {
+                sumX += screen.x;
+                count++;
+                if (pItem == mPointCandidate) {
+                    candidateX = screen.x;
+                }
+            }
+        }
+        mFocusWanted = count > 0 && candidateX > sumX / static_cast< f32 >(count) ? mSettingsButton : mQuitButton;
+    } else if (NebulaMenuFocus::getPress() != NebulaMenuFocus::Direction_None) {
+        mFocusWanted = nullptr;
+    }
+    if (mFocusWanted != nullptr) {
+        mPointCandidate = nullptr;
+        if (mFocusWanted->takeMenuFocus()) {
+            mFocusWanted = nullptr;
+        }
+    }
 }
 
 // The quit question; true while it holds the file select.
@@ -814,6 +857,7 @@ namespace {
 };  // namespace
 
 void FileSelector::calcBasePos(f32 offset) {
+    f32 thetaStep = 2.0f * PI / ::cUserFileNum;
     Pos3f translationMtx;
     Pos3f& translation = translationMtx;
     translation.makeTrans(0.0f, offset, 0.0f);
@@ -829,7 +873,10 @@ void FileSelector::calcBasePos(f32 offset) {
             continue;
         }
 
-        NebulaFileSelectLayout::itemPosition(i, mItemPositions[i]);
+        f32 theta = static_cast< f32 >(-(i + 4)) * thetaStep - ::cItemThetaOffset[i] * MR::pi() / 180.0f;
+        f32 cosTheta = MR::cos(theta);
+        f32 sinTheta = MR::sin(theta);
+        mItemPositions[i].set(::cItemPosRadius * cosTheta, 0.0f, ::cItemPosRadius * sinTheta);
         transform.mult(mItemPositions[i], mItemPositions[i]);
     }
 }
@@ -1134,14 +1181,11 @@ void FileSelector::exeFileSelect() {
         if (updateQuitQuestion() || updateSettings()) {
             return;
         }
-        NebulaFileSelectPad::handlePadShortcuts(this, true);
         offerFilesToMenuFocus();
         updateFileInfo();
     }
 
-    if (!NebulaFileSelectPad::hidePointerMoveBanner()) {
-        MR::requestFileSelectGuidance();
-    }
+    MR::requestFileSelectGuidance();
 }
 
 void FileSelector::exeFileConfirmStart() {
