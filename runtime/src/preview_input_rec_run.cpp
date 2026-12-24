@@ -577,7 +577,7 @@ galaxy::preview_input_rec::testing::Phase current_phase() noexcept {
 
 void testing_set_phase(const galaxy::preview_input_rec::testing::Phase phase) noexcept {
     const std::lock_guard<std::mutex> lock(g_mutex);
-    g_state.phase = static_cast<Phase>(static_cast<unsigned>(phase));
+    g_state.phase = static_cast<decltype(g_state.phase)>(static_cast<unsigned>(phase));
 }
 
 void testing_set_captured_frames(const unsigned count) noexcept {

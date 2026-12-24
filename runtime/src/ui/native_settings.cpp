@@ -8235,7 +8235,7 @@ void poll_native_settings_reopen() noexcept {
         state = std::move(s_scheduled_settings_reopen.preview_state);
     }
     const std::lock_guard<std::recursive_mutex> settings_lock(s_native_settings_mutex);
-    open_native_settings(page);
+    host_window::open_native_settings(page);
     reload_inspector_preview_if_target(key, state);
 }
 

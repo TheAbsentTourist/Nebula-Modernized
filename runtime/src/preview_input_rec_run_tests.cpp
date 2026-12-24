@@ -50,8 +50,10 @@ int main() {
         std::filesystem::create_directories(staging, error);
         std::ofstream frame1(galaxy::ui::preview_recorder::frame_png_path(staging, 1u), std::ios::binary);
         frame1.put('x');
+        frame1.close();
         std::ofstream frame2(galaxy::ui::preview_recorder::frame_png_path(staging, 2u), std::ios::binary);
         frame2.put('x');
+        frame2.close();
         const std::filesystem::path other_final =
             galaxy::ui::preview_recorder::clip_final_dir("movement.hip_drop_jump", "off");
         if (!other_final.empty()) {
