@@ -1,6 +1,9 @@
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Screen/NebulaFileSelectPad.hpp"
+#include "Game/Util/MessageTag.hpp"
+#include "Game/Util/TextRunBuffer.hpp"
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/LayoutAspect.hpp"
 #include "Game/Screen/LayoutManager.hpp"
@@ -106,7 +109,7 @@ void NebulaFileSelectButton::layOut() {
         return;
     }
 
-    MR::setTextBoxMessageRecursive(this, "StartButtonTxt", mRole == Role_Settings ? getSettingsLabel() : getQuitLabel());
+    setLabelWithPadHint();
     Ui::TextBox* pLabel = nullptr;
     for (Ui::Pane* pChild : pTextParent->GetChildList()) {
         Ui::TextBox* pText = asTextBox(pChild);
@@ -195,6 +198,34 @@ bool NebulaFileSelectButton::takeMenuFocus() {
     }
     NebulaMenuFocus::setFocus(mButton);
     return true;
+}
+
+void NebulaFileSelectButton::offerMenuFocus() {
+    if (mButton->isHidden()) {
+        return;
+    }
+    NebulaMenuFocus::offer(mButton);
+}
+
+void NebulaFileSelectButton::padDecide() {
+    if (mButton->isHidden() || mIsDecided) {
+        return;
+    }
+    mIsDecided = true;
+}
+
+void NebulaFileSelectButton::setLabelWithPadHint() {
+    const char16_t* pWords = mRole == Role_Settings ? getSettingsLabel() : getQuitLabel();
+    if (pWords == nullptr || pWords[0] == 0) {
+        MR::setTextBoxMessageRecursive(this, "StartButtonTxt", pWords);
+        return;
+    }
+    TextRunBuffer label;
+    const char glyph = NebulaFileSelectPad::padHintGlyphForSettings(mRole == Role_Settings);
+    label.addTag(MessageTagGroup_Picture, static_cast< u16 >(glyph - '0'), nullptr, 0);
+    label.addCode(u' ');
+    label.addUnits(pWords);
+    MR::setTextBoxMessageRecursive(this, "StartButtonTxt", label.view());
 }
 
 void NebulaFileSelectButton::setShown(bool shown) {
