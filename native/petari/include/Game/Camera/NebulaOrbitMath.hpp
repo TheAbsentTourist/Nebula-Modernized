@@ -30,6 +30,10 @@ constexpr f32 kPullSmoothTime = 0.10f;
 constexpr f32 kPitchSettleStep = 0.08f;
 constexpr f32 kBasisTwistRate = 0.28f;
 constexpr f32 kBasisTwistMaxStep = 0.12f;
+constexpr f32 kGravitySmoothTime = 0.20f;  // critically damped spherical track of camera gravity-up
+constexpr f32 kGravitySampleRate = 0.28f;  // spherical low-pass of the raw gravity sample
+constexpr f32 kGravityMaxOmega = kUpSmoothMaxStep / kCamStepDt;
+constexpr f32 kGravityAgreeDot = 0.9f;  // MarioActor::updateGravityVec center/position continuity
 constexpr s32 kViewBlendTotal = 27;
 constexpr s32 kIdleGraceFrames = 240;
 constexpr s32 kIdleRampFrames = 165;
@@ -78,6 +82,14 @@ struct ViewBlend {
     Vec3f twist_axis{};
 };
 
+struct GravityTracker {
+    bool ready = false;
+    Vec3f up{};
+    Vec3f sample{};
+    Vec3f twist{};
+    Vec3f omega{};
+};
+
 struct DirAndDist {
     Vec3f dir{};
     f32 dist = 0.0f;
@@ -87,8 +99,14 @@ Pull pullStart();
 ViewBlend viewBlendIdle();
 ViewBlend viewBlendBegin(const Pose& from);
 OrbitCam camStart();
+GravityTracker gravityTrackerStart();
 
 Vec3f localUp(const Vec3f& gravity);
+bool finiteVec(const Vec3f& v);
+bool gravityUpFromVector(const Vec3f& gravity, Vec3f* out);
+Vec3f holdGravityUp(const Vec3f& previous, const Vec3f& raw);
+Vec3f selectContinuousUp(const Vec3f& previous, const Vec3f& primary, const Vec3f& alternate);
+GravityTracker gravityTrackerStep(const GravityTracker& now, const Vec3f& raw, const Vec3f& ref_dir);
 Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle);
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir);
 Vec3f slerpUp(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 max_step, const Vec3f& ref_dir, const Vec3f& prev_axis);

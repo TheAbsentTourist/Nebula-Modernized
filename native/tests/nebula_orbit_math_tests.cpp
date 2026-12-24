@@ -604,6 +604,246 @@ int main() {
         }
     }
 
+    {
+        Vec3f face = v3(0.0f, 1.0f, 0.0f);
+        Vec3f edge = v3(0.64f, 0.77f, 0.0f);
+        normalize(&edge);
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, face, v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), face);
+        Vec3f prev_pic = cam.pic_up;
+        f32 max_step = 0.0f;
+        f32 late_step = 0.0f;
+        s32 reversals = 0;
+        f32 prev_roll = 0.0f;
+        for (s32 i = 0; i < 90; i++) {
+            const Vec3f raw = ((i / 2) % 2) == 0 ? face : edge;
+            const Vec3f chosen = selectContinuousUp(tracker.up, raw, raw);
+            tracker = gravityTrackerStep(tracker, chosen, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+            const f32 step = (cam.pic_up - prev_pic).length();
+            if (step > max_step) {
+                max_step = step;
+            }
+            if (i > 24 && step > late_step) {
+                late_step = step;
+            }
+            Vec3f look = cam.dir;
+            look.scale(-1.0f);
+            normalize(&look);
+            const f32 roll = look.dot(prev_pic.cross(cam.pic_up));
+            if (i > 8 && prev_roll * roll < 0.0f && fabsf(roll) > 0.004f) {
+                reversals++;
+            }
+            if (fabsf(roll) > 0.002f) {
+                prev_roll = roll;
+            }
+            expect(finiteVec(cam.pic_up), "lip oscillation picture up stays finite");
+            prev_pic = cam.pic_up;
+        }
+        expect(max_step < 0.04f, "tight lip oscillation bounds picture-up step");
+        expect(late_step < 0.012f, "tight lip oscillation settles without chasing flips");
+        expect(reversals == 0, "tight lip oscillation does not reverse camera roll");
+
+        for (s32 period = 1; period <= 3; period++) {
+            tracker = gravityTrackerStart();
+            tracker = gravityTrackerStep(tracker, face, v3(0.0f, 0.0f, 1.0f));
+            cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), face);
+            prev_pic = cam.pic_up;
+            reversals = 0;
+            prev_roll = 0.0f;
+            late_step = 0.0f;
+            for (s32 i = 0; i < 90; i++) {
+                const Vec3f raw = ((i / period) % 2) == 0 ? face : edge;
+                tracker = gravityTrackerStep(tracker, raw, cam.dir);
+                cam = smoothCamUp(cam, tracker.up, cam.dir);
+                cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+                const f32 step = (cam.pic_up - prev_pic).length();
+                if (i > 24 && step > late_step) {
+                    late_step = step;
+                }
+                Vec3f look = cam.dir;
+                look.scale(-1.0f);
+                normalize(&look);
+                const f32 roll = look.dot(prev_pic.cross(cam.pic_up));
+                if (i > 8 && prev_roll * roll < 0.0f && fabsf(roll) > 0.004f) {
+                    reversals++;
+                }
+                if (fabsf(roll) > 0.002f) {
+                    prev_roll = roll;
+                }
+                prev_pic = cam.pic_up;
+            }
+            expect(late_step < 0.012f, "1-3 frame lip flips settle without chasing");
+            expect(reversals == 0, "1-3 frame lip flips do not reverse camera roll");
+        }
+    }
+
+    {
+        Vec3f face = v3(0.0f, 1.0f, 0.0f);
+        Vec3f side = v3(1.0f, 0.0f, 0.0f);
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, face, v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), face);
+        Vec3f prev_pic = cam.pic_up;
+        s32 reversals = 0;
+        f32 prev_roll = 0.0f;
+        f32 late_step = 0.0f;
+        for (s32 i = 0; i < 120; i++) {
+            const Vec3f raw = ((i / 2) % 2) == 0 ? face : side;
+            tracker = gravityTrackerStep(tracker, raw, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+            const f32 step = (cam.pic_up - prev_pic).length();
+            if (i > 40 && step > late_step) {
+                late_step = step;
+            }
+            Vec3f look = cam.dir;
+            look.scale(-1.0f);
+            normalize(&look);
+            const f32 roll = look.dot(prev_pic.cross(cam.pic_up));
+            if (i > 12 && prev_roll * roll < 0.0f && fabsf(roll) > 0.004f) {
+                reversals++;
+            }
+            if (fabsf(roll) > 0.002f) {
+                prev_roll = roll;
+            }
+            prev_pic = cam.pic_up;
+        }
+        expect(reversals == 0, "90 degree source fight does not reverse camera roll");
+        expect(late_step < 0.008f, "90 degree source fight settles to a stable midpoint");
+        expect(cam.pic_up.x > 0.4f && cam.pic_up.y > 0.4f, "90 degree source fight holds the averaged up");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 40.0f, 400.0f), v3(0.0f, 1.0f, 0.0f));
+        Vec3f prev_pic = cam.pic_up;
+        for (s32 i = 0; i < 80; i++) {
+            tracker = gravityTrackerStep(tracker, v3(0.0f, -1.0f, 0.0f), cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), v3(0.0f, -40.0f, 400.0f), cam.up);
+            expect((cam.pic_up - prev_pic).length() < 0.22f, "underside 180 transition stays continuous");
+            expect(dot3(cam.pic_up, prev_pic) > 0.0f, "underside 180 transition does not flip picture up");
+            prev_pic = cam.pic_up;
+        }
+        expect(dot3(cam.up, v3(0.0f, -1.0f, 0.0f)) > 0.9f, "underside 180 transition reaches inverted up");
+    }
+
+    {
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 390.0f, 40.0f), v3(0.0f, 1.0f, 0.0f));
+        cam.dir = settleDirPitch(v3(0.02f, 0.999f, 0.02f), cam.up);
+        cam = stabilizeCamBasis(cam);
+        Vec3f prev_up = cam.pic_up;
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, cam.up, cam.dir);
+        for (s32 i = 0; i < 36; i++) {
+            const f32 t = static_cast< f32 >(i) / 35.0f;
+            Vec3f pole = v3(0.15f * sinf(t * kPi), cosf(t * kPi), 0.08f * sinf(t * 2.0f * kPi));
+            normalize(&pole);
+            tracker = gravityTrackerStep(tracker, pole, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam.dir = settleDirPitch(cam.dir, cam.up);
+            cam = stabilizeCamBasis(cam);
+            expect(cam.pic_up.length() > 0.99f, "pole crossing picture up stays unit");
+            expect(finiteVec(cam.pic_up) && finiteVec(cam.dir), "pole crossing basis stays finite");
+            expect((cam.pic_up - prev_up).length() < 0.28f, "pole crossing keeps picture up continuous");
+            prev_up = cam.pic_up;
+        }
+        const Vec3f along = pictureUpStable(v3(0.0f, 1.0f, 0.0f), v3(0.0f, 1.0f, 0.0f), prev_up, cam.right);
+        expect(along.length() > 0.99f, "near-parallel forward and up still yields a picture up");
+        const Vec3f antiparallel = pictureUpStable(v3(0.0f, -1.0f, 0.0f), v3(0.0f, 1.0f, 0.0f), prev_up, cam.right);
+        expect(antiparallel.length() > 0.99f, "antiparallel look still yields a picture up");
+        expect(finiteVec(along) && finiteVec(antiparallel), "degenerate look picture up stays finite");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 400.0f), v3(0.0f, 1.0f, 0.0f));
+        Vec3f prev_pic = cam.pic_up;
+        Vec3f prev_dir = cam.dir;
+        for (s32 i = 0; i < 48; i++) {
+            Vec3f planet = v3(0.0f, 1.0f, 0.0f);
+            if (i >= 8) {
+                planet = v3(0.0f, 0.2f, 0.98f);
+                normalize(&planet);
+            }
+            if (i >= 20) {
+                planet = v3(0.85f, 0.15f, 0.5f);
+                normalize(&planet);
+            }
+            const Vec3f held = selectContinuousUp(tracker.up, planet, planet);
+            tracker = gravityTrackerStep(tracker, held, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+            expect((cam.pic_up - prev_pic).length() < 0.22f, "planetoid jump keeps picture up continuous");
+            expect((cam.dir - prev_dir).length() < 0.22f, "planetoid jump keeps heading continuous");
+            prev_pic = cam.pic_up;
+            prev_dir = cam.dir;
+        }
+        expect(dot3(cam.up, v3(0.85f, 0.15f, 0.5f)) > 0.85f, "planetoid jump converges to the new gravity up");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        const Vec3f before = tracker.up;
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        expect(dot3(tracker.up, before) > 0.999f, "zero gravity holds the previous up");
+        Vec3f nan_up = v3(0.0f, 1.0f, 0.0f);
+        nan_up.x = 0.0f / 0.0f;
+        tracker = gravityTrackerStep(tracker, nan_up, v3(0.0f, 0.0f, 1.0f));
+        expect(finiteVec(tracker.up), "NaN gravity holds a finite up");
+        expect(dot3(tracker.up, before) > 0.999f, "NaN gravity does not replace the previous up");
+        Vec3f converted{};
+        expect(!gravityUpFromVector(v3(0.0f, 0.0f, 0.0f), &converted), "zero gravity vector is rejected");
+        const Vec3f held = holdGravityUp(v3(0.0f, -1.0f, 0.0f), v3(0.0f, 0.0f, 0.0f));
+        expect(dot3(held, v3(0.0f, -1.0f, 0.0f)) > 0.999f, "degenerate raw up keeps the previous inverted up");
+        const Vec3f picked = selectContinuousUp(v3(0.0f, 1.0f, 0.0f), v3(1.0f, 0.0f, 0.0f), v3(0.0f, 1.0f, 0.0f));
+        expect(dot3(picked, v3(0.0f, 1.0f, 0.0f)) > 0.999f, "competing samples keep the continuous source");
+    }
+
+    {
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, v3(0.0f, 1.0f, 0.0f), v3(0.0f, 0.0f, 1.0f));
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 80.0f, 390.0f), v3(0.0f, 1.0f, 0.0f));
+        Vec3f prev_pic = cam.pic_up;
+        Vec3f prev_dir = cam.dir;
+        f32 max_dir_step = 0.0f;
+        for (s32 i = 0; i < 180; i++) {
+            const f32 ang = (static_cast< f32 >(i) / 180.0f) * 2.0f * kPi;
+            Vec3f lip = v3(0.55f * cosf(ang), 0.82f, 0.55f * sinf(ang));
+            normalize(&lip);
+            if ((i % 3) == 0) {
+                Vec3f rival = v3(0.55f * cosf(ang + 0.35f), 0.70f, 0.55f * sinf(ang + 0.35f));
+                normalize(&rival);
+                lip = selectContinuousUp(tracker.up, rival, lip);
+            }
+            tracker = gravityTrackerStep(tracker, lip, cam.dir);
+            cam = smoothCamUp(cam, tracker.up, cam.dir);
+            cam = updateFreeCam(cam, v3(0.0f, 0.0f, 0.0f), eyeFromDir(v3(0.0f, 0.0f, 0.0f), cam.dir, cam.dist), cam.up);
+            const f32 dir_step = (cam.dir - prev_dir).length();
+            if (dir_step > max_dir_step) {
+                max_dir_step = dir_step;
+            }
+            expect((cam.pic_up - prev_pic).length() < 0.12f, "curved-edge loop keeps picture up continuous");
+            expect(dir_step < 0.12f, "curved-edge loop keeps heading continuous");
+            expect(dot3(cam.pic_up, prev_pic) > 0.0f, "curved-edge loop does not flip picture up");
+            Vec3f look = cam.dir;
+            look.scale(-1.0f);
+            normalize(&look);
+            expect(fabsf(look.dot(cam.pic_up)) < 0.08f, "curved-edge loop keeps pitch off the pole");
+            prev_pic = cam.pic_up;
+            prev_dir = cam.dir;
+        }
+        expect(max_dir_step < 0.05f, "curved-edge loop heading stays yaw-stable frame to frame");
+        expect(cam.pic_up.length() > 0.99f, "curved-edge loop picture up stays unit");
+        expect(cam.dir.length() > 0.99f, "curved-edge loop heading stays unit");
+    }
+
     expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
     expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
     expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");

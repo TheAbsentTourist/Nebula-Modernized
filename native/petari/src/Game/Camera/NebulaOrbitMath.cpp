@@ -171,6 +171,80 @@ f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
     return target + (change + temp) * exp;
 }
 
+GravityTracker stepGravityTracker(const GravityTracker& now, const Vec3f& raw_in, const Vec3f& ref_dir) {
+    GravityTracker next = now;
+    const Vec3f fallback = now.ready ? now.up : Vec3f(0.0f, 1.0f, 0.0f);
+    Vec3f held = fallback;
+    if (finiteVec(raw_in) && raw_in.squared() > 1.0e-8f) {
+        held = unitOrDefault(raw_in, fallback);
+    } else if (finiteVec(fallback) && fallback.squared() > 1.0e-8f) {
+        held = unitOrDefault(fallback, Vec3f(0.0f, 1.0f, 0.0f));
+    } else {
+        held = Vec3f(0.0f, 1.0f, 0.0f);
+    }
+    if (!now.ready) {
+        next.ready = true;
+        next.up = held;
+        next.sample = held;
+        next.twist = Vec3f{};
+        next.omega = Vec3f{};
+        return next;
+    }
+
+    Vec3f sample = unitOrDefault(now.sample, held);
+    const f32 sample_align = FloatUtil::clamp(sample.dot(held), -1.0f, 1.0f);
+    Vec3f sample_axis = sample.cross(held);
+    if (sample_axis.squared() < 1.0e-8f || sample_align < -0.999f) {
+        sample_axis = continuousTwistAxis(sample, ref_dir, now.twist);
+    }
+    sample_axis = unitOrDefault(sample_axis, Vec3f(0.0f, 1.0f, 0.0f));
+    const f32 sample_step = acosOf(sample_align) * kGravitySampleRate;
+    sample = unitOrDefault(rotateAround(sample, sample_axis, sample_step), held);
+
+    Vec3f from = unitOrDefault(now.up, sample);
+    const Vec3f to = sample;
+    const f32 align = FloatUtil::clamp(from.dot(to), -1.0f, 1.0f);
+    Vec3f axis = from.cross(to);
+    if (axis.squared() < 1.0e-8f || align < -0.999f) {
+        axis = continuousTwistAxis(from, ref_dir, now.twist);
+    }
+    axis = unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
+    const f32 angle = acosOf(align);
+    const Vec3f error = axis * angle;
+
+    const f32 time = maxOf(0.0001f, kGravitySmoothTime);
+    const f32 omega_n = 2.0f / time;
+    Vec3f omega = finiteVec(now.omega) ? now.omega : Vec3f{};
+    omega = omega - from * omega.dot(from);
+    const Vec3f accel = error * (omega_n * omega_n) - omega * (2.0f * omega_n);
+    omega = omega + accel * kCamStepDt;
+    const f32 omega_len = omega.length();
+    if (omega_len > kGravityMaxOmega) {
+        omega = omega * (kGravityMaxOmega / omega_len);
+    }
+
+    Vec3f step = omega * kCamStepDt;
+    f32 step_len = step.length();
+    const f32 max_step = adaptiveUpMaxStep(from, to);
+    if (step_len > max_step && step_len > 1.0e-8f) {
+        step = step * (max_step / step_len);
+        omega = step * (1.0f / kCamStepDt);
+        step_len = max_step;
+    }
+    if (step_len > 1.0e-8f) {
+        const Vec3f step_axis = unitOrDefault(step, axis);
+        from = unitOrDefault(rotateAround(from, step_axis, step_len), to);
+    }
+    omega = omega - from * omega.dot(from);
+
+    next.up = from;
+    next.sample = sample;
+    next.twist = axis;
+    next.omega = omega;
+    next.ready = true;
+    return next;
+}
+
 Vec3f slerpDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis) {
     const Vec3f a = unitOrDefault(from, from);
     const Vec3f b = unitOrDefault(to, to);
@@ -265,14 +339,72 @@ OrbitCam camStart() {
     return cam;
 }
 
+GravityTracker gravityTrackerStart() {
+    GravityTracker tracker{};
+    tracker.up.set(0.0f, 1.0f, 0.0f);
+    tracker.sample.set(0.0f, 1.0f, 0.0f);
+    return tracker;
+}
+
+bool finiteVec(const Vec3f& v) {
+    return v.x == v.x && v.y == v.y && v.z == v.z && (v.x - v.x) == 0.0f && (v.y - v.y) == 0.0f && (v.z - v.z) == 0.0f;
+}
+
 Vec3f localUp(const Vec3f& gravity) {
-    if (gravity.squared() < 1.0e-8f) {
+    Vec3f out;
+    if (!gravityUpFromVector(gravity, &out)) {
         return Vec3f(0.0f, 1.0f, 0.0f);
     }
-    Vec3f out = gravity;
-    normalizeVec(&out);
-    out.scale(-1.0f);
     return out;
+}
+
+bool gravityUpFromVector(const Vec3f& gravity, Vec3f* out) {
+    if (out == nullptr || !finiteVec(gravity) || gravity.squared() < 1.0e-8f) {
+        return false;
+    }
+    Vec3f up = gravity;
+    normalizeVec(&up);
+    up.scale(-1.0f);
+    *out = up;
+    return true;
+}
+
+Vec3f holdGravityUp(const Vec3f& previous, const Vec3f& raw) {
+    if (finiteVec(raw) && raw.squared() > 1.0e-8f) {
+        return unitOrDefault(raw, previous);
+    }
+    if (finiteVec(previous) && previous.squared() > 1.0e-8f) {
+        return unitOrDefault(previous, Vec3f(0.0f, 1.0f, 0.0f));
+    }
+    return Vec3f(0.0f, 1.0f, 0.0f);
+}
+
+Vec3f selectContinuousUp(const Vec3f& previous, const Vec3f& primary, const Vec3f& alternate) {
+    const bool primary_ok = finiteVec(primary) && primary.squared() > 1.0e-8f;
+    const bool alternate_ok = finiteVec(alternate) && alternate.squared() > 1.0e-8f;
+    if (!primary_ok && !alternate_ok) {
+        return holdGravityUp(previous, previous);
+    }
+    if (!primary_ok) {
+        return unitOrDefault(alternate, holdGravityUp(previous, previous));
+    }
+    if (!alternate_ok) {
+        return unitOrDefault(primary, holdGravityUp(previous, previous));
+    }
+    const Vec3f a = unitOrDefault(primary, primary);
+    const Vec3f b = unitOrDefault(alternate, alternate);
+    if (a.dot(b) >= kGravityAgreeDot) {
+        return a;
+    }
+    if (!finiteVec(previous) || previous.squared() < 1.0e-8f) {
+        return a;
+    }
+    const Vec3f prev = unitOrDefault(previous, previous);
+    return a.dot(prev) >= b.dot(prev) ? a : b;
+}
+
+GravityTracker gravityTrackerStep(const GravityTracker& now, const Vec3f& raw_in, const Vec3f& ref_dir) {
+    return stepGravityTracker(now, raw_in, ref_dir);
 }
 
 Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle) {
