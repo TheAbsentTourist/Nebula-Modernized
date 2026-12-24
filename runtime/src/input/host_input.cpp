@@ -5,6 +5,7 @@
 
 #include "galaxy/platform_time.h"
 #include "galaxy/controller_hid.h"
+#include "galaxy/dsu_client.h"
 #include "galaxy/wiimote_hid.h"
 #include "galaxy/input_bindings.h"
 #include "galaxy/native_input.h"
@@ -745,6 +746,45 @@ std::size_t collect_hid_pads(const galaxy::input::ControlsConfig& config, std::v
     return count;
 }
 
+void attach_dsu_motion(std::span<LivePad> pads) {
+    ensure_dsu_client_started();
+    DsuMotionState motion{};
+    if (!read_dsu_motion(motion, true) || !motion.live) return;
+    static std::uint64_t s_target_key = ~std::uint64_t{0};
+    const auto pad_key = [](const LivePad& pad) {
+        return (static_cast<std::uint64_t>(pad.sample.scheme) << 32u) | pad.device_slot;
+    };
+    std::array<DsuMotionAttachCandidate, 16> candidates{};
+    const std::size_t count = std::min(pads.size(), candidates.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const LivePad& pad = pads[i];
+        candidates[i] = {.connected = pad.sample.connected,
+                         .has_native_imu = pad.imu_live,
+                         .has_input = pad_has_input(pad.sample),
+                         .is_xbox = pad.sample.scheme == galaxy::input::ControlScheme::Xbox,
+                         .pad_key = pad_key(pad)};
+    }
+    const std::optional<std::size_t> index =
+        pick_dsu_motion_pad(std::span<const DsuMotionAttachCandidate>(candidates.data(), count), s_target_key);
+    if (!index || *index >= pads.size()) return;
+    LivePad& target = pads[*index];
+    const std::uint64_t now_us = controller_hid_now_us();
+    const bool shaking = motion.shake_until_us != 0u && now_us < motion.shake_until_us;
+    target.dsu_motion = true;
+    target.imu_live = true;
+    target.dsu_gyro_pointer = motion.gyro_pointer;
+    target.gyro_x = motion.gyro_x;
+    target.gyro_y = motion.gyro_y;
+    target.shake_remote =
+        target.shake_remote || (shaking && motion.shake == galaxy::input::dsu::ShakeTarget::Remote);
+    target.shake_nunchuk =
+        target.shake_nunchuk || (shaking && motion.shake == galaxy::input::dsu::ShakeTarget::Nunchuk);
+    if (motion.tilt && motion.gravity_valid) {
+        target.gravity_valid = true;
+        target.gravity = motion.gravity;
+    }
+}
+
 bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) {
     static std::uint16_t s_capture_hold = 0u;
     std::uint16_t word = 0u;
@@ -1136,6 +1176,7 @@ galaxy::input::PlayerInput build_live_input(
         pads.insert(pads.end(), hid_pads.begin(), hid_pads.end());
     }
     const std::span<LivePad> live_pads(pads.data(), pads.size());
+    if (controller_mode_polls) attach_dsu_motion(live_pads);
     // Player 2 (co-star mode): the controller attached last, the last connected one in this host's list (XInput's
     // users, then the controllers read over HID, each in the order it came).
     std::size_t newest = live_pads.size();
