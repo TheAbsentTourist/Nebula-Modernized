@@ -62,6 +62,38 @@ namespace {
         MR::vecRotAxis(mario.mFrontVec, mario.mFrontVec, mario.mHeadVec, &rotated, radians);
         mario.setFrontVecKeepUp(rotated);
     }
+
+    using galaxy::modernized::OdysseyGroundBrakePhase;
+    using galaxy::modernized::OdysseyGroundBrakeState;
+    using galaxy::modernized::OdysseyGroundBrakeStepInput;
+    using galaxy::modernized::OdysseyMidairQuickturnState;
+    using galaxy::modernized::reset_odyssey_ground_brake;
+    using galaxy::modernized::reset_odyssey_midair_quickturn;
+    using galaxy::modernized::step_odyssey_ground_brake;
+
+    void loadOdysseyGroundBrakeState(const Mario& mario, OdysseyGroundBrakeState& state) {
+        state.phase = static_cast<OdysseyGroundBrakePhase>(mario.mModernizedOdysseyBrakePhase);
+        state.phaseFrame = mario.mModernizedOdysseyBrakePhaseFrame;
+        state.entrySpeed = mario.mModernizedOdysseyBrakeEntrySpeed;
+        state.turnResumeSpeed = mario.mModernizedOdysseyTurnResumeSpeed;
+    }
+
+    void storeOdysseyGroundBrakeState(Mario& mario, const OdysseyGroundBrakeState& state) {
+        mario.mModernizedOdysseyBrakePhase = static_cast<u8>(state.phase);
+        mario.mModernizedOdysseyBrakePhaseFrame = state.phaseFrame;
+        mario.mModernizedOdysseyBrakeEntrySpeed = state.entrySpeed;
+        mario.mModernizedOdysseyTurnResumeSpeed = state.turnResumeSpeed;
+    }
+
+    void loadMidairQuickturnState(const Mario& mario, OdysseyMidairQuickturnState& state) {
+        state.rotation_sign = mario.mModernizedAirQuickturnRotationSign;
+        state.rotated_this_frame_deg = mario.mModernizedAirQuickturnRotatedDeg;
+    }
+
+    void storeMidairQuickturnState(Mario& mario, const OdysseyMidairQuickturnState& state) {
+        mario.mModernizedAirQuickturnRotationSign = state.rotation_sign;
+        mario.mModernizedAirQuickturnRotatedDeg = state.rotated_this_frame_deg;
+    }
 }  // namespace
 
 bool NebulaModernizedMovement::hipDropJumpBoost() {
@@ -118,7 +150,8 @@ bool NebulaModernizedMovement::snappierTurnActive(const Mario& mario) {
     if (isCircleSpinGestureInProgress(mario)) {
         return false;
     }
-    if (mario.mMovementStates.turnBrake || mario.mMovementStates.tornado || mario.mMovementStates.slopeSlide) {
+    if (mario.mMovementStates.turnBrake || isOdysseyGroundBrakeActive(mario) || mario.mMovementStates.tornado ||
+        mario.mMovementStates.slopeSlide) {
         return false;
     }
     return true;
@@ -447,4 +480,102 @@ bool NebulaModernizedMovement::consumeJumpPreInputBuffer(Mario& mario) {
     }
     mario.mModernizedJumpPreInputBuffer = 0;
     return true;
+}
+
+void NebulaModernizedMovement::resetOdysseyQuickTurnState(Mario& mario) {
+    if (isOdysseyGroundBrakeActive(mario)) {
+        mario.mMovementStates.turnBrake = false;
+        mario.stopAnimation("ターンブレーキ");
+    }
+    OdysseyGroundBrakeState brake{};
+    reset_odyssey_ground_brake(brake);
+    storeOdysseyGroundBrakeState(mario, brake);
+    OdysseyMidairQuickturnState air{};
+    reset_odyssey_midair_quickturn(air);
+    storeMidairQuickturnState(mario, air);
+}
+
+bool NebulaModernizedMovement::isOdysseyGroundBrakeActive(const Mario& mario) {
+    return mario.mModernizedOdysseyBrakePhase != static_cast<u8>(OdysseyGroundBrakePhase::Idle);
+}
+
+void NebulaModernizedMovement::updateOdysseyGroundBrake(Mario& mario, bool& keepFront, bool movement_context_ok,
+                                                        bool requesting_stop, f32 stick_vs_facing_deg, bool stick_back) {
+    if (!quickTurnaround()) {
+        resetOdysseyQuickTurnState(mario);
+        return;
+    }
+
+    const MarioConstTable* table = mario.mActor->getConst().getTable();
+    const bool circle_spin_blocks = isCircleSpinGestureInProgress(mario);
+    const bool entry_allowed = galaxy::modernized::odyssey_ground_brake_entry_allowed(true, movement_context_ok, circle_spin_blocks);
+
+    OdysseyGroundBrakeStepInput input{};
+    input.stick_active = mario.isStickOn();
+    input.stick_vs_facing_deg = stick_vs_facing_deg;
+    input.stick_back_relative_to_facing = stick_back;
+    input.requesting_stop = requesting_stop;
+    input.walk_speed = mario.mWalkSpeed;
+    input.min_walk_speed = table->mSlipSpeed;
+    input.movement_ok = movement_context_ok || isOdysseyGroundBrakeActive(mario);
+    input.entry_allowed = entry_allowed;
+
+    OdysseyGroundBrakeState state{};
+    loadOdysseyGroundBrakeState(mario, state);
+    const auto result = step_odyssey_ground_brake(state, input);
+    storeOdysseyGroundBrakeState(mario, state);
+
+    if (result.clear_galaxy_turn_ready) {
+        mario.mTurnReadyTimer = 0;
+    }
+
+    if (!result.active) {
+        return;
+    }
+
+    mario.mTurnSlipTimer = 0;
+    mario.mMovementStates.turnStickNeutral = false;
+    mario.mWalkSpeed = result.walk_speed;
+    mario.mMovementStates.turnBrake = true;
+
+    if (result.begin_turn_brake_anim) {
+        mario.mTurnFrontVec = mario.mFrontVec;
+        mario.changeAnimation("ターンブレーキ");
+        if (result.play_brake_effect) {
+            mario.playEffect("共通ブレーキ");
+        }
+        mario.startPadVib(2);
+    }
+
+    if (result.instant_flip_front && !keepFront) {
+        mario.setFrontVecKeepUp(-mario.mFrontVec);
+        keepFront = true;
+    }
+
+    if (result.resume_running) {
+        mario.mMovementStates.turnBrake = false;
+        mario.stopAnimation("ターンブレーキ");
+        keepFront = false;
+        if (mario.mStickPos.z < 0.1f) {
+            mario.stopWalk();
+        }
+    }
+}
+
+f32 NebulaModernizedMovement::computeOdysseyMidairQuickturnDegrees(Mario& mario, f32 stick_vs_facing_deg,
+                                                                   f32 stick_cross_sign, bool stick_neutral) {
+    if (!quickTurnaround() || !mario.mMovementStates.jumping) {
+        OdysseyMidairQuickturnState air{};
+        reset_odyssey_midair_quickturn(air);
+        storeMidairQuickturnState(mario, air);
+        return 0.0f;
+    }
+
+    OdysseyMidairQuickturnState air{};
+    loadMidairQuickturnState(mario, air);
+    const float rotation =
+        galaxy::modernized::odyssey_midair_quickturn_rotation_deg(air, true, stick_vs_facing_deg, stick_cross_sign,
+                                                                 stick_neutral);
+    storeMidairQuickturnState(mario, air);
+    return rotation;
 }

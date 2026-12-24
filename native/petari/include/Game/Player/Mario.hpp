@@ -786,6 +786,12 @@ public:
     u8 mModernizedPivotWaitFrames;
     u8 mModernizedPivotFrame;
     bool mModernizedPivotActive;
+    u8 mModernizedOdysseyBrakePhase;
+    u8 mModernizedOdysseyBrakePhaseFrame;
+    f32 mModernizedOdysseyBrakeEntrySpeed;
+    f32 mModernizedOdysseyTurnResumeSpeed;
+    s8 mModernizedAirQuickturnRotationSign;
+    f32 mModernizedAirQuickturnRotatedDeg;
     u16 mZeroGravityTimer;  // frames of no gravity (a tornado jump, a hip drop's start)
     u16 mTornadoBoostTimer;  // frames left of the tornado jump's boost (TornadoBoostTimer)
     u16 mAirControlInhibitTimer;  // frames of a jump with no air control and no spin
