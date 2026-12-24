@@ -259,19 +259,26 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"MODERNIZATION", {}, nullptr, {}, true});
         const auto& m = draft_runtime.modernized_movement;
         rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::hip_drop_jump), {}});
+                        movement_toggle(&ModernizedMovementSettings::hip_drop_jump),
+                        "FORWARD SPEED AFTER A GROUND POUND INTO A JUMP"});
         rows.push_back({"QUICK 180 TURNAROUND", m.quick_turnaround ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::quick_turnaround), {}});
+                        movement_toggle(&ModernizedMovementSettings::quick_turnaround),
+                        "TAP OPPOSITE STICK OR KEYS TO SNAP AROUND INSTANTLY"});
         rows.push_back({"COYOTE TIME", m.coyote_time ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::coyote_time), {}});
+                        movement_toggle(&ModernizedMovementSettings::coyote_time),
+                        "LETS YOU JUMP BRIEFLY AFTER WALKING OFF A LEDGE"});
         rows.push_back({"JUMP BUFFER", m.jump_buffer ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::jump_buffer), {}});
+                        movement_toggle(&ModernizedMovementSettings::jump_buffer),
+                        "COUNTS A JUMP PRESSED JUST BEFORE YOU LAND"});
         rows.push_back({"FASTER GROUND POUND", m.faster_hip_drop ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::faster_hip_drop), {}});
+                        movement_toggle(&ModernizedMovementSettings::faster_hip_drop),
+                        "SHORTENS THE WIND-UP BEFORE SLAMMING DOWN"});
         rows.push_back({"SNAPPIER MOVEMENT", m.snappier_movement ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::snappier_movement), {}});
+                        movement_toggle(&ModernizedMovementSettings::snappier_movement),
+                        "TIGHTER TURNS AND FASTER DIRECTION CHANGES ON THE GROUND"});
         rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
-                        movement_toggle(&ModernizedMovementSettings::spin_circle), {}});
+                        movement_toggle(&ModernizedMovementSettings::spin_circle),
+                        "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
         static constexpr unsigned kStarBitPickupRadius[] = {
             50u,  75u,  100u, 125u, 150u, 175u, 200u, 225u, 250u, 275u, 300u,
         };
@@ -288,7 +295,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                             draft_runtime.modernized_movement.star_bit_pickup_radius_percent =
                                 kStarBitPickupRadius[settings_step(index, static_cast<unsigned>(std::size(kStarBitPickupRadius)), delta)];
                         },
-                        {}});
+                        "HOW FAR STAR BITS CAN BE COLLECTED WITHOUT TOUCHING THEM"});
     }
     {
         rows.push_back({"MIIS", {}, nullptr, {}, true});
