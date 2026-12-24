@@ -158,6 +158,26 @@ struct LookTurn {
 enum class PlayContext : std::uint8_t { Menu, Play };
 [[nodiscard]] PlayContext play_context_from_star_pointer_mode(std::uint32_t mode) noexcept;
 
+// Settings and in-game menus (HOME, pause, file select, game-drawn Settings): the Star Pointer hand is for a mouse,
+// keyboard pointer keys, or a real Wii Remote. Controller stick, gyro (DSU), and touchpad sources hide it.
+[[nodiscard]] constexpr bool menu_star_pointer_screen(bool host_menu, PlayContext context) noexcept {
+    return host_menu || context == PlayContext::Menu;
+}
+[[nodiscard]] constexpr bool menu_star_pointer_cursor_visible(PointerSource owner, bool real_wiimote) noexcept {
+    switch (owner) {
+    case PointerSource::Mouse:
+    case PointerSource::Keys:
+        return true;
+    case PointerSource::Gyro:
+        return real_wiimote;
+    case PointerSource::Stick:
+    case PointerSource::Touch:
+    case PointerSource::None:
+        return false;
+    }
+    return false;
+}
+
 // The pointer mode the controls follow (-1 none). While a closed wipe covers the screen (NEBULA_CONTEXT_SCREEN_COVERED)
 // the game's changes are held at the mode last seen uncovered: a scene ending under a wipe passes through modes nobody
 // sees, such as the dome's sphere selector after the launch demo, and the touch controls would flash a menu for them.

@@ -6,6 +6,7 @@
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render/present_pointer.h"
 #include "galaxy/runtime_settings.h"
+#include "galaxy/wiimote_hid.h"
 #include "nebula_frame_list.h"
 #include <algorithm>
 #include <array>
@@ -659,8 +660,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                      owner == galaxy::input::PointerSource::Touch)) pointer_active = false;
     // A connected controller keeps the pointer on screen until the mouse
     // owns it.
+    const bool menu_star_screen =
+        galaxy::input::menu_star_pointer_screen(frame.host_menu, play_context);
     if (!pointer_active && use_pads && owner != galaxy::input::PointerSource::Mouse &&
-        owner != galaxy::input::PointerSource::Gyro) {
+        owner != galaxy::input::PointerSource::Gyro && !menu_star_screen) {
         pointer_active = true;
     }
     // Still-pointer hiding (pointer_control.h PointerRestHide): a hidden gyro
@@ -695,6 +698,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     if (s_mouse_rest_hide.update(owner == galaxy::input::PointerSource::Mouse && pointer_active && window_focused &&
                                      play_context == galaxy::input::PlayContext::Play && !frame.host_menu,
                                  mouse_moved || mouse_button_held, now_us)) {
+        pointer_active = false;
+    }
+    if (menu_star_screen &&
+        !galaxy::input::menu_star_pointer_cursor_visible(owner, galaxy::real_wiimote_in_use())) {
         pointer_active = false;
     }
     if (look_holding) {

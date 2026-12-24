@@ -6473,7 +6473,7 @@ namespace NebulaSettingsMenu {
     }
 
     bool isPointerShown() {
-        return isShown() && !sScreen->isPointerHidden();
+        return isShown() && !sScreen->isPointerHidden() && MR::isPointerInScreen(PLAYER_1);
     }
 
     void requestOpen() {

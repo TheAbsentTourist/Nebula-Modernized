@@ -1264,6 +1264,20 @@ void test_recenter_hold() {
     expect(out.released, "tap releases on the next report");
 }
 
+void test_menu_star_pointer_cursor() {
+    using galaxy::input::PointerSource;
+    expect(menu_star_pointer_screen(true, PlayContext::Play), "host settings are a menu star-pointer screen");
+    expect(menu_star_pointer_screen(false, PlayContext::Menu), "pause and file select are menu star-pointer screens");
+    expect(!menu_star_pointer_screen(false, PlayContext::Play), "gameplay is not a menu star-pointer screen");
+    expect(menu_star_pointer_cursor_visible(PointerSource::Mouse, false), "mouse shows the menu pointer");
+    expect(menu_star_pointer_cursor_visible(PointerSource::Keys, false), "keyboard pointer keys show the menu pointer");
+    expect(!menu_star_pointer_cursor_visible(PointerSource::Stick, false), "controller stick hides the menu pointer");
+    expect(!menu_star_pointer_cursor_visible(PointerSource::Touch, false),
+           "controller touchpad hides the menu pointer");
+    expect(!menu_star_pointer_cursor_visible(PointerSource::Gyro, false), "controller gyro hides the menu pointer");
+    expect(menu_star_pointer_cursor_visible(PointerSource::Gyro, true), "real Wii Remote gyro shows the menu pointer");
+}
+
 void test_jump_back() {
     JumpBackLatch latch{};
     auto out = latch.update(true, PlayContext::Play);
@@ -1981,6 +1995,7 @@ int main(int argc, char** argv) {
     test_motion();
     test_pointer_ownership();
     test_stick_pointer();
+    test_menu_star_pointer_cursor();
     test_jump_back();
     test_covered_mode_hold();
     test_rest_hide();
