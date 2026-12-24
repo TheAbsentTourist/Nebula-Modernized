@@ -23,6 +23,11 @@ namespace NebulaPanelFit {
         return {room / full, false};
     }
 
+    // squeeze(...).scale on both TextBox axes (mScale.x and mScale.y). A scale of (s, 1) narrows glyphs horizontally only.
+    [[nodiscard]] inline float text_uniform_scale(float full, float room) noexcept {
+        return squeeze(full, room).scale;
+    }
+
     // The rooms of a row's left text (its label) and right text (its value, 0 wide for none) in `inner`, `gap` apart,
     // with `middle` between them (a bar's least track; 0 for none, then no second gap). Both whole when they fit. Else
     // the value keeps its width up to `valueShare` of `inner` (or what the whole label leaves it, when that is more),

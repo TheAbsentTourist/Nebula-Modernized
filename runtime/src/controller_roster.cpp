@@ -18,6 +18,12 @@ const char* link_name(ControllerLink link) noexcept {
     }
 }
 
+// The 2026 Steam Controller over its wireless receiver: the model name is enough (USB/BT links still named).
+bool omit_link_suffix(const ControllerInfo& info) noexcept {
+    return info.scheme == ControlScheme::Steam && info.link == ControllerLink::Wireless &&
+           std::strcmp(info.model, "Steam Controller") == 0;
+}
+
 // Appends formatted text while the label has room.
 template <typename... Args>
 void append(DeviceEntry& entry, int& used, const char* format, Args... args) noexcept {
@@ -76,7 +82,8 @@ void build_device_list(std::span<const ControllerInfo> connected, std::optional<
         }
         DeviceEntry& entry = out.entries.emplace_back();
         entry.key = DeviceKey{info.scheme, info.slot};
-        write_label(entry, info.model, same_model > 1u ? ordinal : 0u, link_name(info.link), info.note);
+        const char* link = omit_link_suffix(info) ? nullptr : link_name(info.link);
+        write_label(entry, info.model, same_model > 1u ? ordinal : 0u, link, info.note);
         entry.active = active && *active == entry.key;
     }
     out.count = out.entries.size();

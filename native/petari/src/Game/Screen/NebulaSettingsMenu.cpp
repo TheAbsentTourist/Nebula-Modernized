@@ -798,6 +798,11 @@ namespace {
         return clamp(room / width, cMinSqueeze, 1.0f);
     }
 
+    // squeezeOf / fitLine on both axes so glyphs stay square (never Vec2f(s, 1), which condenses text horizontally).
+    Vec2f uniformTextScale(f32 squeeze) {
+        return Vec2f(squeeze, squeeze);
+    }
+
     // The one rule of every line the menu fits (P-162): `pText` in pBox, whole when it fits `room` narrowed to
     // cMinSqueeze, else its longest start that fits so with an ellipsis. Its width as measured.
     f32 cutLine(TextBox* pBox, const char16_t* pText, f32 room) {
@@ -3720,7 +3725,7 @@ void NebulaSettingsScreen::placeHdr(const NebulaSettingsView& rView, f32 panelWi
     const f32 numberRoom = mResultsNumberWidth + cResultsGap;
     const f32 titleRoom = panelWidth - cQuestionMargin * 2.0f - numberRoom;
     const f32 squeeze = squeezeOf(mHdrTitleWidth, titleRoom);
-    mHdrTitle->mScale = Vec2f(squeeze, 1.0f);
+    mHdrTitle->mScale = uniformTextScale(squeeze);
     mHdrTitle->mTranslate = Vec3f(-panelWidth * 0.5f + cQuestionMargin, textCentre(titleY, cResultsTitleSize), 0.0f);
     mResultsNumber->mTranslate = Vec3f(panelWidth * 0.5f - cQuestionMargin, textCentre(titleY, cResultsNumberSize), 0.0f);
     const f32 textTop = top - cResultsTitleSize * cCapHeight - cHdrGap;
@@ -3734,7 +3739,7 @@ void NebulaSettingsScreen::placeHdr(const NebulaSettingsView& rView, f32 panelWi
     const f32 valueSqueeze = squeezeOf(mHdrValueWidth, valueRoom);
     const f32 line = key + gap + mHdrValueWidth * valueSqueeze;
     placeKeyCap(mHdrKey, -line * 0.5f, valueY);
-    mHdrValue->mScale = Vec2f(valueSqueeze, 1.0f);
+    mHdrValue->mScale = uniformTextScale(valueSqueeze);
     mHdrValue->mTranslate = Vec3f(-line * 0.5f + key + gap, textCentre(valueY, cHdrValueSize), 0.0f);
 
     // The slider: a row's, across the window.
@@ -4075,7 +4080,7 @@ void NebulaSettingsScreen::placeResults(f32 panelWidth, f32 height, f32 answersY
     const f32 numberRoom = mResultsNumber->IsVisible() ? mResultsNumberWidth + cResultsGap : 0.0f;
     const f32 titleRoom = panelWidth - cQuestionMargin * 2.0f - numberRoom * 2.0f;
     const f32 squeeze = squeezeOf(mResultsTitleWidth, titleRoom);
-    mQuestionText->mScale = Vec2f(squeeze, 1.0f);
+    mQuestionText->mScale = uniformTextScale(squeeze);
     mQuestionText->mTranslate = Vec3f(0.0f, textCentre(titleY, cResultsTitleSize), 0.0f);
     mResultsNumber->mTranslate = Vec3f(panelWidth * 0.5f - cQuestionMargin, textCentre(titleY, cResultsNumberSize), 0.0f);
 
@@ -5068,7 +5073,7 @@ void NebulaSettingsScreen::placeButton(Button& rButton, f32 x, f32 y, f32 width)
     const f32 squeeze = squeezeOf(word, wordRoom);
     const f32 total = key + gap + word * squeeze;
     placeKeyCap(rButton.mKey, -total * 0.5f, 0.0f);
-    rChip.mText->mScale = Vec2f(squeeze, 1.0f);
+    rChip.mText->mScale = uniformTextScale(squeeze);
     rChip.mText->mTranslate = Vec3f(total * 0.5f - word * squeeze * 0.5f, textCentre(0.0f, cButtonSize), 0.0f);
 }
 
@@ -5287,7 +5292,7 @@ void NebulaSettingsScreen::placeMods(const NebulaSettingsView& rView) {
             continue;  // out of sight: nothing of it is laid out until it scrolls in
         }
         const f32 room = mModWidth - 28.0f;
-        rRow.mLabel->mScale = Vec2f(fitLine(rRow.mLabel, rRow.mLabelLine, room), 1.0f);
+        rRow.mLabel->mScale = uniformTextScale(fitLine(rRow.mLabel, rRow.mLabelLine, room));
         rRow.mLabel->mTranslate = Vec3f(14.0f, textCentre(0.0f, cTextSize), 0.0f);
         rRow.mValue->SetVisible(false);
         rRow.mFrame->SetVisible(false);
@@ -5329,7 +5334,7 @@ void NebulaSettingsScreen::placeMods(const NebulaSettingsView& rView) {
         const f32 titleRoom = mModWidth - 8.0f;
         const f32 titleWidth = mModTitleWidths[l];
         mModTitles[l]->SetVisible(titleSeen);
-        mModTitles[l]->mScale = Vec2f(squeezeOf(titleWidth, titleRoom), 1.0f);
+        mModTitles[l]->mScale = uniformTextScale(squeezeOf(titleWidth, titleRoom));
         mModTitles[l]->mTranslate = Vec3f(mModLeft[l] + 4.0f, textCentre(titleY + shift, cHeadingSize), 0.0f);
         const bool none = l == 1 && mModCounts[0] == 0 && mModCounts[1] == 0 && frameSeen;
         mModEmpty[l]->SetVisible(none);
@@ -5374,7 +5379,7 @@ void NebulaSettingsScreen::placeMods(const NebulaSettingsView& rView) {
         setTextColor(rChip.mText, off ? cDisabled : cButtonText, off ? cDisabled : cButtonText);
         const f32 word = rChip.mText->mSize.width;
         const f32 room = width - 20.0f;
-        rChip.mText->mScale = Vec2f(squeezeOf(word, room), 1.0f);
+        rChip.mText->mScale = uniformTextScale(squeezeOf(word, room));
         rChip.mText->mTranslate = Vec3f(0.0f, textCentre(0.0f, cButtonSize), 0.0f);
     }
 
@@ -5586,7 +5591,7 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
     f32 titleH = 0.0f;
     setText(mInspectorTitle, mInspectorTitleText.c_str());
     measure(mInspectorTitle, textW, &titleW, &titleH);
-    mInspectorTitle->mScale = Vec2f(squeezeOf(titleW, textW), 1.0f);
+    mInspectorTitle->mScale = uniformTextScale(squeezeOf(titleW, textW));
     const f32 top = mListTop - inset - titleH * 0.5f;
     mInspectorTitle->mTranslate = Vec3f(mInspectorLeft + inset, textCentre(top, cInspectorTitleSize), 0.0f);
     f32 bodyW = 0.0f;
@@ -5697,7 +5702,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
             // (MODQA-069); its rule after it where room is left.
             const f32 room = mListRight - labelX - 4.0f;
             const f32 squeeze = fitLine(rRow.mLabel, rRow.mLabelLine, room);
-            rRow.mLabel->mScale = Vec2f(squeeze, 1.0f);
+            rRow.mLabel->mScale = uniformTextScale(squeeze);
             const f32 start = labelX + rRow.mLabelLine.mWidth * squeeze + 10.0f;
             shape(rRow.mRule, (start + mListRight) * 0.5f, -2.0f, mListRight > start ? mListRight - start : 0.0f, 2.0f, 1.0f);
             continue;
@@ -5728,7 +5733,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
             rRow.mArrowX[0] = start + cArrowWidth * 0.5f;
             rRow.mArrowX[1] = end - cArrowWidth * 0.5f;
             const f32 room = box - 12.0f;
-            rRow.mValue->mScale = Vec2f(fitLine(rRow.mValue, rRow.mValueLine, room), 1.0f);
+            rRow.mValue->mScale = uniformTextScale(fitLine(rRow.mValue, rRow.mValueLine, room));
             rRow.mValue->mTranslate =
                 Vec3f(end - cArrowWidth - cRowButtonGap - box * 0.5f, textCentre(cEdgeDrop * 0.5f, cTextSize), 0.0f);
             labelRoom = start - labelX - 12.0f;
@@ -5744,7 +5749,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
             shape(rRow.mSliderFill, (trackLeft + knob) * 0.5f, cEdgeDrop * 0.5f, knob - trackLeft, cSliderHeight, cSliderHeight * 0.5f);
             rRow.mSliderTrack->SetVisible(true);
             rRow.mSliderFill->SetVisible(true);
-            rRow.mValue->mScale = Vec2f(fitLine(rRow.mValue, rRow.mValueLine, cSliderValue), 1.0f);
+            rRow.mValue->mScale = uniformTextScale(fitLine(rRow.mValue, rRow.mValueLine, cSliderValue));
             rRow.mValue->mTranslate = Vec3f(mValueRight, textCentre(cEdgeDrop * 0.5f, cTextSize), 0.0f);
             labelRoom = start - labelX - 12.0f;
         } else {
@@ -5758,7 +5763,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
                 labelRoom = rowRoom - (valueFull > 0.0f ? (valueFull * cMinSqueeze < box ? valueFull * cMinSqueeze : box) + 24.0f : 0.0f);
             }
             const f32 room = rowRoom - (rRow.mLabelWidth < labelRoom ? rRow.mLabelWidth : labelRoom);
-            rRow.mValue->mScale = Vec2f(fitLine(rRow.mValue, rRow.mValueLine, room), 1.0f);
+            rRow.mValue->mScale = uniformTextScale(fitLine(rRow.mValue, rRow.mValueLine, room));
             rRow.mValue->mTranslate = Vec3f(mValueRight, textCentre(0.0f, cTextSize), 0.0f);
             // The row's own buttons (placeRowButtons, from mRight - 8): the label ends before them.
             f32 span = 0.0f;
@@ -5767,7 +5772,7 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
             }
             labelRoom = NebulaRowButtons::labelRoom(labelX, mListRight - 8.0f, span, labelRoom);
         }
-        rRow.mLabel->mScale = Vec2f(fitLine(rRow.mLabel, rRow.mLabelLine, labelRoom), 1.0f);
+        rRow.mLabel->mScale = uniformTextScale(fitLine(rRow.mLabel, rRow.mLabelLine, labelRoom));
     }
 
     placeRowButtons(rView);
@@ -5815,7 +5820,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     const bool crumbed = rView.crumb_count > 0;
     mCrumb->SetVisible(crumbed);
     if (crumbed) {
-        mCrumb->mScale = Vec2f(squeezeOf(mCrumbWidth, mRight - mLeft - 4.0f), 1.0f);
+        mCrumb->mScale = uniformTextScale(squeezeOf(mCrumbWidth, mRight - mLeft - 4.0f));
         mCrumb->mTranslate = Vec3f(mLeft + 2.0f, textCentre(mTabY, cTabSize), 0.0f);
     }
     const s32 pages = static_cast< s32 >(rView.page_count);
@@ -5836,7 +5841,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         rTab.mLayers[LayerShine]->SetVisible(rTab.mFocusLevel > 0.02f);
         rTab.mLayers[LayerShine]->SetAlpha(rTab.mFocusLevel * 0.7f);
         const f32 room = tabWidth - 22.0f;
-        rTab.mText->mScale = Vec2f(fitLine(rTab.mText, mTabLines[i], room), 1.0f);
+        rTab.mText->mScale = uniformTextScale(fitLine(rTab.mText, mTabLines[i], room));
         rTab.mText->mTranslate = Vec3f(0.0f, textCentre(0.0f, cTabSize), 0.0f);
         setTextColor(rTab.mText, active ? cAccent : cButtonText, active ? cAccent : cButtonText);
         if (active && !crumbed) {
@@ -5892,7 +5897,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     const bool footerDescription = !(mInspectorActive && rView.status == NEBULA_SETTINGS_STATUS_HELP);
     mStatus->SetVisible(footerDescription && mStatusText.c_str()[0] != 0);
     const f32 statusScale = squeezeOf(mStatusWidth, textRoom);
-    mStatus->mScale = Vec2f(statusScale, 1.0f);
+    mStatus->mScale = uniformTextScale(statusScale);
     mStatus->mTranslate = Vec3f(mLeft + 2.0f, textCentre(mStatusY, cFooterSize), 0.0f);
     // The hints' keys keep their size; their words and the room between them narrow when a language runs long. A hint
     // with neither key nor word (none for the row, or touch) takes no room.
@@ -5915,7 +5920,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         if (rHint.mKey.mWidth <= 0.0f && rHint.mWordWidth <= 0.0f) {
             continue;
         }
-        rHint.mWord->mScale = Vec2f(hintScale, 1.0f);
+        rHint.mWord->mScale = uniformTextScale(hintScale);
         placeKeyCap(rHint.mKey, x, mHintsY);
         x += rHint.mKey.mWidth + cKeyGap * hintScale;
         rHint.mWord->mTranslate = Vec3f(x, textCentre(mHintsY, cFooterSize), 0.0f);
@@ -6871,7 +6876,7 @@ private:
         }
         const f32 nameRoom = inner - (rateWidth > 0.0f ? rateWidth + cRunSideGap : 0.0f);
         const f32 nameWidth = cutLine(mName, text.c_str(), nameRoom);
-        mName->mScale = Vec2f(squeezeOf(nameWidth, nameRoom), 1.0f);
+        mName->mScale = uniformTextScale(squeezeOf(nameWidth, nameRoom));
 
         // The step and what it measures.
         const MR::FormattedName stepLine("STEP %u OF %u", static_cast< unsigned >(rState.step), static_cast< unsigned >(rState.steps));
@@ -6882,7 +6887,7 @@ private:
         translateLine(text, NebulaRunParts::name(rState.part), false);
         const f32 partRoom = inner - stepWidth - cRunSideGap;
         const f32 partWidth = cutLine(mPart, text.c_str(), partRoom);
-        mPart->mScale = Vec2f(squeezeOf(partWidth, partRoom), 1.0f);
+        mPart->mScale = uniformTextScale(squeezeOf(partWidth, partRoom));
 
         // How to stop it: the key and Stop; on a touch screen, Back in words; once stopped, Stopping.
         const bool touch = rState.input == NEBULA_SETTINGS_INPUT_TOUCH;
@@ -6891,7 +6896,7 @@ private:
         translateLine(text, rState.stopping != 0 ? "STOPPING" : touch ? "PRESS BACK TO STOP" : "STOP", false);
         const f32 stopRoom = inner - (key ? mKey.mWidth + cRunKeyGap : 0.0f);
         const f32 stopWidth = cutLine(mStop, text.c_str(), stopRoom);
-        mStop->mScale = Vec2f(squeezeOf(stopWidth, stopRoom), 1.0f);
+        mStop->mScale = uniformTextScale(squeezeOf(stopWidth, stopRoom));
 
         // Top to bottom by what is drawn: the stage's capitals, the step's, the bar, the stop's row (as tall as its
         // controller badge, its keyboard key, or its capitals when it is words alone). Stopping keeps the row's height,

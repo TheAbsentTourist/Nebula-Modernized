@@ -71,6 +71,7 @@ int main() {
 
         const Squeeze s = squeeze(label, inner);
         expect(s.scale >= cLeastSqueeze && s.scale <= 1.0f, "the narrowing is at least cLeastSqueeze", s.scale);
+        expect(text_uniform_scale(label, inner) == s.scale, "uniform TextBox scale matches squeeze", s.scale);
         expect(s.cut == (label > inner && (inner <= 0.0f || label * cLeastSqueeze > inner)), "cut only past cLeastSqueeze", label, inner);
         if (!s.cut) {
             expect(label * s.scale <= inner + 0.001f, "a narrowed text fits", label, s.scale, inner);
