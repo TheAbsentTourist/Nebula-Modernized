@@ -28,18 +28,21 @@ namespace NebulaModernizedMovement {
     constexpr float kGroundWalkAccelScale = 1.08f;
 
     using CircleSpinAccumulatorState = galaxy::modernized::CircleSpinAccumulatorState;
-    constexpr std::uint8_t kCircleSpinWindowFrames = galaxy::modernized::kCircleSpinWindowFrames;
-    constexpr float kCircleSpinRequiredRadians = galaxy::modernized::kCircleSpinRequiredRadians;
+    constexpr std::uint8_t kCircleSpinMinWindowFrames = galaxy::modernized::kCircleSpinMinWindowFrames;
+    constexpr std::uint8_t kCircleSpinMaxWindowFrames = galaxy::modernized::kCircleSpinMaxWindowFrames;
+    constexpr float kCircleSpinMinSignedArea = galaxy::modernized::kCircleSpinMinSignedArea;
+    constexpr float kCircleSpinEndpointDotMin = galaxy::modernized::kCircleSpinEndpointDotMin;
+    constexpr std::uint8_t kCircleSpinOverrideBufferFrames = galaxy::modernized::kCircleSpinOverrideBufferFrames;
     constexpr float kCircleSpinMinStickMagnitude = galaxy::modernized::kCircleSpinMinStickMagnitude;
-    constexpr float kCircleSpinMinStepRadians = galaxy::modernized::kCircleSpinMinStepRadians;
-    constexpr std::uint8_t kCircleSpinPostTriggerCooldownFrames = galaxy::modernized::kCircleSpinPostTriggerCooldownFrames;
 
     inline void resetCircleSpinAccumulator(CircleSpinAccumulatorState& state) {
         galaxy::modernized::reset_circle_spin_accumulator(state);
+        state.spinOverrideBufferFrames = 0u;
     }
 
-    inline bool stepCircleSpinAccumulator(CircleSpinAccumulatorState& state, float curAngle, float stickMagnitude, bool movementActive) {
-        return galaxy::modernized::step_circle_spin_accumulator(state, curAngle, stickMagnitude, movementActive);
+    inline bool stepCircleSpinAccumulator(CircleSpinAccumulatorState& state, float stickX, float stickY,
+                                          bool movementActive) {
+        return galaxy::modernized::step_circle_spin_accumulator(state, stickX, stickY, movementActive);
     }
 
     bool hipDropJumpBoost();
@@ -69,6 +72,8 @@ namespace NebulaModernizedMovement {
 
     bool isCircleSpinMovementActive(const Mario& mario);
     bool isCircleSpinGestureInProgress(const Mario& mario);
+    bool isCircleSpinGalaxyMovementOverrideEligible(const Mario& mario);
+    bool isCircleSpinGalaxySpinActive(const MarioActor& actor);
     void syncCircleSpinMovementContext(Mario& mario);
     void updateCircleSpinBeforeSwing(Mario& mario, MarioActor& actor);
 }  // namespace NebulaModernizedMovement

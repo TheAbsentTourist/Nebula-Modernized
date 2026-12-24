@@ -15,27 +15,6 @@ namespace {
 
     bool featureEnabled(u32 what) { return optionOn(what); }
 
-    void loadCircleSpinState(const Mario& mario, NebulaModernizedMovement::CircleSpinAccumulatorState& state) {
-        state.accumulatedRadians = mario.mModernizedCircleSpinAccum;
-        state.prevSampleAngle = mario.mModernizedCircleSpinPrevSampleAngle;
-        state.windowFrames = mario.mModernizedCircleSpinWindowFrames;
-        state.windingSign = mario.mModernizedCircleSpinWinding;
-        state.cooldownFrames = mario.mModernizedCircleSpinCooldown;
-        state.stallFrames = mario.mModernizedCircleSpinStallFrames;
-        state.gestureFrames = mario.mModernizedCircleSpinGestureFrames;
-        state.hasPrevAngle = mario.mModernizedCircleSpinHasPrevAngle;
-    }
-
-    void storeCircleSpinState(Mario& mario, const NebulaModernizedMovement::CircleSpinAccumulatorState& state) {
-        mario.mModernizedCircleSpinAccum = state.accumulatedRadians;
-        mario.mModernizedCircleSpinPrevSampleAngle = state.prevSampleAngle;
-        mario.mModernizedCircleSpinWindowFrames = state.windowFrames;
-        mario.mModernizedCircleSpinWinding = state.windingSign;
-        mario.mModernizedCircleSpinCooldown = state.cooldownFrames;
-        mario.mModernizedCircleSpinStallFrames = state.stallFrames;
-        mario.mModernizedCircleSpinGestureFrames = state.gestureFrames;
-        mario.mModernizedCircleSpinHasPrevAngle = state.hasPrevAngle;
-    }
 }  // namespace
 
 bool NebulaModernizedMovement::hipDropJumpBoost() {
@@ -121,9 +100,7 @@ void NebulaModernizedMovement::resetCoyoteAndJumpBuffer(Mario& mario) {
 }
 
 void NebulaModernizedMovement::resetCircleSpinState(Mario& mario) {
-    CircleSpinAccumulatorState state{};
-    resetCircleSpinAccumulator(state);
-    storeCircleSpinState(mario, state);
+    resetCircleSpinAccumulator(mario.mModernizedCircleSpin);
 }
 
 bool NebulaModernizedMovement::isCircleSpinGestureInProgress(const Mario& mario) {
@@ -131,9 +108,40 @@ bool NebulaModernizedMovement::isCircleSpinGestureInProgress(const Mario& mario)
         return false;
     }
 
-    CircleSpinAccumulatorState state{};
-    loadCircleSpinState(mario, state);
-    return galaxy::modernized::circle_spin_suppresses_quick_turn(state);
+    return galaxy::modernized::circle_spin_suppresses_quick_turn(mario.mModernizedCircleSpin);
+}
+
+bool NebulaModernizedMovement::isCircleSpinGalaxyMovementOverrideEligible(const Mario& mario) {
+    if (mario.mMovementStates.turnBrake) {
+        return true;
+    }
+
+    if (mario.mBrakeTimer != 0u || mario.mBrakeFirstTimer != 0u) {
+        return true;
+    }
+
+    if (mario.mCorrectionTurnTimer != 0u || mario.mActionStates.heavySteeringTurn) {
+        return true;
+    }
+
+    if (mario.isAnimationRun("ブレーキ") || mario.isAnimationRun("歩行制動ブレーキ") || mario.isAnimationRun("ターンブレーキ") ||
+        mario.isAnimationRun("ターンブレーキ滑り床")) {
+        return true;
+    }
+
+    if (mario.mTargetWalkSpeedIndex > 0 && mario.mWalkSpeed > 0.05f) {
+        return true;
+    }
+
+    if (mario.mActionStates.heavySteeringStick && mario.mWalkSpeed < 0.12f) {
+        return true;
+    }
+
+    return false;
+}
+
+bool NebulaModernizedMovement::isCircleSpinGalaxySpinActive(const MarioActor& actor) {
+    return actor.mSpinIntervalTimer != 0u;
 }
 
 bool NebulaModernizedMovement::isCircleSpinMovementActive(const Mario& mario) {
@@ -187,16 +195,15 @@ void NebulaModernizedMovement::updateCircleSpinBeforeSwing(Mario& mario, MarioAc
     f32 stickX = 0.0f;
     f32 stickY = 0.0f;
     actor.getStickValue(&stickX, &stickY);
-    const f32 stickMagnitude = MR::clamp(MR::sqrt(stickX * stickX + stickY * stickY), 0.0f, 1.0f);
-    const f32 sampleAngle = MR::atan2(stickY, stickX);
 
-    CircleSpinAccumulatorState state{};
-    loadCircleSpinState(mario, state);
-    const bool triggered = stepCircleSpinAccumulator(state, sampleAngle, stickMagnitude, movementActive);
-    storeCircleSpinState(mario, state);
+    CircleSpinAccumulatorState& state = mario.mModernizedCircleSpin;
+    (void)stepCircleSpinAccumulator(state, stickX, stickY, movementActive);
 
-    if (triggered) {
+    const bool eligibleOverride = isCircleSpinGalaxyMovementOverrideEligible(mario);
+    if (galaxy::modernized::circle_spin_should_trigger_buffered_spin(state, eligibleOverride) &&
+        !isCircleSpinGalaxySpinActive(actor)) {
         actor.mMainSpinTrigger = true;
+        galaxy::modernized::circle_spin_consume_override_buffer(state);
     }
 }
 
