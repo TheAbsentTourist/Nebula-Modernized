@@ -203,6 +203,7 @@ void NebulaModernizedMovement::updateCircleSpinBeforeSwing(Mario& mario, MarioAc
     if (galaxy::modernized::circle_spin_should_trigger_buffered_spin(state, eligibleOverride) &&
         !isCircleSpinGalaxySpinActive(actor)) {
         actor.mMainSpinTrigger = true;
+        galaxy::modernized::circle_spin_consume_override_buffer(state);
     }
 }
 

@@ -197,4 +197,8 @@ inline bool circle_spin_should_trigger_buffered_spin(const CircleSpinAccumulator
     return circle_spin_override_buffer_active(state) && eligibleMovementState;
 }
 
+inline void circle_spin_consume_override_buffer(CircleSpinAccumulatorState& state) noexcept {
+    state.spinOverrideBufferFrames = 0u;
+}
+
 }  // namespace galaxy::modernized

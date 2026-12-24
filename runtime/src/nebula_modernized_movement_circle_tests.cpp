@@ -7,6 +7,7 @@
 
 namespace {
 using galaxy::modernized::CircleSpinAccumulatorState;
+using galaxy::modernized::circle_spin_consume_override_buffer;
 using galaxy::modernized::circle_spin_gesture_has_progress;
 using galaxy::modernized::circle_spin_override_buffer_active;
 using galaxy::modernized::circle_spin_pair_triangle_area;
@@ -214,6 +215,16 @@ int main() {
             check(count_buffered_triggers(30, none) == 0, "buffer expires without eligible movement");
             std::vector<bool> all(40, true);
             check(count_buffered_triggers(30, all) == 30, "buffer lasts 30 frames");
+        }
+
+        {
+            CircleSpinAccumulatorState state{};
+            state.spinOverrideBufferFrames = kCircleSpinOverrideBufferFrames;
+            check(circle_spin_should_trigger_buffered_spin(state, true), "armed buffer fires when eligible");
+            circle_spin_consume_override_buffer(state);
+            check(!circle_spin_should_trigger_buffered_spin(state, true),
+                  "consumed buffer does not fire again on later eligible frames");
+            check(!circle_spin_override_buffer_active(state), "consume clears override buffer");
         }
 
         check(run_wasd_octagon(4, 1.0f, 2), "WASD double octagon (4 frames/key) satisfies area and 31-frame window");
