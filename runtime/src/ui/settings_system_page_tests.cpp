@@ -60,7 +60,7 @@ int main() {
 #endif
         check(row(rows, "POST-PROCESS").value == "SMAA", "post-process label");
         galaxy::ui::RenderConfig config;
-        row(rows, "DIAGNOSTICS").press(config, 0);
+        row(rows, "RECORD DIAGNOSTICS").press(config, 0);
         check(recorded == 1, "recording action");
         galaxy::ui::GpuTimingView off;
         off.toggle = [] {};

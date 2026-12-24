@@ -216,6 +216,10 @@ void poll_dlss_download();
 std::string dlss_footer(std::uint64_t now_ms, bool& error);
 NativeSettingsStatus dlss_status(std::uint64_t now_ms);
 
+constexpr unsigned kControlsTab = 2u;
+constexpr unsigned kGeneralTab = 4u;
+constexpr unsigned kModsTab = 5u;
+
 // Settings pages built from rows (DISPLAY, GRAPHICS, GAME, MODS, SYSTEM: settings_page): a label, the
 // value for the draft, how left/right change the draft (none: the row is fixed) and a help line; a
 // heading starts a section and is never selected. CONTROLS keeps its own rows.
@@ -478,9 +482,6 @@ constexpr std::uint64_t kDisplayConfirmMs = 15000u;
 // pages. The edited device (keyboard and mouse or an attached controller) selects the scheme whose table the rows
 // show. A binding row waiting for an input is s_capture_target (kGameInputCount: none). Guarded by
 // s_native_settings_mutex.
-constexpr unsigned kControlsTab = 2u;
-constexpr unsigned kGeneralTab = 4u;
-constexpr unsigned kModsTab = 5u;
 galaxy::input::ControlsConfig s_controls_draft = galaxy::input::default_controls_config();
 RuntimeInputMode s_input_mode_draft = RuntimeInputMode::Auto;
 galaxy::input::ControlScheme s_controls_scheme = galaxy::input::ControlScheme::Keyboard;
@@ -6297,7 +6298,7 @@ std::vector<SettingsRow> settings_page(unsigned tab, const RenderConfig& draft, 
         rows = graphics_page(draft);
         std::erase_if(rows, [](const SettingsRow& row) { return graphics_row_hidden(std::string(row.label).c_str()); });
         break;
-    case 3: rows = audio_page(runtime, s_runtime_draft); break;
+    case 3: rows = ui::audio_page(runtime, s_runtime_draft); break;
     case 4: rows = game_page(runtime); break;
     case 5: rows = mods_page(draft); break;
     case 6: rows = system_page(caps); break;

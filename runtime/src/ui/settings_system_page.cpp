@@ -199,9 +199,9 @@ std::vector<SettingsRow> system_page(const render::RenderFeatureCaps& caps, std:
     rows.push_back({"DLSS FRAME GENERATION", feature_text(caps.dlss_frame_generation, "NOT IN THIS VERSION", "NOT IN THIS VERSION"),
                     nullptr, "GENERATED FRAMES ON NVIDIA RTX 40 AND 50 GPUS"});
 #endif
-    rows.push_back({"DIAGNOSTICS", {}, nullptr, {}, true});
     if (const std::size_t colon = post.find(": "); colon != std::string::npos) post.erase(0, colon + 2u);
     rows.push_back({"POST-PROCESS", post, nullptr, "ANTI-ALIASING, FSR 1 AND SHARPENING"});
+    rows.push_back({"DIAGNOSTICS", {}, nullptr, {}, true});
     if (record_diagnostics != nullptr) {
         rows.push_back(button_row("RECORD DIAGNOSTICS", {"RECORD"}, [record_diagnostics](RenderConfig&, unsigned) { record_diagnostics(); },
                                   "RESTARTS AND RECORDS A SHORT SESSION FOR BUG REPORTS"));
