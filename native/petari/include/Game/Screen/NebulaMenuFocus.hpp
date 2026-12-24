@@ -44,4 +44,5 @@ namespace NebulaMenuFocus {
     Direction getPress();                                 // this frame's press (or repeat) in a menu
     Direction getUnmovedPress();                          // the same, when nothing lay that way (the highlight stayed)
     void setFocus(const ButtonPaneController* pButton);   // a menu's own move: the highlight to a button it offers
+    void setTargetFocus(const void* pKey);               // a menu's own move: the highlight to a target it offered
 };  // namespace NebulaMenuFocus

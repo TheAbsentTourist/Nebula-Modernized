@@ -45,6 +45,7 @@
 #include "Game/AudioLib/AudSystem.hpp"
 #include "Game/AudioLib/AudWrap.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
+#include "Game/Screen/NebulaFileSelectPad.hpp"
 #include "Game/Screen/NebulaSettingsMenu.hpp"
 #include "Game/System/GameSystemFunction.hpp"
 #include "Game/System/NebulaCalendar.hpp"
@@ -63,8 +64,7 @@ namespace {
     const u32 cBgmFarStateChangeFrames = 60;
     const s32 cBgmNearState = 6;
     const u32 cBgmNearStateChangeFrames = 60;
-    const f32 cItemThetaOffset[cUserFileNum] = {10.0f, -10.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    const s32 cIndexOrder[cUserFileNum] = {1, 2, 4, 6, 5, 3};
+    const s32 cIndexOrder[cUserFileNum] = {1, 2, 3, 4, 5, 6};
 };  // namespace
 
 namespace {
@@ -390,6 +390,7 @@ void FileSelector::updateCornerButtons() {
 // 900 above the file). While the D-pad or stick holds the highlight, the file it is on stands for the one the pointer
 // would point at: it lights up as pointed, and A chooses it.
 void FileSelector::offerFilesToMenuFocus() {
+    NebulaFileSelectPad::offerCornerButtons(mQuitButton, mSettingsButton);
     for (int i = 0; i < mItems->getObjNum(); i++) {
         FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
         Vec2f screen;
@@ -441,6 +442,7 @@ void FileSelector::offerFilesToMenuFocus() {
             mFocusWanted = nullptr;
         }
     }
+    NebulaFileSelectPad::applyOrderedSlotNavigation(this);
 }
 
 // The quit question; true while it holds the file select.
@@ -857,7 +859,6 @@ namespace {
 };  // namespace
 
 void FileSelector::calcBasePos(f32 offset) {
-    f32 thetaStep = 2.0f * PI / ::cUserFileNum;
     Pos3f translationMtx;
     Pos3f& translation = translationMtx;
     translation.makeTrans(0.0f, offset, 0.0f);
@@ -873,10 +874,7 @@ void FileSelector::calcBasePos(f32 offset) {
             continue;
         }
 
-        f32 theta = static_cast< f32 >(-(i + 4)) * thetaStep - ::cItemThetaOffset[i] * MR::pi() / 180.0f;
-        f32 cosTheta = MR::cos(theta);
-        f32 sinTheta = MR::sin(theta);
-        mItemPositions[i].set(::cItemPosRadius * cosTheta, 0.0f, ::cItemPosRadius * sinTheta);
+        NebulaFileSelectLayout::itemPosition(i, mItemPositions[i]);
         transform.mult(mItemPositions[i], mItemPositions[i]);
     }
 }
@@ -1181,11 +1179,14 @@ void FileSelector::exeFileSelect() {
         if (updateQuitQuestion() || updateSettings()) {
             return;
         }
+        NebulaFileSelectPad::handlePadShortcuts(this);
         offerFilesToMenuFocus();
         updateFileInfo();
     }
 
-    MR::requestFileSelectGuidance();
+    if (!NebulaFileSelectPad::hidePointerMoveBanner()) {
+        MR::requestFileSelectGuidance();
+    }
 }
 
 void FileSelector::exeFileConfirmStart() {

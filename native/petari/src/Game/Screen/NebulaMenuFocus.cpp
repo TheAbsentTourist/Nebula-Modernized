@@ -336,4 +336,10 @@ namespace NebulaMenuFocus {
         sActive = true;
         sPointerAnchor = *MR::getStarPointerScreenPosition(PLAYER_1);
     }
+
+    void setTargetFocus(const void* pKey) {
+        sFocus = pKey;
+        sActive = true;
+        sPointerAnchor = *MR::getStarPointerScreenPosition(PLAYER_1);
+    }
 };  // namespace NebulaMenuFocus
