@@ -36,7 +36,8 @@ bool test_hint_label_picture_tag_index() {
     const char quitGlyph = NebulaFileSelectPad::padHintGlyphForSettings(false);
     const char settingsGlyph = NebulaFileSelectPad::padHintGlyphForSettings(true);
     ok = expect(static_cast< unsigned >(quitGlyph - '0') == 1u, "B glyph maps to picture tag 1");
-    ok = expect(static_cast< unsigned >(settingsGlyph - '0') == 7u, "+ glyph maps to picture tag 7 (H)");
+    ok = expect(static_cast< unsigned >(settingsGlyph - '0') == static_cast< unsigned >('H' - '0'),
+                "+ glyph maps to the picture font's Plus tag ('H' - '0')");
     return ok;
 }
 }  // namespace

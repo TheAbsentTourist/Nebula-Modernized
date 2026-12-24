@@ -1,11 +1,13 @@
 #include "Game/Screen/NebulaFileSelectPad.hpp"
 
+#include "Game/LiveActor/LiveActorGroup.hpp"
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/System/NebulaHost.hpp"
+#include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
