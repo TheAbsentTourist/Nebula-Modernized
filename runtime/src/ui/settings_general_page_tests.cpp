@@ -325,18 +325,18 @@ int main() {
             check(row(rows, "DEBUG MODE").value == "ON", "debug label follows draft while input script rows show");
             check(has_subheading(rows, "  INPUT SCRIPTS"), "input script subheading when draft debug on");
             for (const char* label :
-                 {"QUICK 180", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN", "COYOTE TIME",
+                 {"QUICK TURNAROUND", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN", "COYOTE TIME",
                   "JUMP BUFFER"}) {
                 auto& script_row = input_script_row(rows, label);
                 check(static_cast<bool>(script_row.press), "input script row has press handler");
                 check(script_row.help.data() != nullptr, "input script help string is not null");
             }
             host.recorded_setting_key.clear();
-            input_script_row(rows, "QUICK 180").press(render, 1u);
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 1u);
             check(host.recorded_setting_key == "movement.quick_turnaround" && host.recorded_state_on,
                   "ON button records input script");
             host.recorded_setting_key.clear();
-            input_script_row(rows, "QUICK 180").press(render, 0u);
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 0u);
             check(host.recorded_setting_key == "movement.quick_turnaround" && !host.recorded_state_on,
                   "OFF button records input script");
         }

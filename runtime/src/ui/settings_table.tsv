@@ -99,7 +99,7 @@ orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	-	y	y	-	Orbit i
 orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	-	y	y	-	Orbit wall pull
 steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	-	y	y	Steam Controller selected	Right trackpad touch pointer
 movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	-	y	y	-	Ground-pound jump boost
-movement.quick_turnaround	runtime	modernized_movement.quick_turnaround	bool	0|1	1	General	-	y	y	-	Quick 180° turnaround
+movement.quick_turnaround	runtime	modernized_movement.quick_turnaround	bool	0|1	1	General	-	y	y	-	Quick turnaround
 movement.coyote_time	runtime	modernized_movement.coyote_time	bool	0|1	1	General	-	y	y	-	Coyote time
 movement.jump_buffer	runtime	modernized_movement.jump_buffer	bool	0|1	1	General	-	y	y	-	Jump buffer
 movement.faster_hip_drop	runtime	modernized_movement.faster_hip_drop	bool	0|1	1	General	-	y	y	-	Faster ground pound

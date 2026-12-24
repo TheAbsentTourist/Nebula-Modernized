@@ -61,7 +61,7 @@ ManifestStatus status_from_name(std::string_view name) noexcept {
 }
 
 [[nodiscard]] std::string_view label_for_key(std::string_view setting_key) noexcept {
-    if (setting_key == "movement.quick_turnaround") return "Quick 180 turnaround";
+    if (setting_key == "movement.quick_turnaround") return "Quick turnaround";
     if (setting_key == "movement.hip_drop_jump") return "Ground-pound jump boost";
     if (setting_key == "movement.faster_hip_drop") return "Faster ground pound";
     if (setting_key == "movement.snappier_movement") return "Snappier movement";

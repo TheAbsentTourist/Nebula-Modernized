@@ -286,7 +286,7 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (label == "GROUND-POUND JUMP BOOST") {
             return by_key("movement.hip_drop_jump", m.hip_drop_jump ? "on" : "off");
         }
-        if (label == "QUICK 180 TURNAROUND") {
+        if (label == "QUICK TURNAROUND") {
             return by_key("movement.quick_turnaround", m.quick_turnaround ? "on" : "off");
         }
         if (label == "COYOTE TIME") {
