@@ -334,6 +334,8 @@ std::atomic<unsigned> s_native_settings_row{0};
 // starts it at its first.
 std::atomic<unsigned> s_native_settings_button{0};
 std::atomic<unsigned> s_native_settings_button_row{~0u};
+// Right-stick list scroll: first row index at the top of the game's viewport (kept in sync with mScrollTarget).
+float s_pad_first_visible_row = 0.0f;
 // The game's menu has asked for its view (native_settings_view). Before that an open request is held: the menu opens
 // at that first call, and its keys wait.
 std::atomic<bool> s_settings_drawn_by_game{false};
@@ -1693,6 +1695,63 @@ void adjust_native_setting_unlogged(int delta) {
     }
 }
 
+namespace settings_pad_scroll = galaxy::ui::settings_pad_scroll;
+
+float pad_scroll_layout_screen_height() noexcept {
+    if (const unsigned lines = layer_2d_lines(); lines != 0u) {
+        return static_cast<float>(lines);
+    }
+    return settings_pad_scroll::kMenuRowHeightLayout * static_cast<float>(kNativeSettingsVisibleRows);
+}
+
+void sync_pad_list_scroll_to_selection(unsigned selected) {
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    const unsigned count = native_settings_row_count(tab);
+    const unsigned first = static_cast<unsigned>(s_pad_first_visible_row);
+    s_pad_first_visible_row =
+        static_cast<float>(native_settings_first_row(first, selected, count));
+}
+
+void reset_pad_list_scroll_for_page() {
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    const unsigned count = native_settings_row_count(tab);
+    const unsigned selected = std::min(s_native_settings_row.load(std::memory_order_relaxed), count == 0u ? 0u : count - 1u);
+    s_pad_first_visible_row =
+        static_cast<float>(native_settings_first_row(0u, selected, count));
+}
+
+void apply_native_settings_pad_list_wheel(float wheel_120ths) {
+    if (wheel_120ths == 0.0f || !s_native_settings_visible.load(std::memory_order_relaxed)) {
+        return;
+    }
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    if (controls_capturing() || settings_subflow_locked() || s_settings_leave_asking || s_joycon_pairing ||
+        galaxy::host::touch_arranging() || settings_display_confirming() || restart_asking() || vendor_prompting() ||
+        mod_question_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up() ||
+        ui::preview_input_recorder_menu::up() || ui::hdr_calibration::up()) {
+        return;
+    }
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    if (tab == kModsTab) {
+        return;
+    }
+    const unsigned count = native_settings_row_count(tab);
+    if (count == 0u) {
+        return;
+    }
+    const float row_delta =
+        settings_pad_scroll::wheel_turn_to_row_scroll(wheel_120ths, pad_scroll_layout_screen_height());
+    s_pad_first_visible_row = settings_pad_scroll::advance_first_visible_row(s_pad_first_visible_row, row_delta, count);
+    const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
+    const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
+        std::min(selected, count - 1u), s_pad_first_visible_row, count,
+        [tab](unsigned row) { return native_settings_heading(tab, row); });
+    if (clamped != selected) {
+        s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
+        s_native_settings_row.store(clamped, std::memory_order_relaxed);
+    }
+}
+
 // The selection a row on, past headings. `wrap`: from the last row to the first and back; else it stays at the end.
 void move_native_setting_row(int delta, bool wrap) {
     end_controls_capture();
@@ -1720,6 +1779,7 @@ void move_native_setting_row(int delta, bool wrap) {
         }
     }
     s_native_settings_row.store(static_cast<unsigned>(row), std::memory_order_relaxed);
+    sync_pad_list_scroll_to_selection(static_cast<unsigned>(row));
 }
 
 // The selection never rests on a heading or past the page's end.
@@ -1731,6 +1791,7 @@ void settle_native_settings_row() {
         ++row;
     }
     s_native_settings_row.store(row, std::memory_order_relaxed);
+    sync_pad_list_scroll_to_selection(row);
 }
 
 void cycle_native_settings_tab(int delta) {
@@ -1752,6 +1813,7 @@ void cycle_native_settings_tab(int delta) {
         ++first;
     }
     s_native_settings_row.store(first, std::memory_order_relaxed);
+    reset_pad_list_scroll_for_page();
 }
 
 void deny_asks();
@@ -1776,6 +1838,7 @@ void set_native_settings_visible(bool visible) {
         reset_controls_draft();
         refresh_controls_devices(true);
         settle_native_settings_row();
+        reset_pad_list_scroll_for_page();
         ui::benchmark_menu::refresh();
 #if defined(_WIN32) && defined(_M_X64)
         // The renderer check, started with the window (open_game_window); here for a hidden window, which does not.
@@ -8348,6 +8411,7 @@ void native_settings_input(NativeSettingsInput input, int arg) {
                 s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
             }
             s_native_settings_row.store(static_cast<unsigned>(arg), std::memory_order_relaxed);
+            sync_pad_list_scroll_to_selection(static_cast<unsigned>(arg));
             if (tab == kModsTab) {
                 // The mod the buttons' Options and Remove act on.
                 const std::vector<SettingsRow> rows = mods_page(s_settings_draft);
@@ -8413,6 +8477,10 @@ void home_menu_point(unsigned answer) noexcept { s_home_menu.point(answer); }
 void home_menu_choose(unsigned answer) noexcept { s_home_menu.click(answer); }
 std::int32_t take_pointer_wheel() noexcept {
     return host_window::pointer_wheel.exchange(0, std::memory_order_relaxed);
+}
+
+void native_settings_pad_list_wheel(float wheel_120ths) noexcept {
+    apply_native_settings_pad_list_wheel(wheel_120ths);
 }
 
 }  // namespace galaxy::render

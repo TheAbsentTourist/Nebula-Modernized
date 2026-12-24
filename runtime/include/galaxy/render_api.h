@@ -184,6 +184,8 @@ void request_sharp_2d(bool on) noexcept;
 // The mouse wheel's turn since the last call, in 120ths of a notch, positive away from the player (host_window's
 // pointer_wheel: the settings menu takes the wheel itself while it shows). Any thread.
 [[nodiscard]] std::int32_t take_pointer_wheel() noexcept;
+// Right-stick settings scroll: updates the list offset the game reads from pointer_wheel and keeps the selected row in the visible window.
+void native_settings_pad_list_wheel(float wheel_120ths) noexcept;
 
 // The native game's HOME Menu with its choices, taking the keyboard and controllers while open: return
 // to the game, reset, or leave it, the last two after "are you sure?". The game opens it
