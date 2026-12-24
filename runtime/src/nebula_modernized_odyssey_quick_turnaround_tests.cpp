@@ -69,6 +69,7 @@ void test_turn_timing_and_resume() {
     std::uint8_t turn_flipped_frames = 0u;
     for (int frame = 0; frame < 40; ++frame) {
         input.walk_speed = state.phase == OdysseyGroundBrakePhase::Idle ? 1.0f : input.walk_speed;
+        const OdysseyGroundBrakePhase phase_before = state.phase;
         const auto result = step_odyssey_ground_brake(state, input);
         if (result.instant_flip_front) {
             check(state.phase == OdysseyGroundBrakePhase::TurnFlipped, "flip enters TurnFlipped phase");
@@ -77,13 +78,13 @@ void test_turn_timing_and_resume() {
             input.walk_speed = result.walk_speed;
             continue;
         }
-        if (state.phase == OdysseyGroundBrakePhase::TurnFlipped && result.active && !result.resume_running) {
+        if (phase_before == OdysseyGroundBrakePhase::TurnFlipped && result.active) {
             ++turn_flipped_frames;
         }
         if (result.resume_running) {
             saw_resume = true;
             check(std::fabs(result.walk_speed - kSmoBrakeOnSpeedRate) < 1.0e-5f, "resume at BrakeOnSpeedRate");
-            check(turn_flipped_frames == kSmoTurnResumeAfterFlipFrames, "TurnFlipped waits exactly 13 frames");
+            check(turn_flipped_frames == kSmoTurnResumeAfterFlipFrames, "TurnFlipped phase lasts exactly 13 frames");
             break;
         }
         input.walk_speed = result.walk_speed;
