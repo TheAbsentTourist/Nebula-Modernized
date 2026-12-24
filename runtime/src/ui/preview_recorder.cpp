@@ -66,6 +66,8 @@ ManifestStatus status_from_name(std::string_view name) noexcept {
     if (setting_key == "movement.faster_hip_drop") return "Faster ground pound";
     if (setting_key == "movement.snappier_movement") return "Snappier movement";
     if (setting_key == "movement.spin_circle") return "Circle movement to spin";
+    if (setting_key == "movement.coyote_time") return "Coyote time";
+    if (setting_key == "movement.jump_buffer") return "Jump buffer";
     return setting_key;
 }
 
@@ -301,6 +303,12 @@ std::vector<ClipScript> build_suite() noexcept {
               {60u, 0u, -0.75f, 0.0f},
               {70u, 0u, -0.55f, 0.55f},
               {80u, 0u, 0.0f, 0.75f}});
+    add_pair("movement.coyote_time", &ModernizedMovementSettings::coyote_time,
+             {{0u, 0u, 0.0f, 0.75f}, {28u, 0u, 0.0f, 0.75f}, {48u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.75f}});
+    add_pair("movement.jump_buffer", &ModernizedMovementSettings::jump_buffer,
+             {{0u, static_cast<std::uint32_t>(NEBULA_EXT_BUTTON_A), 0.0f, 0.65f},
+              {8u, 0u, 0.0f, 0.65f},
+              {36u, 0u, 0.0f, 0.65f}});
     return clips;
 }
 

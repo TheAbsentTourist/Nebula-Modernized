@@ -41,7 +41,7 @@ int main() {
                  "grand-star travel to observatory");
     ok &= expect(!galaxy::ui::preview_recorder::progress_line_has_title_prefix("1/10 · test (on)"), "progress line has no duplicate title");
     const std::vector<galaxy::ui::preview_recorder::ClipScript> suite = galaxy::ui::preview_recorder::default_clip_suite();
-    ok &= expect(suite.size() == 10u, "five movement toggles x on/off");
+    ok &= expect(suite.size() == 14u, "seven movement toggles x on/off");
     const auto& first = suite.front();
     ok &= expect(first.target.setting_key == "movement.quick_turnaround", "first clip key");
     ok &= expect(first.target.movement_toggle == &galaxy::ModernizedMovementSettings::quick_turnaround, "movement ptr");

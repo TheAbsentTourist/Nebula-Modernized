@@ -1411,6 +1411,7 @@ private:
     void ensureRows(s32 count);
     void arrange(bool narrowest = false);
     void fillTexts(const NebulaSettingsView& rView, const NebulaSettingsView* pShown);
+    void fillInspectorTexts(const NebulaSettingsView& rView);
     void fillButton(Button& rButton, const char* pWordId);
     void setQuestion(s32 question);
     void placeJoyCon(f32 top);
@@ -2695,10 +2696,15 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     }
 
     const s32 hint = firstHint(rView);
-    if (pShown != nullptr && pShown->status == rView.status && pShown->status_number == rView.status_number && pShown->help_as_is == rView.help_as_is &&
-        pShown->selected == rView.selected && MR::isEqualString(pShown->help, rView.help) &&
-        MR::isEqualString(pShown->status_text, rView.status_text) && MR::isEqualString(pShown->long_text, rView.long_text) &&
-        pShown->page == rView.page && pShown->input == rView.input && firstHint(*pShown) == hint && isSameChrome(*pShown, rView)) {
+    const bool chromeSame =
+        pShown != nullptr && pShown->status == rView.status && pShown->status_number == rView.status_number &&
+        pShown->help_as_is == rView.help_as_is && pShown->selected == rView.selected &&
+        MR::isEqualString(pShown->help, rView.help) && MR::isEqualString(pShown->status_text, rView.status_text) &&
+        MR::isEqualString(pShown->long_text, rView.long_text) && pShown->page == rView.page && pShown->input == rView.input &&
+        firstHint(*pShown) == hint && isSameChrome(*pShown, rView);
+    const bool inspectorMissing = mInspectorActive && inspectorHelpStatus(rView) && mInspectorTitleText.c_str()[0] == 0 &&
+                                  mInspectorBodyText.c_str()[0] == 0;
+    if (chromeSame && !inspectorMissing) {
         return;
     }
 
@@ -2761,22 +2767,13 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     } else {
         translateLine(mStatusText, pStatusText, false);
     }
-    mInspectorTitleText.room(1)[0] = 0;
-    mInspectorBodyText.room(1)[0] = 0;
     if (mInspectorActive && inspectorHelpStatus(rView)) {
-        const NebulaSettingsRow* pSel = rowAt(rView, rView.selected);
-        if (pSel != nullptr && (pSel->flags & NEBULA_SETTINGS_ROW_HEADING) == 0 && pSel->label[0] != '\0') {
-            translateLine(mInspectorTitleText, pSel->label, (pSel->flags & NEBULA_SETTINGS_ROW_LABEL_NAME) != 0);
-        }
-        if (pStatusText != nullptr && pStatusText[0] != '\0') {
-            if (rView.help_as_is != 0) {
-                fromUtf8(mInspectorBodyText, 0, pStatusText);
-            } else {
-                translateLine(mInspectorBodyText, pStatusText, false);
-            }
-        }
+        fillInspectorTexts(rView);
         mStatusText.room(1)[0] = 0;
         statusColor = cSubText;
+    } else {
+        mInspectorTitleText.room(1)[0] = 0;
+        mInspectorBodyText.room(1)[0] = 0;
     }
     setTextColor(mStatus, statusColor, statusColor);
     mStatusRoom = -1.0f;  // fitted again where it is placed
@@ -5420,6 +5417,26 @@ void NebulaSettingsScreen::placeRowButtons(const NebulaSettingsView& rView) {
     }
 }
 
+void NebulaSettingsScreen::fillInspectorTexts(const NebulaSettingsView& rView) {
+    mInspectorTitleText.room(1)[0] = 0;
+    mInspectorBodyText.room(1)[0] = 0;
+    if (!inspectorHelpStatus(rView)) {
+        return;
+    }
+    const char* pHelp = rView.help;
+    const NebulaSettingsRow* pSel = rowAt(rView, rView.selected);
+    if (pSel != nullptr && (pSel->flags & NEBULA_SETTINGS_ROW_HEADING) == 0 && pSel->label[0] != '\0') {
+        translateLine(mInspectorTitleText, pSel->label, (pSel->flags & NEBULA_SETTINGS_ROW_LABEL_NAME) != 0);
+    }
+    if (pHelp != nullptr && pHelp[0] != '\0') {
+        if (rView.help_as_is != 0) {
+            fromUtf8(mInspectorBodyText, 0, pHelp);
+        } else {
+            translateLine(mInspectorBodyText, pHelp, false);
+        }
+    }
+}
+
 // The description pane on wide screens: the focused setting's name and wrapped help (the footer keeps only hints).
 void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
     const bool show = mInspectorActive && inspectorHelpStatus(rView) && !hasModLists(rView) && mQuestionShown < 0;
@@ -5430,10 +5447,9 @@ void NebulaSettingsScreen::placeInspector(const NebulaSettingsView& rView) {
         if (mInspectorPicture != nullptr) {
             mInspectorPicture->SetVisible(false);
         }
-        mInspectorTitleText.room(1)[0] = 0;
-        mInspectorBodyText.room(1)[0] = 0;
         return;
     }
+    fillInspectorTexts(rView);
     const f32 paneW = mInspectorRight - mInspectorLeft;
     const f32 paneH = mListTop - mListBottom;
     const f32 paneY = (mListTop + mListBottom) * 0.5f;

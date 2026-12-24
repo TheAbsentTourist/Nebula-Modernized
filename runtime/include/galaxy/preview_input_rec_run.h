@@ -36,6 +36,8 @@ void note_play(bool play) noexcept;
 void request_begin_record() noexcept;
 void note_player_input(float stick_x, float stick_y, std::uint32_t buttons, float look_x, float look_y, bool has_look) noexcept;
 [[nodiscard]] bool live_status(std::string& line) noexcept;
+// True while inputs are captured without the settings overlay or Star Pointer (same flag as preview clip capture).
+[[nodiscard]] bool hides_scene_overlays() noexcept;
 
 }  // namespace galaxy::preview_input_rec
 

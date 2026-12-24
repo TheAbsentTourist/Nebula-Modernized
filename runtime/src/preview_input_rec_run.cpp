@@ -7,6 +7,8 @@
 #include "galaxy/preview_scene_pose.h"
 #include "galaxy/render/render_config.h"
 #include "galaxy/runtime_settings.h"
+#include "galaxy/preview_recorder_run.h"
+#include "galaxy/render_api.h"
 #include "galaxy/ui/preview_recorder.h"
 #include "nebula_game_api.h"
 
@@ -74,6 +76,7 @@ void restore_settings() {
 }
 
 void reset_state(State& state) noexcept {
+    galaxy::preview_rec::g_hide_scene_overlays.store(false, std::memory_order_release);
     state.options = {};
     state.phase = Phase::Travel;
     state.phase_frames = 0u;
@@ -108,6 +111,7 @@ void finish(std::unique_lock<std::mutex>& lock, const bool saved) {
     if (g_finishing.exchange(true, std::memory_order_acq_rel)) {
         return;
     }
+    galaxy::preview_rec::g_hide_scene_overlays.store(false, std::memory_order_release);
     restore_settings();
     galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
     galaxy::ui::preview_recorder::request_release_preview_camera();
@@ -268,6 +272,9 @@ int scene_frame(const std::string_view current_stage, char* stage, const std::ui
         break;
     case Phase::CapturePose:
         if (galaxy::ui::preview_recorder::poll_capture_scene_pose(g_state.script)) {
+            galaxy::ui::preview_recorder::apply_scene_pose(g_state.script);
+            galaxy::preview_rec::g_hide_scene_overlays.store(true, std::memory_order_release);
+            galaxy::render::request_native_settings_close();
             g_state.phase = Phase::Record;
             g_state.phase_frames = 0u;
             g_state.record_frame = 0u;
@@ -327,21 +334,29 @@ void note_player_input(const float stick_x, const float stick_y, const std::uint
     g_state.script.keys.push_back(key);
 }
 
+bool hides_scene_overlays() noexcept {
+    if (!running()) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.phase == Phase::Record;
+}
+
 bool live_status(std::string& line) noexcept {
     if (!running()) {
         return false;
     }
     const std::lock_guard<std::mutex> lock(g_mutex);
-    line = g_state.script.target.setting_key + " (" + g_state.script.target.state + ")";
+    line = galaxy::ui::preview_recorder::clip_label(g_state.script.target);
     switch (g_state.phase) {
     case Phase::Position:
-        line += " · Shift+R record · Esc save";
+        line += " · Shift+R record · Esc cancel";
         break;
     case Phase::CapturePose:
-        line += " · Capturing start pose";
+        line += " · Saving start pose";
         break;
     case Phase::Record:
-        line += " · Esc save";
+        line = "Recording · Esc save";
         break;
     default:
         line += " · …";
