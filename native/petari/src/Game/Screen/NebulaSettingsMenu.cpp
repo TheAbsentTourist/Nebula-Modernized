@@ -1793,7 +1793,9 @@ namespace {
 
 NebulaSettingsScreen::NebulaSettingsScreen()
     : LayoutActor("NebulaSettingsMenu", true), mBuilt(false), mRoot(nullptr), mDim(nullptr), mMenu(nullptr), mPage(nullptr), mShadow(nullptr),
-      mPanel(nullptr), mTitle(nullptr), mCrumb(nullptr), mCrumbWidth(0.0f), mList(nullptr), mHighlight(nullptr), mTrack(nullptr), mThumb(nullptr), mStatus(nullptr),
+      mPanel(nullptr), mTitle(nullptr), mCrumb(nullptr), mCrumbWidth(0.0f), mList(nullptr), mHighlight(nullptr), mTabUnderline(nullptr), mInspectorPane(nullptr),
+      mInspectorTitle(nullptr), mInspectorBody(nullptr), mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f), mTrack(nullptr),
+      mThumb(nullptr), mStatus(nullptr),
       mStatusWidth(0.0f), mStatusRoom(-1.0f), mQuestion(nullptr), mQuestionDim(nullptr), mQuestionShadow(nullptr), mQuestionPanel(nullptr),
       mQuestionText(nullptr), mProgressTrack(nullptr), mProgressFill(nullptr), mChoiceCount(0), mJoyCon(nullptr), mJoyConPaired(false), mJoyConBits(0), mQuestionInk(0.0f), mModPicture(nullptr), mModPictureRecord(nullptr), mModPictureRoom(0), mModPictureFrom(nullptr), mModPictureWidth(0), mModPictureHeight(0), mModPictureReady(false), mModPictureNew(false), mOpen(0.0f), mClosing(false), mFading(false), mQuestionShown(-1), mHome(false), mHomeView(-1),
       mFocusButton(nullptr), mFrame(0), mScroll(0.0f),
@@ -1801,10 +1803,7 @@ NebulaSettingsScreen::NebulaSettingsScreen()
       mHoverTab(-1), mPressing(false), mPressRow(-1), mPressArrow(0), mPressSlider(false), mPressX(0.0f), mPressY(0.0f), mPressScroll(0.0f), mScrollDrag(false), mSwipeFrames(0), mDraggedAt(-1), mHoverArrow(0),
       mHoverSlider(false), mHeldArrow(0), mHeldFrames(0), mSliderRow(-1), mHoverRowButton(-1), mHoverButton(nullptr), mWidth(0.0f), mHeight(0.0f), mPanelWidth(0.0f),
       mPanelHeight(0.0f), mLeft(0.0f), mRight(0.0f), mTitleY(0.0f), mTabY(0.0f), mListTop(0.0f), mListBottom(0.0f), mStatusY(0.0f),
-      mHintsY(0.0f), mFooterY(0.0f), mValueRight(0.0f), mTabUnderline(nullptr), mInspectorPane(nullptr), mInspectorTitle(nullptr),
-      mInspectorBody(nullptr), mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f) {
-    memset(&mInspectorTitleText, 0, sizeof(mInspectorTitleText));
-    memset(&mInspectorBodyText, 0, sizeof(mInspectorBodyText));
+      mHintsY(0.0f), mFooterY(0.0f), mValueRight(0.0f) {
     memset(&mTabs, 0, sizeof(mTabs));
     mTabsMade = 0;
     memset(mHalves, 0, sizeof(mHalves));
