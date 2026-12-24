@@ -18,6 +18,8 @@
 #include <span>
 #include <vector>
 
+#include <nebula_settings_inspector.h>
+
 struct NebulaFrameList;
 
 namespace galaxy::render {
@@ -315,6 +317,11 @@ enum class NativeSettingsStatus : unsigned {
     PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
     InputRecording,      // debug input script recording (`status_text` hint); Esc saves
 };
+
+[[nodiscard]] inline constexpr bool native_settings_status_shows_inspector(const NativeSettingsStatus status) noexcept {
+    return nebula_settings_status_shows_inspector(static_cast<unsigned>(status)) != 0;
+}
+
 // A picture the menu shows (a mod's icon or one of its pictures): RGBA8 rows, tightly packed, straight alpha.
 struct NativeSettingsPicture {
     unsigned width = 0u;

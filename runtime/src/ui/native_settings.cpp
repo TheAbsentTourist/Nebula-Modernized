@@ -6791,7 +6791,7 @@ void fill_inspector_preview_picture(NativeSettingsView& view) {
 void update_inspector_preview(NativeSettingsView& view, const unsigned tab, const unsigned selected, const bool page_tab,
                               const std::vector<SettingsRow>& page, const std::vector<ControlsRowInfo>& controls,
                               const RenderConfig& render, const RuntimeSettings& runtime) {
-    if (!view.open || view.status != NativeSettingsStatus::Help) {
+    if (!view.open || !native_settings_status_shows_inspector(view.status)) {
         reset_inspector_preview();
         return;
     }
@@ -8041,10 +8041,12 @@ NativeSettingsView build_native_settings_view() {
     } else if (tab == 6u && renderer_change_pending(row_caps)) {
         view.status = NativeSettingsStatus::RendererRestart;
     }
-    if (view.status == NativeSettingsStatus::Help) {
-        constexpr unsigned kGraphicsTab = 1u;
-        if (tab == kGraphicsTab) {
-            append_graphics_vram_status(view.help, row_render, row_caps);
+    if (native_settings_status_shows_inspector(view.status)) {
+        if (view.status == NativeSettingsStatus::Help) {
+            constexpr unsigned kGraphicsTab = 1u;
+            if (tab == kGraphicsTab) {
+                append_graphics_vram_status(view.help, row_render, row_caps);
+            }
         }
         update_inspector_preview(view, tab, view.selected, page_tab, page, controls, row_render, row_runtime);
     } else {

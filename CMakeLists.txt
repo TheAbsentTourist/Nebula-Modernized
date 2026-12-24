@@ -690,6 +690,9 @@ galaxy_test(galaxy_inflate_chunk_tests SOURCES ${rt}/inflate_chunk_tests.cpp LIB
 galaxy_test(galaxy_native_settings_view_tests SOURCES ${rt}/ui/native_settings_view_tests.cpp LIBS galaxy_render)
 galaxy_test(galaxy_native_settings_inspector_preview_tests SOURCES ${rt}/ui/native_settings_inspector_preview_tests.cpp
             LIBS galaxy_render)
+galaxy_test(galaxy_nebula_settings_inspector_predicate_tests SOURCES ${rt}/ui/nebula_settings_inspector_predicate_tests.cpp)
+galaxy_test(galaxy_native_settings_inspector_status_tests SOURCES ${rt}/ui/native_settings_inspector_status_tests.cpp
+            LIBS galaxy_render)
 galaxy_test(galaxy_controls_settings_layout_tests SOURCES ${rt}/ui/controls_settings_layout_tests.cpp LIBS galaxy_render)
 # The MODS page with Dev Mode's toolkit: its row, the mod it stands in for, and its page without REMOVE or BLOCK.
 galaxy_test(galaxy_native_settings_mods_tests SOURCES ${rt}/ui/native_settings_mods_tests.cpp LIBS galaxy_render)
