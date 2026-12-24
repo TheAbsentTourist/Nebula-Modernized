@@ -5,6 +5,7 @@
 #include "galaxy/input/host_input.h"
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render/present_pointer.h"
+#include "galaxy/runtime_settings.h"
 #include "nebula_frame_list.h"
 #include <algorithm>
 #include <array>
@@ -159,6 +160,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     const auto play_context = frame.context;
     const auto tilt_section = frame.tilt_section;
     const float trigger_threshold = static_cast<float>(kXInputTriggerThreshold) / 255.0f;
+    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
+    const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
+    const bool steam_touch_cursor =
+        galaxy::get_runtime_settings().steam_controller.trackpad_touch_cursor;
     if (s_pad_history.capacity() < live_pads.size()) s_pad_history.reserve(live_pads.size());
     for (auto& history : s_pad_history) history.seen = false;
     // Each scheme's bindings turn its physical inputs into game targets. Pad
@@ -177,6 +182,9 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     float touch_x = 0.0f;
     float touch_y = 0.0f;
     bool pad_touch_pointing = false;
+    bool steam_trackpad_touch_down = false;
+    galaxy::input::StickVector orbit_camera_stick{};
+    float orbit_camera_stick_speed = 0.0f;
     // Rest-hide tuning of the pad that points (gyro first, then the stick).
     float pointer_hide_seconds = 0.0f;
     float pointer_hide_radius = galaxy::input::kDefaultPointerHideRadius;
@@ -225,9 +233,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             const bool gyro_pointing =
                 pad.dsu_motion ? pad.dsu_gyro_pointer : tuning.gyro_pointer && pad.imu_live && !pad.gyro_missing;
             const bool touch_pointing = tuning.touch_pointer && pad.touch_live;
+            const bool sensor_pointing = gyro_pointing || touch_pointing;
+            galaxy::input::PadSample binding_sample = pad.sample;
+            // Orbit look reads the right stick directly; PlayStation defaults still bind the stick to D-pad targets.
+            // Zero the stick for binding evaluation only so physical D-pad buttons still reach the game.
+            if (orbit_stick_look && sensor_pointing &&
+                pad.sample.scheme == galaxy::input::ControlScheme::PlayStation) {
+                binding_sample.axes[2] = 0.0f;
+                binding_sample.axes[3] = 0.0f;
+            }
             galaxy::input::LogicalInput pad_logic = galaxy::input::evaluate_pad_bindings(
-                config.table(pad.sample.scheme), pad.sample, trigger_threshold,
-                previous->pressed, gyro_pointing || touch_pointing);
+                config.table(pad.sample.scheme), binding_sample, trigger_threshold, previous->pressed, sensor_pointing);
             previous->pressed = pad_logic.pressed;
             if (tuning.invert_pointer_y) pad_logic.pointer_y = -pad_logic.pointer_y;
             if (std::fabs(pad_logic.pointer_x) + std::fabs(pad_logic.pointer_y) >
@@ -260,6 +276,21 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 if (!pad_gyro_pointing) {
                     pointer_hide_seconds = tuning.pointer_hide_seconds;
                     pointer_hide_radius = tuning.pointer_hide_radius;
+                }
+            }
+            if (steam_touch_cursor && pad.sample.scheme == galaxy::input::ControlScheme::Steam && pad.touch_live &&
+                pad.touch_down) {
+                steam_trackpad_touch_down = true;
+            }
+            if (orbit_stick_look &&
+                (pad.sample.scheme == galaxy::input::ControlScheme::PlayStation ||
+                 pad.sample.scheme == galaxy::input::ControlScheme::Steam)) {
+                const galaxy::input::StickVector right = galaxy::input::apply_radial_deadzone(
+                    pad.sample.axes[2], pad.sample.axes[3], tuning.pointer_deadzone);
+                if (std::fabs(right.x) + std::fabs(right.y) >
+                    std::fabs(orbit_camera_stick.x) + std::fabs(orbit_camera_stick.y)) {
+                    orbit_camera_stick = right;
+                    orbit_camera_stick_speed = tuning.pointer_speed;
                 }
             }
         }
@@ -500,6 +531,14 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             }
             motion.stick_x = stick_velocity.x;
             motion.stick_y = stick_velocity.y;
+            if (orbit_stick_look && (pad_gyro_pointing || pad_touch_pointing)) {
+                const galaxy::input::StickVector orbit_velocity = galaxy::input::stick_pointer_velocity(
+                    orbit_camera_stick, orbit_camera_stick_speed);
+                if (orbit_velocity.x != 0.0f || orbit_velocity.y != 0.0f) {
+                    motion.stick_x = orbit_velocity.x;
+                    motion.stick_y = orbit_velocity.y;
+                }
+            }
             if (pad_gyro_pointing) {
                 motion.gyro_x = gyro_x;
                 motion.gyro_y = gyro_y;
@@ -523,7 +562,6 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                             frame.script.look_y * kRadiansPerDegree);
         }
     }
-    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
     const galaxy::orbit_camera::OrbitHostFrame orbit_host = galaxy::orbit_camera::orbit_host_frame();
     const bool cannon_confine = galaxy::orbit_camera::cannon_cursor_confine(orbit_bridge, orbit_host) && window_focused &&
                                 !frame.host_menu;
@@ -535,6 +573,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     activity.stick = stick_velocity.x != 0.0f || stick_velocity.y != 0.0f;
     activity.gyro = pad_gyro_pointing && dt > 0.0f && gyro_motion > gyro_threshold * dt;
     activity.touch = pad_touch_pointing && std::fabs(touch_x) + std::fabs(touch_y) > 0.0f;
+    if (steam_touch_cursor && steam_trackpad_touch_down && use_pads &&
+        play_context == galaxy::input::PlayContext::Play && !frame.host_menu) {
+        activity.touch = true;
+    }
     if (chosen != galaxy::input::PointerSource::None) {
         activity = {};
         s_pointer_owner.owner = chosen;
@@ -631,6 +673,15 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         owner == galaxy::input::PointerSource::Gyro,
         pointer_hide_seconds, pointer_hide_radius);
     if (rest_hidden) {
+        pointer_active = false;
+    }
+    const bool driving_steam =
+        s_driving_pad != kDrivingNone && s_driving_pad != kDrivingKeyboard &&
+        static_cast<galaxy::input::ControlScheme>((s_driving_pad >> 32u) & 0xFFu) ==
+            galaxy::input::ControlScheme::Steam;
+    if (steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
+        !frame.host_menu && !steam_trackpad_touch_down && !recenter.pinned &&
+        (owner == galaxy::input::PointerSource::Touch || owner == galaxy::input::PointerSource::Gyro)) {
         pointer_active = false;
     }
     // In menus a key press acts on the pointer's position, so a resting mouse pointer stays; over the host's own menus

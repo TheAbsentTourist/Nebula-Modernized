@@ -219,6 +219,8 @@ void apply_kv(RuntimeSettings& settings, const char* key, const char* value) {
         settings.orbit_camera.invert_y = value[0] != '0';
     } else if (std::strcmp(key, "orbit.collision") == 0) {
         settings.orbit_camera.collision = value[0] != '0';
+    } else if (std::strcmp(key, "steam.trackpad_touch_cursor") == 0) {
+        settings.steam_controller.trackpad_touch_cursor = value[0] != '0';
     } else if (std::strcmp(key, "movement.hip_drop_jump") == 0) {
         settings.modernized_movement.hip_drop_jump = value[0] != '0';
     } else if (std::strcmp(key, "movement.quick_turnaround") == 0) {
@@ -757,6 +759,7 @@ bool save_runtime_settings_to_file() {
                  << "orbit.invert_x=" << (settings.orbit_camera.invert_x ? 1 : 0) << '\n'
                  << "orbit.invert_y=" << (settings.orbit_camera.invert_y ? 1 : 0) << '\n'
                  << "orbit.collision=" << (settings.orbit_camera.collision ? 1 : 0) << '\n'
+                 << "steam.trackpad_touch_cursor=" << (settings.steam_controller.trackpad_touch_cursor ? 1 : 0) << '\n'
                  << "movement.hip_drop_jump=" << (settings.modernized_movement.hip_drop_jump ? 1 : 0) << '\n'
                  << "movement.quick_turnaround=" << (settings.modernized_movement.quick_turnaround ? 1 : 0) << '\n'
                  << "movement.coyote_time=" << (settings.modernized_movement.coyote_time ? 1 : 0) << '\n'
