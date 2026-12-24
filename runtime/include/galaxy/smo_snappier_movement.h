@@ -74,7 +74,7 @@ inline constexpr float kRunningTurnRampZone2MaxDeg = kOdysseyRunningTurnRampZone
 inline constexpr float kRunningTurnRampSlowDivisor =
     midpoint(static_cast<float>(kGalaxyVanillaStandingTurnFrames), kOdysseyRunningTurnRampSlowDivisor);
 inline constexpr float kRunningTurnRampFastDivisor =
-    midpoint(static_cast<float>(kGalaxyVanillaStandingTurnFrames) * 0.5f, kOdysseyRunningTurnRampFastDivisor);
+    midpoint(static_cast<float>(kGalaxyVanillaStandingTurnFrames), kOdysseyRunningTurnRampFastDivisor);
 
 inline constexpr std::uint8_t kPivotWaitFrames = midpoint_u8(kGalaxyVanillaPivotWaitFrames, kOdysseyPivotWaitFrames);
 inline constexpr std::uint8_t kPivotMaxFrames =
@@ -287,8 +287,7 @@ inline PivotStep step_pivot(PivotState& state, float angle_diff_deg) {
         return step;
     }
 
-    const float max_step_this_frame =
-        std::max(kPivotSnapThresholdDeg, std::min(abs_deg(frame_step_deg), abs_diff));
+    const float max_step_this_frame = std::min(abs_deg(frame_step_deg), abs_diff);
     step.rotation_deg = (frame_step_deg >= 0.0f ? 1.0f : -1.0f) * max_step_this_frame;
 
     return step;

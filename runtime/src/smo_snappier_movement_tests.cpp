@@ -88,7 +88,7 @@ void test_running_turn_ramp_zones() {
     const float slow = running_turn_ramp_rate_deg_per_frame_sq(cap, 30.0f);
     const float fast = running_turn_ramp_rate_deg_per_frame_sq(cap, 60.0f);
     check(std::fabs(slow - cap / kRunningTurnRampSlowDivisor) < 1e-5f, "1/20 ramp zone");
-    check(std::fabs(fast - cap / kRunningTurnRampFastDivisor) < 1e-5f, "1/5 ramp zone");
+    check(std::fabs(fast - cap / kRunningTurnRampFastDivisor) < 1e-5f, "fast ramp zone divisor");
 }
 
 void test_running_turn_counter_subtract() {

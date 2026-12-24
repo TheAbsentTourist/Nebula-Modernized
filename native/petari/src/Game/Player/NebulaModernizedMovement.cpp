@@ -30,12 +30,39 @@ namespace {
     }
 
     void storePivotState(Mario& mario, const galaxy_snappier::PivotState& state) {
+        const bool was_pivot_active = mario.mModernizedPivotActive;
         mario.mModernizedPivotActive = state.active;
         mario.mModernizedPivotWaitFrames = state.wait_frames;
         mario.mModernizedPivotFrame = state.pivot_frame;
         if (state.active) {
             mario.mModernizedRunningTurnSpeedDeg = state.latched_angle_diff_deg;
+        } else if (was_pivot_active) {
+            mario.mModernizedRunningTurnSpeedDeg = 0.0f;
         }
+    }
+
+    // Signed angle from front to moveDir on the gravity plane, in [-pi, pi]. Uses atan2 so near-180° sticks stay stable.
+    float signedHorizontalAngleRad(const Vec3f& fromOnShadow, const Vec3f& toOnShadow, const Vec3f& gravity) {
+        if (MR::isNearZero(fromOnShadow.length()) || MR::isNearZero(toOnShadow.length())) {
+            return 0.0f;
+        }
+
+        Vec3f from(fromOnShadow);
+        Vec3f to(toOnShadow);
+        MR::normalizeOrZero(&from);
+        MR::normalizeOrZero(&to);
+
+        Vec3f up(gravity);
+        up *= -1.0f;
+        MR::normalizeOrZero(&up);
+        if (MR::isNearZero(up.length())) {
+            return 0.0f;
+        }
+
+        const Vec3f cross(from.cross(to));
+        const float sin_angle = cross.dot(up);
+        const float cos_angle = from.dot(to);
+        return std::atan2f(sin_angle, cos_angle);
     }
 
     float horizontalForwardSpeedUfr(const Mario& mario) {
@@ -190,7 +217,7 @@ bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& 
     MR::normalizeOrZero(&frontOnShadow);
 
     const float signedAngleDeg =
-        MR::diffAngleSignedHorizontal(frontOnShadow, moveDirOnShadow, *mario.getGravityVec()) * galaxy_snappier::kRadToDeg;
+        signedHorizontalAngleRad(frontOnShadow, moveDirOnShadow, *mario.getGravityVec()) * galaxy_snappier::kRadToDeg;
 
     galaxy_snappier::PivotState pivot = loadPivotState(mario);
     if (!pivot.active) {
