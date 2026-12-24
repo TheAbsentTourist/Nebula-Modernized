@@ -5,10 +5,8 @@
 #include "Game/Util/MessageTag.hpp"
 #include "Game/Util/TextRunBuffer.hpp"
 #include "Game/Screen/ButtonPaneController.hpp"
-#include "Game/Screen/LayoutAspect.hpp"
 #include "Game/Screen/LayoutManager.hpp"
 #include "Game/Screen/NebulaUi.hpp"
-#include "Game/System/NebulaHost.hpp"
 #include "Game/System/NebulaText.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/MessageUtil.hpp"
@@ -18,15 +16,14 @@
 #include <cstring>
 #include <Game/Ui/Pane.hpp>
 #include <Game/Ui/TextBox.hpp>
-#include <nebula_game_api.h>
 #include "Game/System/LumaCore.hpp"
 
 namespace {
     // A button waits this long after its corner frees up: a pointer crossing between files does not flash it.
     const s32 cShowDelayFrames = 8;
 
-    // Each button's own layout name, for the canvas rules (LayoutAspect): Quit follows the left and top edges, Settings
-    // the right and top.
+    // Each button's own layout name, for the canvas rules (LayoutAspect): Quit follows the left and bottom edges,
+    // Settings the right and bottom.
     const char cQuitLayoutName[] = "NebulaQuitButton";
     const char cSettingsLayoutName[] = "NebulaSettingsButton";
 
@@ -63,7 +60,7 @@ namespace {
 };  // namespace
 
 NebulaFileSelectButton::NebulaFileSelectButton(const char* pName, Role role)
-    : LayoutActor(pName, true), mButton(nullptr), mRole(role), mShownFrames(0), mIsDecided(false), mFoot(0.0f) {
+    : LayoutActor(pName, true), mButton(nullptr), mRole(role), mShownFrames(0), mIsDecided(false) {
     lumacore::setClass(this, lumacore::kClassId< NebulaFileSelectButton >);
 }
 
@@ -92,7 +89,7 @@ void NebulaFileSelectButton::init(const TableIter& /*rIter*/) {
 
 // Every size and place from the layout's own values: the label at the size of the file select's secondary buttons
 // (Copy, Mii, Delete) against its Start; the pill a capsule around it (its straight middle as wide as the label, the
-// rounded caps its padding); its top and outer edges as far from the canvas's corner as Start's bottom edge is from
+// rounded caps its padding); its bottom and outer edges as far from the canvas corner as Start's bottom edge is from
 // the bottom. The pill grows toward the screen's middle when pointed, so its outer edge never nears the screen's.
 void NebulaFileSelectButton::layOut() {
     Ui::Pane* pRoot = getLayoutManager()->mLayout->mpRootPane;
@@ -156,13 +153,11 @@ void NebulaFileSelectButton::layOut() {
         pChild->mTranslate.x += toward;
     }
 
-    // Quit: Start's pane mirrored through the canvas centre (it follows the left and top edges as Start the right and
-    // bottom). Settings: Start's own side, mirrored top for bottom. Either pill's top and outer edges `inset` in from
-    // the canvas's.
+    // Quit: Start's pane mirrored on X (left and bottom as Start is right and bottom). Settings: Start's own side and
+    // bottom inset. Either pill's bottom and outer edges sit `inset` above the canvas bottom.
     pStart->mScale.x = scale;
     pStart->mScale.y = scale;
-    pStart->mTranslate.y = pRoot->mSize.height * 0.5f - inset - height * 0.5f * scale;
-    mFoot = inset + height * scale;
+    pStart->mTranslate.y = -pRoot->mSize.height * 0.5f + inset + height * 0.5f * scale;
     if (mRole == Role_Settings) {
         pStart->mTranslate.x = startX;
         pButton->mTranslate.x = (pRoot->mSize.width * 0.5f - inset - startX) / scale;
@@ -172,15 +167,7 @@ void NebulaFileSelectButton::layOut() {
     }
 }
 
-// While it shows, on a touch screen: how far down the screen it reaches (NEBULA_CONTEXT_CORNER_BUTTONS), so the phone's
-// HOME stays clear of it.
 void NebulaFileSelectButton::control() {
-    if (!mButton->isHidden() && mFoot > 0.0f && NebulaHost::option(NEBULA_OPTION_TOUCH_POINTER) != 0) {
-        const f32 canvas = LayoutAspect::getCanvasHeight();
-        const f32 down = canvas > 0.0f ? mFoot / canvas : 0.0f;
-        const u32 foot = down >= 1.0f ? 4095u : static_cast< u32 >(down * 4095.0f + 0.5f);
-        NebulaHost::gameContext(NEBULA_CONTEXT_CORNER_BUTTONS, static_cast< s32 >(foot));
-    }
     if (mButton->isPointingTrigger()) {
         MR::startSystemSE("SE_SY_BUTTON_CURSOR_ON");
     }

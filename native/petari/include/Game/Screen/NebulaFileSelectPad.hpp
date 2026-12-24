@@ -13,8 +13,9 @@ inline char padHintGlyphForSettings(bool isSettings) {
     return isSettings ? kPadHintGlyphSettings : kPadHintGlyphQuit;
 }
 
-// Up from a save slot: Settings when the slot is right of the slots' horizontal centre, else Quit.
-inline bool pickSettingsCornerOnUp(float candidateScreenX, float slotsCentreScreenX) {
+// Down from a save slot toward the bottom corners: Settings when the slot is right of the slots' horizontal centre,
+// else Quit.
+inline bool pickSettingsCornerOnDown(float candidateScreenX, float slotsCentreScreenX) {
     return candidateScreenX > slotsCentreScreenX;
 }
 

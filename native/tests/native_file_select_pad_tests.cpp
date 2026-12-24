@@ -23,11 +23,11 @@ bool test_pad_hint_glyphs() {
     return ok;
 }
 
-bool test_corner_pick_on_up() {
+bool test_corner_pick_on_down() {
     bool ok = true;
-    ok = expect(!NebulaFileSelectPad::pickSettingsCornerOnUp(10.0f, 20.0f), "left-of-centre file aims at Quit");
-    ok = expect(NebulaFileSelectPad::pickSettingsCornerOnUp(30.0f, 20.0f), "right-of-centre file aims at Settings");
-    ok = expect(!NebulaFileSelectPad::pickSettingsCornerOnUp(20.0f, 20.0f), "centre file aims at Quit");
+    ok = expect(!NebulaFileSelectPad::pickSettingsCornerOnDown(10.0f, 20.0f), "left-of-centre file aims at Quit");
+    ok = expect(NebulaFileSelectPad::pickSettingsCornerOnDown(30.0f, 20.0f), "right-of-centre file aims at Settings");
+    ok = expect(!NebulaFileSelectPad::pickSettingsCornerOnDown(20.0f, 20.0f), "centre file aims at Quit");
     return ok;
 }
 
@@ -43,7 +43,7 @@ bool test_hint_label_picture_tag_index() {
 }  // namespace
 
 int main() {
-    if (!test_pad_hint_glyphs() || !test_corner_pick_on_up() || !test_hint_label_picture_tag_index()) {
+    if (!test_pad_hint_glyphs() || !test_corner_pick_on_down() || !test_hint_label_picture_tag_index()) {
         return 1;
     }
     std::fprintf(stdout, "native_file_select_pad_tests passed\n");

@@ -80,8 +80,8 @@ void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
         pSelector->mPointCandidate = nullptr;
     }
 
-    // Up from a file at the top of the ring: the nearer corner button (left Quit, right Settings), once nothing lies above.
-    if (pSelector->mPointCandidate != nullptr && NebulaMenuFocus::getUnmovedPress() == NebulaMenuFocus::Direction_Up) {
+    // Down from a save slot toward the bottom corners: left Quit, right Settings, when nothing lies between.
+    if (pSelector->mPointCandidate != nullptr && NebulaMenuFocus::getUnmovedPress() == NebulaMenuFocus::Direction_Down) {
         f32 sumX = 0.0f;
         s32 count = 0;
         f32 candidateX = 0.0f;
@@ -99,7 +99,7 @@ void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
         if (count > 0) {
             const f32 centreX = sumX / static_cast< f32 >(count);
             pSelector->mFocusWanted =
-                pickSettingsCornerOnUp(candidateX, centreX) ? pSelector->mSettingsButton : pSelector->mQuitButton;
+                pickSettingsCornerOnDown(candidateX, centreX) ? pSelector->mSettingsButton : pSelector->mQuitButton;
         }
     } else if (NebulaMenuFocus::getPress() != NebulaMenuFocus::Direction_None) {
         pSelector->mFocusWanted = nullptr;

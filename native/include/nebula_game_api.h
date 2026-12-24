@@ -1352,9 +1352,9 @@ enum {
                                              24-31 the radius (255: the screen's height) */
     NEBULA_CONTEXT_SCREEN_COVERED,        /* each frame: 1 while a system or scene wipe is fully closed (MR::isScreenCoveredByWipe):
                                              the host holds the controls' context through what changes under it */
-    NEBULA_CONTEXT_CORNER_BUTTONS,        /* each frame, on a touch screen, while the game shows its own buttons in the screen's
-                                             top corners (the save select's Quit and Settings), for each: its bottom edge, 0..4095
-                                             down the screen. The on-screen controls keep their HOME under them */
+    NEBULA_CONTEXT_CORNER_BUTTONS,        /* each frame, on a touch screen, while the game shows its own buttons in a screen
+                                             corner (legacy: top-corner save-select Quit and Settings), for each: its bottom
+                                             edge, 0..4095 down the screen. The on-screen controls keep HOME clear of them */
     NEBULA_CONTEXT_SCENE_PLAY,            /* each frame: 1 while the scene shows play (its opening tour and Mario's arrival
                                              over, no movie), whatever is over it */
     NEBULA_CONTEXT_SCENE_LOADING,         /* each frame: 1 while the scene controller loads a scene (from the old scene's end

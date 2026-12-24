@@ -377,14 +377,11 @@ void FileSelector::createCornerButtons() {
     mQuitWindow->setBackAnswersNo(true);
 }
 
-// Quit and Settings show while a file is being chosen and nothing else holds the top of the screen: a
-// file's information (while the pointer is on a file) or the frame asking to point at the screen.
+// Quit and Settings stay at the bottom corners while a file is being chosen (file info stays at the top).
 void FileSelector::updateCornerButtons() {
     const bool isChoosing = isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect));
-    const bool isTopFree = MR::isDead(mFileInfo) && !MR::isExistStarPointerGuidanceFrame1P();
-    const bool isHeld = mIsAskingQuit || mSettingsFrames >= 0;
-    mQuitButton->setShown(isChoosing && (isHeld || isTopFree));
-    mSettingsButton->setShown(isChoosing && (isHeld || isTopFree));
+    mQuitButton->setShown(isChoosing);
+    mSettingsButton->setShown(isChoosing);
 }
 
 // Nebula's menu focus: the files that can be chosen, where they are on screen (the pointer's target on each, its centre
