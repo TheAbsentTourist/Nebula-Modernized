@@ -1780,8 +1780,13 @@ void apply_native_settings_pad_list_wheel(float wheel_120ths) {
     if (count == 0u) {
         return;
     }
-    const float row_delta =
-        settings_pad_scroll::wheel_turn_to_row_scroll(wheel_120ths, pad_scroll_layout_screen_height());
+    // Match NebulaSettingsMenu: the game reads lround(wheel) from pointer_wheel each frame.
+    const std::int32_t turn = static_cast<std::int32_t>(std::lround(wheel_120ths));
+    if (turn == 0) {
+        return;
+    }
+    const float row_delta = settings_pad_scroll::wheel_turn_to_row_scroll(static_cast<float>(turn),
+                                                                          pad_scroll_layout_screen_height());
     s_pad_first_visible_row = settings_pad_scroll::advance_first_visible_row(s_pad_first_visible_row, row_delta, count);
     const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
     const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
