@@ -279,9 +279,20 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
+        rows.push_back({"DEBUG MODE", runtime.debug_mode ? std::string("ON") : std::string("OFF"),
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            draft_runtime.debug_mode = !draft_runtime.debug_mode;
+                        },
+                        "RECORD CUSTOM INPUT SCRIPTS FOR SETTING PREVIEWS IN THE OBSERVATORY"});
         rows.push_back(button_row("RECORD SETTING PREVIEWS", {"RECORD"},
                                   [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RecordPreviews); },
                                   "CAPTURE LOCAL ON VS OFF CLIPS FOR THE SETTINGS INSPECTOR"));
+        if (draft_runtime.debug_mode) {
+            rows.push_back(button_row("RECORD INPUT SCRIPT", {"RECORD"},
+                                      [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RecordInputScript); },
+                                      "RECORD INPUTS FOR THE INSPECTOR TARGET IN THE OBSERVATORY"));
+        }
         static constexpr unsigned kStarBitPickupRadius[] = {
             50u,  75u,  100u, 125u, 150u, 175u, 200u, 225u, 250u, 275u, 300u,
         };

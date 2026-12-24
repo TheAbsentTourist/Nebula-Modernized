@@ -235,6 +235,8 @@ void apply_kv(RuntimeSettings& settings, const char* key, const char* value) {
         settings.modernized_movement.snappier_movement = value[0] != '0';
     } else if (std::strcmp(key, "movement.spin_circle") == 0) {
         settings.modernized_movement.spin_circle = value[0] != '0';
+    } else if (std::strcmp(key, "debug_mode") == 0) {
+        settings.debug_mode = value[0] != '0';
     } else if (std::strcmp(key, "movement.star_bit_pickup_radius_percent") == 0) {
         settings.modernized_movement.star_bit_pickup_radius_percent =
             std::clamp(static_cast<unsigned>(std::strtoul(value, nullptr, 10)), 50u, 300u);
@@ -752,6 +754,7 @@ bool save_runtime_settings_to_file() {
                  << "menu_text_size=" << settings.menu_text_size << '\n'
                  << "focus_loss=" << focus_loss_key(settings.focus_loss) << '\n'
                  << "show_fps=" << show_fps_key(settings.show_fps) << '\n'
+                 << "debug_mode=" << (settings.debug_mode ? 1 : 0) << '\n'
                  << "co_star=" << (settings.co_star ? 1 : 0) << '\n'
                  << "orbit.enabled=" << (settings.orbit_camera.enabled ? 1 : 0) << '\n'
                  << "orbit.look_scale=" << settings.orbit_camera.look_scale << '\n'

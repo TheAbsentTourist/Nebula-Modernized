@@ -343,6 +343,7 @@ enum class NativeSettingsFooter : unsigned {
 };
 inline constexpr std::size_t kNativeSettingsCrumbsMax = 3u;
 struct NativeSettingsView {
+    bool scene_live = false;  // the game scene updates under the menu (preview recording, debug input recording, live pause)
     bool open = false;
     unsigned page = 0u;
     std::vector<std::string> pages;

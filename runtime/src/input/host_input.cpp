@@ -17,6 +17,7 @@
 #include "galaxy/input/key_positions_win32.h"
 #include "galaxy/input/keyboard_state.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
 #include "galaxy/rumble.h"
 #include "galaxy/tilt.h"
@@ -1265,6 +1266,10 @@ galaxy::input::PlayerInput build_live_input(
         } else if (galaxy::input::scheme_uses_hid(scheme) && slot < kMaxHidPads) {
             g_rumble_host.target = {RumbleTarget::Kind::Hid, slot, scheme};
         }
+    }
+    if (galaxy::preview_input_rec::running()) {
+        galaxy::preview_input_rec::note_player_input(result.input.stick_x, result.input.stick_y,
+                                                     galaxy::input::button_bits(result.input.buttons), 0.0f, 0.0f, false);
     }
     return result.input;
 }

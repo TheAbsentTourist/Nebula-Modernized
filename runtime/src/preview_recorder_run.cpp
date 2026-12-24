@@ -2,6 +2,8 @@
 #include "galaxy/preview_recorder_run.h"
 
 #include "galaxy/atomic_file.h"
+#include "galaxy/preview_scene_pose.h"
+#include "galaxy/render/galaxy_select.h"
 #include "galaxy/benchmark_cover.h"
 #include "galaxy/memory_saves.h"
 #include "galaxy/platform_time.h"
@@ -38,6 +40,7 @@ using galaxy::ui::preview_recorder::kRecordStageScenario;
 
 constexpr std::uint32_t kTitleFrames = 90u;
 constexpr std::uint32_t kWarmFrames = 45u;
+constexpr std::uint32_t kApplySettleFrames = 30u;
 constexpr std::uint32_t kArriveFrames = 1200u;
 constexpr std::uint32_t kPlayWaitFrames = 2400u;
 constexpr std::int64_t kCoverNs = 300'000'000;
@@ -48,6 +51,7 @@ enum class Phase : unsigned {
     Title,
     Travel,
     Arrive,
+    ApplyStart,
     Warm,
     Record,
     NextClip,
@@ -85,7 +89,13 @@ std::atomic<bool> g_here{false};
 std::atomic<bool> g_play{false};
 std::atomic<std::uint32_t> g_resets_asked{0u};
 std::atomic<bool> g_ending{false};
+std::atomic<bool> g_finishing{false};
 std::string g_capture_path;
+
+void log_phase(const char* text) noexcept {
+    std::printf("[preview_rec] %s\n", text);
+    std::fflush(stdout);
+}
 
 std::int64_t steady_ns() noexcept {
     return static_cast<std::int64_t>(
@@ -232,6 +242,7 @@ void drain_capture(Run& r) {
 void begin_clip(Run& r) {
     const ClipScript& clip = r.clips[r.clip_index];
     apply_clip_settings(clip);
+    galaxy::ui::preview_recorder::apply_scene_pose(clip);
     r.active_clip_dir = galaxy::ui::preview_recorder::clip_staging_dir(clip.target.setting_key, clip.target.state);
     remove_tree(r.active_clip_dir);
     std::error_code error;
@@ -245,11 +256,15 @@ void begin_clip(Run& r) {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
         g_capture_path.clear();
     }
-    r.phase = Phase::Warm;
+    r.phase = Phase::ApplyStart;
     r.phase_frames = 0u;
+    log_phase("apply start pose");
 }
 
 void finish_run(bool complete) {
+    if (g_finishing.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
     if (g_run.settings_held) {
         render::set_render_config(g_run.chosen);
         set_runtime_settings(g_run.runtime);
@@ -266,6 +281,7 @@ void finish_run(bool complete) {
         cleanup_staging();
     }
     galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
+    galaxy::preview_scene_pose::clear();
     void (*ended)(bool) = g_run.options.ended;
     const bool here = g_run.options.here;
     g_running.store(false, std::memory_order_release);
@@ -280,8 +296,20 @@ void finish_run(bool complete) {
         render::host_window::quit_request.store(true, std::memory_order_release);
     }
     if (ended != nullptr) ended(complete);
-    std::printf("[preview_rec] %s\n", complete ? "finished" : "ended early");
-    std::fflush(stdout);
+    log_phase(complete ? "done" : stopping() ? "skipped" : "failed");
+    g_finishing.store(false, std::memory_order_release);
+}
+
+void abort_run() noexcept {
+    if (!running()) {
+        return;
+    }
+    try {
+        const std::lock_guard<std::mutex> lock(g_mutex);
+        g_stop_asked.store(true, std::memory_order_relaxed);
+        finish_run(false);
+    } catch (...) {
+    }
 }
 
 }  // namespace
@@ -303,12 +331,13 @@ bool start(const Options& options) {
     if (galaxy::ui::preview_recorder::manifest_path().empty()) return false;
     reset_run(g_run);
     g_run.options = options;
-    g_run.clips = galaxy::ui::preview_recorder::default_clip_suite();
+    g_run.clips = galaxy::ui::preview_recorder::load_clip_suite();
     if (g_run.clips.empty()) return false;
   g_run.cover_to = 255u;
     g_run.cover_ns = steady_ns();
     galaxy::bench::g_cover_level.store(255u, std::memory_order_relaxed);
     g_stop_asked.store(false, std::memory_order_relaxed);
+    g_finishing.store(false, std::memory_order_relaxed);
     g_here.store(options.here, std::memory_order_relaxed);
     g_running.store(true, std::memory_order_release);
     if (options.here) {
@@ -360,7 +389,7 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         set_runtime_settings(settings);
     }
     if (r.phase == Phase::Done || r.phase == Phase::Failed) return NEBULA_GALAXY_TRAVEL_NONE;
-    if (stopping() && r.options.here) {
+    if (stopping()) {
         finish_run(false);
         return NEBULA_GALAXY_TRAVEL_NONE;
     }
@@ -378,28 +407,36 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
         }
         break;
     case Phase::Travel: {
-        const std::size_t len = std::strlen(kRecordStageId);
+        const ClipScript& clip = r.clips.empty() ? ClipScript{} : r.clips[r.clip_index];
+        const char* stage_id = clip.scene.stage_id.empty() ? kRecordStageId : clip.scene.stage_id.c_str();
+        const std::size_t len = std::strlen(stage_id);
         if (capacity <= len) {
             r.failure = "stage buffer too small";
             r.phase = Phase::Failed;
             finish_run(false);
             return NEBULA_GALAXY_TRAVEL_NONE;
         }
-        std::memcpy(stage, kRecordStageId, len + 1u);
-        if (star != nullptr) *star = static_cast<std::int32_t>(kRecordStageScenario);
+        std::memcpy(stage, stage_id, len + 1u);
+        if (star != nullptr) {
+            *star = clip.scene.grand_stars ? static_cast<std::int32_t>(clip.scene.grand_count)
+                                           : static_cast<std::int32_t>(clip.scene.scenario);
+        }
         r.phase = Phase::Arrive;
         r.phase_frames = 0u;
         r.arrived = false;
         r.arrive_start_ns = now;
-        return NEBULA_GALAXY_TRAVEL_STAGE;
+        log_phase("travel");
+        return clip.scene.grand_stars ? NEBULA_GALAXY_TRAVEL_GRAND_STARS : NEBULA_GALAXY_TRAVEL_STAGE;
     }
     case Phase::Arrive:
         if (r.arrived && g_play.load(std::memory_order_relaxed)) {
             r.cover_to = 0u;
             r.cover_ns = now;
+            log_phase("arrive");
             begin_clip(r);
         } else if (!r.arrived) {
-            if (current_stage == kRecordStageId) {
+            const char* want = r.clips.empty() ? kRecordStageId : r.clips[r.clip_index].scene.stage_id.c_str();
+            if (current_stage == want) {
                 r.arrived = true;
             } else if (r.phase_frames >= kArriveFrames || now - r.arrive_start_ns >= kArriveTimeoutNs) {
                 r.failure = "stage did not arrive";
@@ -412,11 +449,19 @@ int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capac
             finish_run(false);
         }
         break;
+    case Phase::ApplyStart:
+        if (r.phase_frames >= kApplySettleFrames) {
+            r.phase = Phase::Warm;
+            r.phase_frames = 0u;
+            log_phase("warm");
+        }
+        break;
     case Phase::Warm:
         if (r.phase_frames >= kWarmFrames) {
             r.phase = Phase::Record;
             r.phase_frames = 0u;
             r.record_frame = 0u;
+            log_phase("record");
         }
         break;
     case Phase::Record: {

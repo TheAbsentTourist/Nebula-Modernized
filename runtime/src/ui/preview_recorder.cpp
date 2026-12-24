@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/preview_recorder.h"
 
+#include "galaxy/atomic_file.h"
 #include "galaxy/platform_paths.h"
+#include "galaxy/preview_scene_pose.h"
 #include "galaxy/ui/setting_previews.h"
 #include "nebula_host_extension.h"
 
@@ -167,9 +169,40 @@ std::string write_manifest_json(const ManifestStatus status, const std::string_v
     return out.str();
 }
 
+SceneStart default_record_scene() noexcept {
+    SceneStart scene;
+    scene.stage_id = kRecordStageId;
+    scene.scenario = kRecordStageScenario;
+    scene.grand_stars = true;
+    scene.grand_count = kRecordGrandStars;
+    return scene;
+}
+
+std::filesystem::path scripts_root() {
+    const std::filesystem::path root = previews_folder();
+    if (root.empty()) {
+        return {};
+    }
+    return root / "scripts";
+}
+
+std::filesystem::path script_path(const std::string_view setting_key, const std::string_view state) {
+    const std::filesystem::path root = scripts_root();
+    if (root.empty()) {
+        return {};
+    }
+    const std::string key = sanitize_preview_key(setting_key);
+    const std::string slug = sanitize_preview_state(state);
+    if (key.empty() || slug.empty()) {
+        return {};
+    }
+    return root / key / (slug + ".json");
+}
+
 std::vector<ClipScript> build_suite() noexcept {
     std::vector<ClipScript> clips;
     const std::uint32_t dur = kFramesPerClip * kCaptureStepInterval;
+    const SceneStart scene = default_record_scene();
 
     auto add_pair = [&](std::string_view key, bool ModernizedMovementSettings::*field, std::vector<InputKeyframe> keys) {
         for (const bool on : {false, true}) {
@@ -178,7 +211,8 @@ std::vector<ClipScript> build_suite() noexcept {
             s.target.state = on ? "on" : "off";
             s.target.toggle_value = on;
             s.target.movement_toggle = field;
-            s.keys = keys;
+            s.scene = scene;
+            s.keys = std::move(keys);
             s.duration_frames = dur;
             clips.push_back(std::move(s));
         }
@@ -213,9 +247,20 @@ std::vector<ClipScript> build_suite() noexcept {
     return clips;
 }
 
-std::vector<ClipScript> default_clip_suite() noexcept {
-    static const std::vector<ClipScript> suite = build_suite();
-    return suite;
+std::vector<ClipScript> default_clip_suite() noexcept { return build_suite(); }
+
+std::vector<ClipScript> load_clip_suite() noexcept {
+    std::vector<ClipScript> clips = default_clip_suite();
+    for (ClipScript& clip : clips) {
+        const std::filesystem::path path = script_path(clip.target.setting_key, clip.target.state);
+        if (path.empty()) {
+            continue;
+        }
+        if (std::optional<ClipScript> loaded = load_script_file(path, clip.target)) {
+            clip = std::move(*loaded);
+        }
+    }
+    return clips;
 }
 
 std::filesystem::path clip_staging_dir(const std::string_view setting_key, const std::string_view state) {
@@ -250,15 +295,232 @@ std::string clip_label(const ClipTarget& target) {
 }
 
 std::string progress_line(const std::size_t clip_index, const std::size_t clip_count, const ClipTarget& target) {
-    char prefix[48]{};
-    std::snprintf(prefix, sizeof(prefix), "Recording previews %zu/%zu: ", clip_index + 1u, clip_count);
-    return std::string(prefix) + clip_label(target);
+    char line[96]{};
+    std::snprintf(line, sizeof(line), "%zu/%zu · %s", clip_index + 1u, clip_count, clip_label(target).c_str());
+    return line;
+}
+
+bool progress_line_has_title_prefix(const std::string_view line) noexcept {
+    return line.find("Recording previews") != std::string_view::npos;
 }
 
 void apply_movement_toggle(RuntimeSettings& settings, const ClipTarget& target) noexcept {
     if (target.movement_toggle != nullptr) {
         settings.modernized_movement.*(target.movement_toggle) = target.toggle_value;
     }
+}
+
+void apply_scene_pose(const ClipScript& script) noexcept {
+    if (!script.mario.set && !script.camera.set) {
+        return;
+    }
+    galaxy::preview_scene_pose::Pose pose{};
+    if (script.mario.set) {
+        pose.flags |= galaxy::preview_scene_pose::kApplyMario;
+        pose.mario_x = script.mario.x;
+        pose.mario_y = script.mario.y;
+        pose.mario_z = script.mario.z;
+        pose.mario_front_x = script.mario.front_x;
+        pose.mario_front_y = script.mario.front_y;
+        pose.mario_front_z = script.mario.front_z;
+    }
+    if (script.camera.set) {
+        pose.flags |= galaxy::preview_scene_pose::kApplyCamera;
+        pose.cam_eye_x = script.camera.eye_x;
+        pose.cam_eye_y = script.camera.eye_y;
+        pose.cam_eye_z = script.camera.eye_z;
+        pose.cam_forward_x = script.camera.forward_x;
+        pose.cam_forward_y = script.camera.forward_y;
+        pose.cam_forward_z = script.camera.forward_z;
+        pose.cam_up_x = script.camera.up_x;
+        pose.cam_up_y = script.camera.up_y;
+        pose.cam_up_z = script.camera.up_z;
+        if (script.camera.has_orbit) {
+            pose.flags |= galaxy::preview_scene_pose::kHasOrbit;
+            pose.orbit_yaw = script.camera.orbit_yaw;
+            pose.orbit_pitch = script.camera.orbit_pitch;
+        }
+    }
+    galaxy::preview_scene_pose::request_apply(pose);
+}
+
+bool capture_scene_pose(ClipScript& script) noexcept {
+    galaxy::preview_scene_pose::request_read();
+    galaxy::preview_scene_pose::Pose pose;
+    if (!galaxy::preview_scene_pose::take_read_result(pose)) {
+        return false;
+    }
+    script.mario.set = true;
+    script.mario.x = pose.mario_x;
+    script.mario.y = pose.mario_y;
+    script.mario.z = pose.mario_z;
+    script.mario.front_x = pose.mario_front_x;
+    script.mario.front_y = pose.mario_front_y;
+    script.mario.front_z = pose.mario_front_z;
+    script.camera.set = true;
+    script.camera.eye_x = pose.cam_eye_x;
+    script.camera.eye_y = pose.cam_eye_y;
+    script.camera.eye_z = pose.cam_eye_z;
+    script.camera.forward_x = pose.cam_forward_x;
+    script.camera.forward_y = pose.cam_forward_y;
+    script.camera.forward_z = pose.cam_forward_z;
+    script.camera.up_x = pose.cam_up_x;
+    script.camera.up_y = pose.cam_up_y;
+    script.camera.up_z = pose.cam_up_z;
+    script.camera.has_orbit = (pose.flags & galaxy::preview_scene_pose::kHasOrbit) != 0u;
+    script.camera.orbit_yaw = pose.orbit_yaw;
+    script.camera.orbit_pitch = pose.orbit_pitch;
+    return true;
+}
+
+std::string write_script_json(const ClipScript& script) noexcept {
+    std::ostringstream out;
+    out << "{\"schema_version\":" << kScriptSchemaVersion << ",\"setting_key\":\"" << script.target.setting_key
+        << "\",\"state\":\"" << script.target.state << "\",\"duration_frames\":" << script.duration_frames << ",\"stage\":\""
+        << script.scene.stage_id << "\",\"scenario\":" << script.scene.scenario << ",\"grand_stars\":"
+        << (script.scene.grand_stars ? "true" : "false") << ",\"grand_count\":" << script.scene.grand_count;
+    if (script.mario.set) {
+        out << ",\"mario\":{\"x\":" << script.mario.x << ",\"y\":" << script.mario.y << ",\"z\":" << script.mario.z
+            << ",\"front_x\":" << script.mario.front_x << ",\"front_y\":" << script.mario.front_y
+            << ",\"front_z\":" << script.mario.front_z << '}';
+    }
+    if (script.camera.set) {
+        out << ",\"camera\":{\"eye_x\":" << script.camera.eye_x << ",\"eye_y\":" << script.camera.eye_y
+            << ",\"eye_z\":" << script.camera.eye_z << ",\"forward_x\":" << script.camera.forward_x
+            << ",\"forward_y\":" << script.camera.forward_y << ",\"forward_z\":" << script.camera.forward_z
+            << ",\"up_x\":" << script.camera.up_x << ",\"up_y\":" << script.camera.up_y << ",\"up_z\":" << script.camera.up_z;
+        if (script.camera.has_orbit) {
+            out << ",\"orbit_yaw\":" << script.camera.orbit_yaw << ",\"orbit_pitch\":" << script.camera.orbit_pitch;
+        }
+        out << '}';
+    }
+    out << ",\"keys\":[";
+    for (std::size_t i = 0u; i < script.keys.size(); ++i) {
+        const InputKeyframe& key = script.keys[i];
+        if (i != 0u) {
+            out << ',';
+        }
+        out << "{\"f\":" << key.frame << ",\"b\":" << key.buttons << ",\"sx\":" << key.stick_x << ",\"sy\":" << key.stick_y;
+        if (key.has_look) {
+            out << ",\"lx\":" << key.look_x << ",\"ly\":" << key.look_y;
+        }
+        out << '}';
+    }
+    out << "]}";
+    return out.str();
+}
+
+std::optional<ClipScript> read_script_json(const std::string_view json, const ClipTarget& target) noexcept {
+    unsigned schema = 0u;
+    if (!parse_json_uint(std::string(json), "schema_version", schema) || schema != kScriptSchemaVersion) {
+        return std::nullopt;
+    }
+    ClipScript script;
+    script.target = target;
+    script.scene = default_record_scene();
+    std::string stage;
+    if (parse_json_string(std::string(json), "stage", stage) && !stage.empty()) {
+        script.scene.stage_id = stage;
+    }
+    parse_json_uint(std::string(json), "scenario", script.scene.scenario);
+    unsigned grand = 0u;
+    if (parse_json_uint(std::string(json), "grand_count", grand) && grand > 0u) {
+        script.scene.grand_count = grand;
+        script.scene.grand_stars = true;
+    }
+    parse_json_uint(std::string(json), "duration_frames", script.duration_frames);
+    const auto parse_float_after = [&](const std::size_t block_at, std::string_view key, float& out) {
+        if (block_at == std::string_view::npos) {
+            return;
+        }
+        const std::string needle = std::string("\"") + std::string(key) + "\":";
+        const std::size_t at = json.find(needle, block_at);
+        const std::size_t block_end = json.find('}', block_at);
+        if (at == std::string_view::npos || (block_end != std::string_view::npos && at > block_end)) {
+            return;
+        }
+        out = std::strtof(json.data() + at + needle.size(), nullptr);
+    };
+    const std::size_t mario_at = json.find("\"mario\":");
+    if (mario_at != std::string_view::npos) {
+        script.mario.set = true;
+        parse_float_after(mario_at, "x", script.mario.x);
+        parse_float_after(mario_at, "y", script.mario.y);
+        parse_float_after(mario_at, "z", script.mario.z);
+        parse_float_after(mario_at, "front_x", script.mario.front_x);
+        parse_float_after(mario_at, "front_y", script.mario.front_y);
+        parse_float_after(mario_at, "front_z", script.mario.front_z);
+    }
+    const std::size_t camera_at = json.find("\"camera\":");
+    if (camera_at != std::string_view::npos) {
+        script.camera.set = true;
+        parse_float_after(camera_at, "eye_x", script.camera.eye_x);
+        parse_float_after(camera_at, "eye_y", script.camera.eye_y);
+        parse_float_after(camera_at, "eye_z", script.camera.eye_z);
+        parse_float_after(camera_at, "forward_x", script.camera.forward_x);
+        parse_float_after(camera_at, "forward_y", script.camera.forward_y);
+        parse_float_after(camera_at, "forward_z", script.camera.forward_z);
+        parse_float_after(camera_at, "up_x", script.camera.up_x);
+        parse_float_after(camera_at, "up_y", script.camera.up_y);
+        parse_float_after(camera_at, "up_z", script.camera.up_z);
+        parse_float_after(camera_at, "orbit_yaw", script.camera.orbit_yaw);
+        parse_float_after(camera_at, "orbit_pitch", script.camera.orbit_pitch);
+        if (json.find("\"orbit_yaw\":", camera_at) != std::string_view::npos &&
+            json.find("\"orbit_yaw\":", camera_at) < json.find('}', camera_at)) {
+            script.camera.has_orbit = true;
+        }
+    }
+    const std::size_t keys_at = json.find("\"keys\":");
+    if (keys_at != std::string_view::npos) {
+        std::size_t i = keys_at;
+        while ((i = json.find("\"f\":", i)) != std::string_view::npos) {
+            InputKeyframe key;
+            key.frame = static_cast<std::uint32_t>(std::strtoul(json.data() + i + 4u, nullptr, 10));
+            const std::size_t b = json.find("\"b\":", i);
+            const std::size_t sx = json.find("\"sx\":", i);
+            const std::size_t sy = json.find("\"sy\":", i);
+            if (b != std::string_view::npos) {
+                key.buttons = static_cast<std::uint32_t>(std::strtoul(json.data() + b + 4u, nullptr, 10));
+            }
+            if (sx != std::string_view::npos) {
+                key.stick_x = std::strtof(json.data() + sx + 5u, nullptr);
+            }
+            if (sy != std::string_view::npos) {
+                key.stick_y = std::strtof(json.data() + sy + 5u, nullptr);
+            }
+            const std::size_t lx = json.find("\"lx\":", i);
+            if (lx != std::string_view::npos && lx < json.find('}', i)) {
+                key.has_look = true;
+                key.look_x = std::strtof(json.data() + lx + 5u, nullptr);
+                const std::size_t ly = json.find("\"ly\":", i);
+                if (ly != std::string_view::npos) {
+                    key.look_y = std::strtof(json.data() + ly + 5u, nullptr);
+                }
+            }
+            script.keys.push_back(key);
+            i += 4u;
+        }
+    }
+    if (script.duration_frames == 0u || script.keys.empty()) {
+        return std::nullopt;
+    }
+    return script;
+}
+
+std::optional<ClipScript> load_script_file(const std::filesystem::path& path, const ClipTarget& target) noexcept {
+    if (path.empty()) {
+        return std::nullopt;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error)) {
+        return std::nullopt;
+    }
+    std::ifstream in(path);
+    if (!in) {
+        return std::nullopt;
+    }
+    const std::string text((std::istreambuf_iterator<char>(in)), {});
+    return read_script_json(text, target);
 }
 
 galaxy::host::controls::NativeInputScriptOverlay sample_script(const ClipScript& clip, const std::uint64_t frame) noexcept {
@@ -286,6 +548,11 @@ galaxy::host::controls::NativeInputScriptOverlay sample_script(const ClipScript&
     out.buttons.right = (b & NEBULA_EXT_BUTTON_RIGHT) != 0u;
     out.buttons.c = (b & NEBULA_EXT_BUTTON_C) != 0u;
     out.buttons.z = (b & NEBULA_EXT_BUTTON_Z) != 0u;
+    if (held.has_look) {
+        out.has_look = true;
+        out.look_x = held.look_x;
+        out.look_y = held.look_y;
+    }
     return out;
 }
 

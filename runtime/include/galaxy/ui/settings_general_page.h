@@ -73,7 +73,8 @@ enum class GeneralPageAction {
     CancelImport,
     ExportSaves,
     OpenSaveFolder,
-    RecordPreviews
+    RecordPreviews,
+    RecordInputScript
 };
 class GeneralPageHost {
 public:

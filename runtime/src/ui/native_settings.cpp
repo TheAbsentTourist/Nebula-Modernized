@@ -10,7 +10,9 @@
 #include "galaxy/render/host_window.h"
 #include "galaxy/ui/benchmark_menu.h"
 #include "galaxy/ui/hdr_calibration.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/preview_recorder_run.h"
+#include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/preview_recorder_menu.h"
 #include "galaxy/ui/rich_text.h"
 #include "galaxy/launch_args.h"
@@ -756,7 +758,7 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     const RuntimeSettings& b = s_runtime_base;
     // A setting added to RuntimeSettings is drafted here too: these bindings stop compiling until it is.
     [[maybe_unused]] const auto& [mode, audio, text_speed, language, discord_status, button_icons, co_star, menu_text_size, focus_loss, show_fps, orbit_camera,
-                                 steam_controller, modernized_movement] = d;
+                                 steam_controller, modernized_movement, debug_mode] = d;
     [[maybe_unused]] const auto& [master, music, sfx, voice, ambience, cutscene, wiimote_speaker, speakers] = d.audio;
     RuntimeSettings scratch{};
     RuntimeSettings& out = live != nullptr ? *live : scratch;
@@ -783,6 +785,7 @@ unsigned runtime_draft_changes(RuntimeSettings* live) {
     take(d.menu_text_size, b.menu_text_size, out.menu_text_size);
     take(d.focus_loss, b.focus_loss, out.focus_loss);
     take(d.show_fps, b.show_fps, out.show_fps);
+    take(d.debug_mode, b.debug_mode, out.debug_mode);
     take(d.orbit_camera.enabled, b.orbit_camera.enabled, out.orbit_camera.enabled);
     take(d.orbit_camera.look_scale, b.orbit_camera.look_scale, out.orbit_camera.look_scale);
     take(d.orbit_camera.pointer_gain, b.orbit_camera.pointer_gain, out.orbit_camera.pointer_gain);
@@ -2050,7 +2053,10 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // A benchmark runs: its panel has the keys. Escape (a controller's B or Menu, Android's back) stops it; no menu
     // opens over it, and the game, which plays nothing then, gets no key.
     if (galaxy::preview_rec::running()) {
-        if (!was_down && key == VK_ESCAPE) galaxy::preview_rec::request_stop();
+        if (!was_down && key == VK_ESCAPE) {
+            galaxy::preview_input_rec::abort_run();
+            galaxy::preview_rec::abort_run();
+        }
         if (!from_pad) galaxy::host::note_keyboard_input();
         s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
         return true;
@@ -2160,6 +2166,9 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         ((key != VK_F1 &&
           ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
                                             accept)) ||
+         (key != VK_F1 &&
+          ui::preview_input_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key),
+                                                 was_down)) ||
          (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
          mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
@@ -6085,6 +6094,37 @@ public:
         case ui::GeneralPageAction::ExportSaves: start_saves_export(); break;
         case ui::GeneralPageAction::OpenSaveFolder: open_folder_in_explorer(galaxy::save_transfer::game_save_root()); break;
         case ui::GeneralPageAction::RecordPreviews: (void)ui::preview_recorder_menu::request_start(); break;
+        case ui::GeneralPageAction::RecordInputScript: {
+            const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+            const unsigned row = s_native_settings_row.load(std::memory_order_relaxed);
+            const std::vector<SettingsRow> page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
+            const ui::SettingPreviewTarget target =
+                inspector_preview_target(tab, row, page, tab != kControlsTab, {}, s_settings_draft, s_runtime_draft);
+            if (!target.key.empty()) {
+                galaxy::ui::preview_recorder::ClipTarget clip;
+                clip.setting_key = target.key;
+                clip.state = target.state;
+                const auto& m = s_runtime_draft.modernized_movement;
+                if (target.key == "movement.quick_turnaround") {
+                    clip.movement_toggle = &ModernizedMovementSettings::quick_turnaround;
+                    clip.toggle_value = m.quick_turnaround;
+                } else if (target.key == "movement.hip_drop_jump") {
+                    clip.movement_toggle = &ModernizedMovementSettings::hip_drop_jump;
+                    clip.toggle_value = m.hip_drop_jump;
+                } else if (target.key == "movement.faster_hip_drop") {
+                    clip.movement_toggle = &ModernizedMovementSettings::faster_hip_drop;
+                    clip.toggle_value = m.faster_hip_drop;
+                } else if (target.key == "movement.snappier_movement") {
+                    clip.movement_toggle = &ModernizedMovementSettings::snappier_movement;
+                    clip.toggle_value = m.snappier_movement;
+                } else if (target.key == "movement.spin_circle") {
+                    clip.movement_toggle = &ModernizedMovementSettings::spin_circle;
+                    clip.toggle_value = m.spin_circle;
+                }
+                (void)ui::preview_input_recorder_menu::request_start(clip);
+            }
+            break;
+        }
         }
     }
     void step_import_target(unsigned file, int delta) const override {
@@ -7797,6 +7837,7 @@ NativeSettingsView build_native_settings_view() {
         }
     } else if (tab == kModsTab && fill_mod_question_view(view)) {
         // The mod page's ABOUT or REMOVE.
+    } else if (ui::preview_input_recorder_menu::fill(view)) {
     } else if (ui::preview_recorder_menu::fill(view)) {
     } else if (ui::hdr_calibration::fill(view)) {
         // The HDR calibration's steps.
@@ -7855,6 +7896,7 @@ NativeSettingsView build_native_settings_view() {
         reset_inspector_preview();
     }
     fill_screen_view(view);
+    view.scene_live = galaxy::preview_rec::running() || galaxy::preview_input_rec::running();
     return view;
 }
 
@@ -8231,7 +8273,8 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         ui::hdr_calibration::close();
         if (galaxy::preview_rec::running()) {
             if (!native_settings_asking()) {
-                galaxy::preview_rec::request_stop();
+                galaxy::preview_input_rec::abort_run();
+                galaxy::preview_rec::abort_run();
                 (void)handle_native_settings_key(VK_ESCAPE, false, true);
             } else {
                 s_settings_held = true;

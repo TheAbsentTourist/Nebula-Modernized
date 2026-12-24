@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/preview_input_rec_run.h"
+
+#include "galaxy/atomic_file.h"
+#include "galaxy/benchmark_cover.h"
+#include "galaxy/memory_saves.h"
+#include "galaxy/preview_scene_pose.h"
+#include "galaxy/render/render_config.h"
+#include "galaxy/runtime_settings.h"
+#include "galaxy/ui/preview_recorder.h"
+#include "nebula_game_api.h"
+
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+
+namespace galaxy::preview_input_rec {
+namespace {
+
+enum class Phase : unsigned { Reset, Title, Travel, Arrive, Warm, Record, Done };
+
+struct State {
+    Options options;
+    Phase phase = Phase::Travel;
+    std::uint32_t phase_frames = 0u;
+    galaxy::ui::preview_recorder::ClipScript script;
+    std::uint32_t record_frame = 0u;
+    bool arrived = false;
+    bool play = false;
+    bool settings_held = false;
+    render::RenderConfig chosen{};
+    RuntimeSettings runtime{};
+    MemorySaves saves;
+};
+
+State g_state;
+std::mutex g_mutex;
+std::atomic<bool> g_stop{false};
+std::atomic<std::uint32_t> g_resets_asked{0u};
+std::atomic<bool> g_ending{false};
+
+constexpr std::uint32_t kWarmFrames = 45u;
+constexpr std::uint32_t kArriveFrames = 1200u;
+constexpr std::uint32_t kPlayWaitFrames = 2400u;
+
+void hold_settings() {
+    if (g_state.settings_held) return;
+    g_state.settings_held = true;
+    g_state.chosen = render::get_render_config_chosen();
+    g_state.runtime = get_runtime_settings();
+}
+
+void restore_settings() {
+    if (!g_state.settings_held) return;
+    render::set_render_config(g_state.chosen);
+    set_runtime_settings(g_state.runtime);
+    g_state.settings_held = false;
+}
+
+bool save_script() noexcept {
+    g_state.script.duration_frames = g_state.record_frame;
+    const std::filesystem::path path =
+        galaxy::ui::preview_recorder::script_path(g_state.script.target.setting_key, g_state.script.target.state);
+    if (path.empty()) return false;
+    const std::string json = galaxy::ui::preview_recorder::write_script_json(g_state.script);
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    return galaxy::io::write_file_atomically(path, json);
+}
+
+void finish(bool saved) {
+    restore_settings();
+    galaxy::bench::g_cover_level.store(0u, std::memory_order_relaxed);
+    galaxy::preview_scene_pose::clear();
+    g_ending.store(true, std::memory_order_release);
+    g_resets_asked.fetch_add(1u, std::memory_order_release);
+    if (void (*ended)(bool) = g_state.options.ended; ended != nullptr) ended(saved);
+    g_running.store(false, std::memory_order_release);
+    g_stop.store(false, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+bool start(const Options& options) {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (running()) return false;
+    g_state = {};
+    g_state.options = options;
+    g_state.script.target = options.target;
+    g_state.script.scene = galaxy::ui::preview_recorder::default_record_scene();
+    hold_settings();
+    RuntimeSettings settings = get_runtime_settings();
+    galaxy::ui::preview_recorder::apply_movement_toggle(settings, g_state.script.target);
+    set_runtime_settings(settings);
+    g_state.saves.clear();
+    g_state.phase = Phase::Reset;
+    g_resets_asked.store(1u, std::memory_order_release);
+    g_running.store(true, std::memory_order_release);
+    return true;
+}
+
+bool take_reset() noexcept {
+    std::uint32_t asked = g_resets_asked.load(std::memory_order_acquire);
+    while (asked != 0u) {
+        if (g_resets_asked.compare_exchange_weak(asked, asked - 1u, std::memory_order_acq_rel)) return true;
+    }
+    return false;
+}
+
+void reset_done() noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock(g_mutex);
+        if (running() && g_state.phase == Phase::Reset) {
+            g_state.phase = Phase::Title;
+            g_state.phase_frames = 0u;
+            return;
+        }
+        if (!g_ending.exchange(false, std::memory_order_acq_rel)) return;
+    } catch (...) {
+    }
+}
+
+void request_stop() noexcept { g_stop.store(true, std::memory_order_relaxed); }
+
+void abort_run() noexcept {
+    if (!running()) return;
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    finish(false);
+}
+
+int scene_frame(const std::string_view current_stage, char* stage, const std::uint32_t capacity, std::int32_t* star) {
+    if (!running()) return NEBULA_GALAXY_TRAVEL_NONE;
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_stop.load(std::memory_order_relaxed) && g_state.phase != Phase::Done) {
+        finish(save_script());
+        return NEBULA_GALAXY_TRAVEL_NONE;
+    }
+    ++g_state.phase_frames;
+    switch (g_state.phase) {
+    case Phase::Reset:
+        break;
+    case Phase::Title:
+        if (g_state.phase_frames >= 90u) {
+            g_state.phase = Phase::Travel;
+            g_state.phase_frames = 0u;
+        }
+        break;
+    case Phase::Travel: {
+        const char* id = galaxy::ui::preview_recorder::kRecordStageId;
+        const std::size_t len = std::strlen(id);
+        if (capacity <= len) return NEBULA_GALAXY_TRAVEL_NONE;
+        std::memcpy(stage, id, len + 1u);
+        if (star != nullptr) *star = static_cast<std::int32_t>(galaxy::ui::preview_recorder::kRecordGrandStars);
+        g_state.phase = Phase::Arrive;
+        g_state.phase_frames = 0u;
+        g_state.arrived = false;
+        return NEBULA_GALAXY_TRAVEL_GRAND_STARS;
+    }
+    case Phase::Arrive:
+        if (g_state.arrived && g_state.play) {
+            galaxy::ui::preview_recorder::apply_scene_pose(g_state.script);
+            galaxy::ui::preview_recorder::capture_scene_pose(g_state.script);
+            g_state.phase = Phase::Warm;
+            g_state.phase_frames = 0u;
+        } else if (!g_state.arrived && current_stage == galaxy::ui::preview_recorder::kRecordStageId) {
+            g_state.arrived = true;
+        } else if (g_state.phase_frames >= kArriveFrames || g_state.phase_frames >= kPlayWaitFrames) {
+            finish(false);
+        }
+        break;
+    case Phase::Warm:
+        if (g_state.phase_frames >= kWarmFrames) {
+            g_state.phase = Phase::Record;
+            g_state.phase_frames = 0u;
+            g_state.record_frame = 0u;
+            g_state.script.keys.clear();
+        }
+        break;
+    case Phase::Record:
+        ++g_state.record_frame;
+        if (g_state.record_frame >=
+            galaxy::ui::preview_recorder::kFramesPerClip * galaxy::ui::preview_recorder::kCaptureStepInterval) {
+            g_state.phase = Phase::Done;
+            finish(save_script());
+        }
+        break;
+    case Phase::Done:
+        break;
+    }
+    return NEBULA_GALAXY_TRAVEL_NONE;
+}
+
+void note_play(const bool play) noexcept {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.play = play;
+}
+
+void scene_started() noexcept {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_state.phase == Phase::Arrive) {
+        g_state.arrived = true;
+    }
+}
+
+std::int32_t save_request(const int op, const std::string_view name, void* buffer, const std::uint32_t size,
+                          std::uint32_t* length) noexcept {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.saves.request(op, name, buffer, size, length);
+}
+
+void note_player_input(const float stick_x, const float stick_y, const std::uint32_t buttons, const float look_x,
+                       const float look_y, const bool has_look) noexcept {
+    if (!running()) return;
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_state.phase != Phase::Record) return;
+    galaxy::ui::preview_recorder::InputKeyframe key;
+    key.frame = g_state.record_frame;
+    key.stick_x = stick_x;
+    key.stick_y = stick_y;
+    key.buttons = buttons;
+    key.has_look = has_look;
+    key.look_x = look_x;
+    key.look_y = look_y;
+    g_state.script.keys.push_back(key);
+}
+
+bool live_status(std::string& line) noexcept {
+    if (!running()) return false;
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    line = "Recording inputs · " + g_state.script.target.setting_key + " (" + g_state.script.target.state + ") · Esc to save";
+    return true;
+}
+
+}  // namespace galaxy::preview_input_rec

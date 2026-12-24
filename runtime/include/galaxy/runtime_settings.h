@@ -121,6 +121,8 @@ struct RuntimeSettings {
     OrbitCameraSettings orbit_camera{};
     SteamControllerSettings steam_controller{};
     ModernizedMovementSettings modernized_movement{};
+    // User-facing diagnostics (runtime_settings.ini debug_mode); not launch_args().dev_mode.
+    bool debug_mode = false;
 
     friend bool operator==(const RuntimeSettings&, const RuntimeSettings&) = default;
 };
