@@ -2,6 +2,8 @@
 
 #include "galaxy/render_api.h"
 
+#include "galaxy/render/video_memory_snapshot.h"
+
 #include <atomic>
 
 #include "galaxy/render/render_core.h"
@@ -117,7 +119,15 @@ std::size_t gpu_pass_times(GpuPassTime* out, std::size_t capacity) noexcept {
 }
 
 bool video_memory(std::uint64_t& usage, std::uint64_t& budget) noexcept {
-    return backend().video_memory(usage, budget);
+    const bool ok = backend().video_memory(usage, budget);
+    if (ok) {
+        publish_video_memory_snapshot(usage, budget, true);
+    }
+    return ok;
+}
+
+VideoMemorySnapshot cached_video_memory() noexcept {
+    return cached_video_memory_snapshot();
 }
 
 std::uint64_t pictures_made() noexcept {

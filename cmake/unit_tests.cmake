@@ -236,6 +236,10 @@ galaxy_test(galaxy_temporal_hold_tests SOURCES ${render_src}/temporal_hold_tests
 galaxy_test(galaxy_scene_camera_clock_tests SOURCES ${render_src}/scene_camera_clock_tests.cpp)
 # The renderers' video memory read: at most every 100 ms, at once when the budget moved (P-011).
 galaxy_test(galaxy_video_memory_reading_tests SOURCES ${render_src}/video_memory_reading_tests.cpp)
+galaxy_test(galaxy_video_memory_snapshot_tests SOURCES ${render_src}/video_memory_snapshot_tests.cpp
+    ${render_src}/video_memory_snapshot.cpp)
+galaxy_test(galaxy_setting_previews_tests SOURCES ${rt}/ui/setting_previews_tests.cpp ${rt}/ui/setting_previews.cpp
+    LIBS galaxy_runtime_settings)
 # The game thread's place in the render queue (header-only).
 galaxy_test(galaxy_render_queue_tests SOURCES ${render_src}/render_queue_tests.cpp)
 # The vsync grid the Android and Apple display clocks run the game's frames on (header-only).
