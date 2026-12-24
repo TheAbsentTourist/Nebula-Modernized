@@ -62,7 +62,11 @@ GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& 
 
     std::uint8_t pointing = 0;
     if (pointerPlayContext(query, pointer_held)) {
-        pointing = raw.pointer_on != 0u ? raw.pointer_on : 1u;
+        if (raw.pointer_on != 0u) {
+            pointing = raw.pointer_on;
+        } else if (query.menu_pointer_cursor) {
+            pointing = 1u;
+        }
     }
     out.pointer_on = pointing;
     return out;

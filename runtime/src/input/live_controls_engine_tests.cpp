@@ -247,6 +247,94 @@ void host_controls_and_device_motion() {
 }
 // A resting mouse pointer hides in play after kMouseHideSeconds, and never over the host's menus: the game under them may
 // report no mode (-1, read as play), and the player points at the menu with it.
+void menu_controller_hides_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.host_menu = true;
+    for (int i = 0; i < 8; ++i) {
+        host.advance();
+        auto result = engine.sample(frame, host);
+        check(!result.input.pointer_on, i == 0 ? "controller navigation hides the host menu pointer at once"
+                                               : "host menu pointer stays off on controller");
+    }
+    frame.host_menu = false;
+    frame.context = PlayContext::Menu;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(!result.input.pointer_on && result.pointer_owner == PointerSource::Stick,
+          "in-game menus hide the stick-owned menu pointer too");
+}
+
+void menu_mouse_keeps_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_keyboard = true;
+    frame.allow_absolute_pointer = true;
+    frame.host_menu = true;
+    host.state.polled = true;
+    host.state.absolute_valid = true;
+    host.state.inside_client = true;
+    host.state.raw_motion = true;
+    host.state.projected = {0.15f, -0.1f, true};
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse,
+          "mouse keeps the menu pointer over host menus");
+}
+
+void menu_mouse_then_pad_button_hides_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_keyboard = true;
+    frame.use_pads = true;
+    frame.allow_absolute_pointer = true;
+    frame.host_menu = true;
+    frame.pads = std::span(&pad, 1);
+    host.state.polled = true;
+    host.state.absolute_valid = true;
+    host.state.inside_client = true;
+    host.state.raw_motion = true;
+    host.state.projected = {0.2f, 0.05f, true};
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse, "mouse move shows the menu pointer");
+    host.state.raw_motion = false;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on, "resting mouse keeps the menu pointer before pad input");
+    pad.sample.buttons = pad::bit(pad::kSouthBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.pointer_on, "a pad button hides the menu pointer while the mouse rests");
+    pad.sample.buttons = 0u;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.pointer_on, "releasing the pad button keeps the menu pointer hidden");
+    host.state.raw_motion = true;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse,
+          "moving the mouse again shows the menu pointer");
+}
+
 void resting_mouse_over_host_menu() {
     auto config = default_controls_config();
     for (const bool menu : {false, true}) {
@@ -276,7 +364,11 @@ void no_look_no_host_work() {
 int main() {
     try {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
-        no_look_no_host_work(); resting_mouse_over_host_menu();
+        no_look_no_host_work();
+        menu_controller_hides_pointer();
+        menu_mouse_keeps_pointer();
+        menu_mouse_then_pad_button_hides_pointer();
+        resting_mouse_over_host_menu();
         std::cout << "live controls families, mouse, motion, context, host controls and independent state passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

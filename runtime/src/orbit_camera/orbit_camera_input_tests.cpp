@@ -130,13 +130,44 @@ void pause_menu_pointer_on_without_raw_on() {
     query.holds_player = true;
     query.menu_active = true;
     query.star_pointer_mode = 2;
+    query.menu_pointer_cursor = true;
     MenuInjectState state{};
     GameControls raw{};
     raw.pointer_on = 0;
     raw.pointer_x = 0.3f;
     raw.pointer_y = -0.2f;
     GameControls out = injectMenuOrRaw(state, query, false, false, raw);
-    check(out.pointer_on == 1, "pause menu forces pointer on");
+    check(out.pointer_on == 1, "pause menu forces pointer on for mouse and keyboard");
+}
+
+void pause_menu_controller_hides_pointer_without_raw_on() {
+    PointerContextQuery query{};
+    query.holds_player = true;
+    query.menu_active = true;
+    query.star_pointer_mode = 2;
+    query.menu_pointer_cursor = false;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 0, "pause menu hides pointer for controller navigation");
+}
+
+void pause_menu_controller_then_mouse_pointer() {
+    PointerContextQuery query{};
+    query.holds_player = true;
+    query.menu_active = true;
+    query.star_pointer_mode = 2;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    query.menu_pointer_cursor = false;
+    check(injectMenuOrRaw(state, query, false, false, raw).pointer_on == 0,
+          "switching to controller hides the injected menu pointer");
+    raw.pointer_on = 1;
+    query.menu_pointer_cursor = true;
+    check(injectMenuOrRaw(state, query, false, false, raw).pointer_on == 1,
+          "switching back to mouse shows the menu pointer");
 }
 
 void aim_uses_integrated_pointer_not_host_pin() {
@@ -159,6 +190,7 @@ void pause_menu_forces_pointer_with_menu_active() {
     query.holds_player = true;
     query.menu_active = true;
     query.star_pointer_mode = 25;
+    query.menu_pointer_cursor = true;
     MenuInjectState state{};
     GameControls raw{};
     raw.pointer_on = 0;
@@ -306,6 +338,8 @@ int main() {
         inject_menu_pointer_on();
         file_select_no_player_pointer_on();
         pause_menu_pointer_on_without_raw_on();
+        pause_menu_controller_hides_pointer_without_raw_on();
+        pause_menu_controller_then_mouse_pointer();
         aim_uses_integrated_pointer_not_host_pin();
         pause_menu_forces_pointer_with_menu_active();
         unfocused_not_menu();

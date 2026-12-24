@@ -29,6 +29,8 @@ struct PointerContextQuery {
     std::int32_t star_pointer_mode = 25;
     bool star_piece_target = false;
     bool mario_launcher = false;
+    // Mouse, keyboard pointer keys, or a real Wii Remote: the menu Star Pointer cursor may show when pointer_on is off.
+    bool menu_pointer_cursor = true;
 };
 
 [[nodiscard]] bool pointerMenuContext(const PointerContextQuery& query) noexcept;

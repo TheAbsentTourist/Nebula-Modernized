@@ -6,6 +6,7 @@
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render/present_pointer.h"
 #include "galaxy/runtime_settings.h"
+#include "galaxy/wiimote_hid.h"
 #include "nebula_frame_list.h"
 #include <algorithm>
 #include <array>
@@ -659,8 +660,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                      owner == galaxy::input::PointerSource::Touch)) pointer_active = false;
     // A connected controller keeps the pointer on screen until the mouse
     // owns it.
+    const bool menu_star_screen =
+        galaxy::input::menu_star_pointer_screen(frame.host_menu, play_context);
     if (!pointer_active && use_pads && owner != galaxy::input::PointerSource::Mouse &&
-        owner != galaxy::input::PointerSource::Gyro) {
+        owner != galaxy::input::PointerSource::Gyro && !menu_star_screen) {
         pointer_active = true;
     }
     // Still-pointer hiding (pointer_control.h PointerRestHide): a hidden gyro
@@ -697,6 +700,31 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                                  mouse_moved || mouse_button_held, now_us)) {
         pointer_active = false;
     }
+    bool menu_pointer_cursor = true;
+    if (!menu_star_screen) {
+        s_menu_pointer_pad_suppressed = false;
+    } else {
+        const bool pointer_device_active =
+            mouse_moved || mouse_button_held || activity.keys;
+        if (galaxy::host::real_wiimote_in_use()) {
+            s_menu_pointer_pad_suppressed = false;
+        } else if (pointer_device_active) {
+            s_menu_pointer_pad_suppressed = false;
+        } else if (use_pads) {
+            for (const LivePad& pad : live_pads) {
+                if (pad.sample.connected && pad_has_input(pad.sample)) {
+                    s_menu_pointer_pad_suppressed = true;
+                    break;
+                }
+            }
+        }
+        menu_pointer_cursor = !s_menu_pointer_pad_suppressed &&
+                              galaxy::input::menu_star_pointer_cursor_visible(owner,
+                                                                                galaxy::host::real_wiimote_in_use());
+        if (!menu_pointer_cursor) {
+            pointer_active = false;
+        }
+    }
     if (look_holding) {
         s_pointer_x = 0.0f;
         s_pointer_y = 0.0f;
@@ -711,6 +739,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     }
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
     result.pointer_owner = owner;
+    result.menu_pointer_cursor = menu_pointer_cursor;
     {
         PresentState state;
         state.x = s_pointer_x;

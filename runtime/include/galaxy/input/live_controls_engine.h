@@ -121,6 +121,8 @@ struct LiveControlsResult {
     bool frame_look = false;
     float frame_look_yaw_deg = 0.0f;
     float frame_look_pitch_deg = 0.0f;
+    // Menu screens only: mouse, keys, or a real Wii Remote may force the Star Pointer cursor (orbit inject).
+    bool menu_pointer_cursor = true;
 };
 class LiveControlsEngine {
 public:
@@ -154,5 +156,6 @@ private:
     galaxy::input::tilt::Tilt s_tilt{};
     bool s_previous_shake = false;
     bool s_device_input_suspended = false;
+    bool s_menu_pointer_pad_suppressed = false;
 };
 }  // namespace galaxy::host::controls
