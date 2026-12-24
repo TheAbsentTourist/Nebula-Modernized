@@ -687,6 +687,7 @@ endif()
 galaxy_test(galaxy_inflate_chunk_tests SOURCES ${rt}/inflate_chunk_tests.cpp LIBS nebula_zinflate)
 # The settings menu's view per page: the same rows on every ask, and an ask's time (P-088).
 galaxy_test(galaxy_native_settings_view_tests SOURCES ${rt}/ui/native_settings_view_tests.cpp LIBS galaxy_render)
+galaxy_test(galaxy_controls_settings_layout_tests SOURCES ${rt}/ui/controls_settings_layout_tests.cpp LIBS galaxy_render)
 # The MODS page with Dev Mode's toolkit: its row, the mod it stands in for, and its page without REMOVE or BLOCK.
 galaxy_test(galaxy_native_settings_mods_tests SOURCES ${rt}/ui/native_settings_mods_tests.cpp LIBS galaxy_render)
 target_compile_definitions(galaxy_native_settings_mods_tests PRIVATE MODS_FIXTURES_DIR="${galaxy_root}/runtime/tests")

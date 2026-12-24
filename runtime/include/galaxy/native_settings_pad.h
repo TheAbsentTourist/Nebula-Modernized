@@ -86,10 +86,12 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
                                                       bool unified_pointer) noexcept {
     motion.axes[0] = 0.0f;
     motion.axes[1] = 0.0f;
+    motion.axes[2] = 0.0f;
+    motion.axes[3] = 0.0f;
     if (unified_pointer) {
         return;
     }
-    motion.axes[2] = motion.axes[3] = motion.axes[4] = motion.axes[5] = 0.0f;
+    motion.axes[4] = motion.axes[5] = 0.0f;
     motion.gyro_x = motion.gyro_y = 0.0f;
     motion.touch_dx = motion.touch_dy = 0.0f;
     motion.shake_remote = motion.shake_nunchuk = false;

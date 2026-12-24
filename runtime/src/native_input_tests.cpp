@@ -181,8 +181,8 @@ bool settings_pad_unified_pointer_routing() {
     neutralize_native_settings_overlay_motion(motion, true);
     ok &= expect_close(motion.axes[0], 0.0f, 1e-6f, "unified motion: left stick X cleared") &&
            expect_close(motion.axes[1], 0.0f, 1e-6f, "unified motion: left stick Y cleared") &&
-           expect_close(motion.axes[2], 0.8f, 1e-6f, "unified motion: right stick X kept") &&
-           expect_close(motion.axes[3], -0.7f, 1e-6f, "unified motion: right stick Y kept") &&
+           expect_close(motion.axes[2], 0.0f, 1e-6f, "unified motion: right stick X cleared for settings scroll") &&
+           expect_close(motion.axes[3], 0.0f, 1e-6f, "unified motion: right stick Y cleared for settings scroll") &&
            expect_close(motion.gyro_x, 0.11f, 1e-6f, "unified motion: gyro X kept") &&
            expect_close(motion.gyro_y, -0.22f, 1e-6f, "unified motion: gyro Y kept") &&
            expect_close(motion.touch_dx, 3.0f, 1e-6f, "unified motion: touch dx kept") &&

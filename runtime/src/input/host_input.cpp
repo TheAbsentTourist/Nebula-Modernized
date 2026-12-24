@@ -17,6 +17,8 @@
 #include "galaxy/input/key_positions_win32.h"
 #include "galaxy/input/keyboard_state.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/ui/controls_settings_layout.h"
+#include "galaxy/render/host_window.h"
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
 #include "galaxy/rumble.h"
@@ -793,9 +795,11 @@ void attach_dsu_motion(std::span<LivePad> pads) {
 
 bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) {
     static std::uint16_t s_capture_hold = 0u;
+    static std::uint64_t s_right_stick_scroll_ms = 0u;
     std::uint16_t word = 0u;
     float stick_x = 0.0f;
     float stick_y = 0.0f;
+    float right_stick_y = 0.0f;
     for (const LivePad& pad : pads) {
         if (!pad.sample.connected) {
             continue;
@@ -804,6 +808,7 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
             word | galaxy::input::settings_pad_buttons(pad.sample.scheme, pad.sample.buttons));
         if (std::fabs(pad.sample.axes[0]) > std::fabs(stick_x)) stick_x = pad.sample.axes[0];
         if (std::fabs(pad.sample.axes[1]) > std::fabs(stick_y)) stick_y = pad.sample.axes[1];
+        if (std::fabs(pad.sample.axes[3]) > std::fabs(right_stick_y)) right_stick_y = pad.sample.axes[3];
     }
     // A capture's press stays away from the overlay's navigation until it is
     // released, and while capturing the pad reaches neither overlay nor game.
@@ -824,6 +829,19 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         return false;
     }
     const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
+    const NativeSettingsVisibleProvider overlay_visible =
+        g_native_settings_visible.load(std::memory_order_acquire);
+    const bool settings_overlay_open = overlay_visible != nullptr && overlay_visible();
+    if (settings_overlay_open && !capture_finished && g_binding_capture_armed.load(std::memory_order_acquire) == 0u) {
+        const float wheel = galaxy::ui::settings_pad_scroll::right_stick_wheel_delta(
+            right_stick_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
+        if (wheel != 0.0f) {
+            galaxy::render::host_window::pointer_wheel.fetch_add(static_cast<std::int32_t>(std::lround(wheel)),
+                                                                 std::memory_order_relaxed);
+        }
+    } else {
+        s_right_stick_scroll_ms = 0u;
+    }
     std::uint16_t game_word = word;
     const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y) || hold_neutral;
     for (LivePad& pad : pads) {
