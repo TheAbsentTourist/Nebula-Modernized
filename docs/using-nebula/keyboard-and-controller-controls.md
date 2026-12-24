@@ -134,7 +134,7 @@ Press R (Switch), R1 or RB (PlayStation, Steam), the right stick click (Xbox) or
 
 ### Hiding a still pointer
 
-A controller pointer that stays within `pointer_hide_radius` of one place for `pointer_hide_seconds` disappears, as in the Switch release. The defaults are 0.12 (2.4 degrees of turn) and 4 seconds. Hand tremor inside the radius does not restart the timer.
+A controller pointer that stays within `pointer_hide_radius` of one place for `pointer_hide_seconds` disappears, as in the Switch release. The defaults are 0.12 (2.4 degrees of turn) and 1 second. Hand tremor inside the radius does not restart the timer.
 
 * A hidden gyro pointer comes back only with the recenter button, at the center.
 * A hidden stick pointer also comes back when you push the stick.
@@ -336,7 +336,7 @@ When Nebula loads a file with an older `controls_version`, it updates the file: 
 | `motion` | Gyro controllers | `off`, `remote` or `nunchuk`: which Wii controller the controller's motion acts as | `remote` |
 | `pointer_deadzone` | Every scheme | `0` to `0.5` of full tilt, measured around the center | Xbox: `0.27`. Other controllers: `0.12`. |
 | `pointer_hide_radius` | Controllers | `0` to `0.5` pointer units (2 is the picture width) | `0.12` |
-| `pointer_hide_seconds` | Controllers | `0` to `60` seconds. `0` never hides the pointer. | `4` |
+| `pointer_hide_seconds` | Controllers | `0` to `60` seconds. `0` never hides the pointer. | `1` |
 | `pointer_speed` | Every scheme | `0.2` to `6.0` pointer units each second at full tilt (2 is the picture width) | Keyboard: `1.6`. Controllers: `2.4`. |
 | `rumble` | Controllers | `10` to `100` percent, in steps of 10 | `50` |
 | `shake_sensitivity` | Gyro controllers | `1` (hard shake) to `5` (light shake) | `3` |
