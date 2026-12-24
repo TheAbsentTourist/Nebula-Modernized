@@ -98,23 +98,9 @@ namespace {
 
     using galaxy::modernized::OdysseyGroundBrakePhase;
     using galaxy::modernized::OdysseyGroundBrakeState;
-    using galaxy::modernized::OdysseyGroundBrakeStepInput;
     using galaxy::modernized::OdysseyMidairQuickturnState;
     using galaxy::modernized::reset_odyssey_ground_brake;
     using galaxy::modernized::reset_odyssey_midair_quickturn;
-
-    void loadOdysseyGroundBrakeState(const Mario& mario, OdysseyGroundBrakeState& state) {
-        state.phase = static_cast<OdysseyGroundBrakePhase>(mario.mModernizedOdysseyBrakePhase);
-        state.entrySpeed = mario.mModernizedOdysseyBrakeEntrySpeed;
-        state.turnResumeSpeed = mario.mModernizedOdysseyTurnResumeSpeed;
-        if (state.phase == OdysseyGroundBrakePhase::Idle) {
-            state.postFlipLockoutFrames = mario.mModernizedOdysseyBrakePhaseFrame;
-            state.phaseFrame = 0u;
-        } else {
-            state.phaseFrame = mario.mModernizedOdysseyBrakePhaseFrame;
-            state.postFlipLockoutFrames = 0u;
-        }
-    }
 
     void storeOdysseyGroundBrakeState(Mario& mario, const OdysseyGroundBrakeState& state) {
         mario.mModernizedOdysseyBrakePhase = static_cast<u8>(state.phase);
@@ -125,11 +111,6 @@ namespace {
         }
         mario.mModernizedOdysseyBrakeEntrySpeed = state.entrySpeed;
         mario.mModernizedOdysseyTurnResumeSpeed = state.turnResumeSpeed;
-    }
-
-    void loadMidairQuickturnState(const Mario& mario, OdysseyMidairQuickturnState& state) {
-        state.rotation_sign = mario.mModernizedAirQuickturnRotationSign;
-        state.rotated_this_frame_deg = mario.mModernizedAirQuickturnRotatedDeg;
     }
 
     void storeMidairQuickturnState(Mario& mario, const OdysseyMidairQuickturnState& state) {

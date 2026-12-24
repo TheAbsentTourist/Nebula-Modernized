@@ -22,7 +22,7 @@ inline constexpr float kDegToRad = kPi / 180.0f;
 
 inline std::uint16_t scale_turnaround_frames(std::uint16_t vanilla_frames) {
     const float scaled = static_cast<float>(vanilla_frames) * kQuickTurnaroundDurationScale;
-    const auto rounded = static_cast<std::uint16_t>(std::lround(scaled));
+    const auto rounded = static_cast<std::uint16_t>(scaled > 0.0f ? (scaled + 0.5f) : 0.0f);
     return rounded < 1u ? static_cast<std::uint16_t>(1u) : rounded;
 }
 
