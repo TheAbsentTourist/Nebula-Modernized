@@ -63,7 +63,7 @@ struct EndedProbe {
     bool running_before_ended = false;
     bool run_mutex_free_in_ended = false;
     bool live_progress_in_ended = true;
-    bool abort_reentrant_in_ended = true;
+    unsigned ended_call_count = 0u;
     bool hold_thread_locked = false;
 };
 [[nodiscard]] bool probe_abort_unlocks_before_ended(EndedProbe& out) noexcept;

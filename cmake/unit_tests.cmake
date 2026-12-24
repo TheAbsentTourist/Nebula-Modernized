@@ -245,7 +245,7 @@ galaxy_test(galaxy_preview_recorder_tests SOURCES ${rt}/ui/preview_recorder_test
     LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_preview_recorder_run_deadlock_tests SOURCES ${rt}/preview_recorder_run_deadlock_tests.cpp
     ${rt}/preview_recorder_run.cpp ${rt}/preview_input_rec_run.cpp ${rt}/ui/preview_recorder.cpp
-    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp ${rt}/memory_saves.cpp
+    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
     ${rt}/preview_recorder_run_test_stubs.cpp
     LIBS galaxy_runtime_settings)
 target_compile_definitions(galaxy_preview_recorder_run_deadlock_tests PRIVATE NEBULA_PREVIEW_RECORDER_RUN_TESTING)

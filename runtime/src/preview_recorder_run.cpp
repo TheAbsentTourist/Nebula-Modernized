@@ -340,6 +340,10 @@ void abort_run() noexcept {
     }
     try {
         std::unique_lock<std::mutex> lock(g_mutex);
+        if (!g_running.load(std::memory_order_relaxed) ||
+            g_finishing.load(std::memory_order_acquire)) {
+            return;
+        }
         g_stop_asked.store(true, std::memory_order_relaxed);
         finish_run(lock, false);
     } catch (...) {
@@ -411,6 +415,9 @@ void reset_done() noexcept {
 int scene_frame(std::string_view current_stage, char* stage, std::uint32_t capacity, std::int32_t* star) {
     if (!running()) return NEBULA_GALAXY_TRAVEL_NONE;
     std::unique_lock<std::mutex> lock(g_mutex);
+    if (!g_running.load(std::memory_order_relaxed) || g_finishing.load(std::memory_order_acquire)) {
+        return NEBULA_GALAXY_TRAVEL_NONE;
+    }
     Run& r = g_run;
     if (!r.configured) {
         r.configured = true;
@@ -585,6 +592,10 @@ void at_exit() noexcept {
     if (!running()) return;
     try {
         std::unique_lock<std::mutex> lock(g_mutex);
+        if (!g_running.load(std::memory_order_relaxed) ||
+            g_finishing.load(std::memory_order_acquire)) {
+            return;
+        }
         g_stop_asked.store(true, std::memory_order_relaxed);
         finish_run(lock, false);
     } catch (...) {
@@ -593,28 +604,39 @@ void at_exit() noexcept {
 
 #if defined(NEBULA_PREVIEW_RECORDER_RUN_TESTING)
 namespace testing {
+namespace {
+
+EndedProbe* g_probe_out = nullptr;
+std::atomic<unsigned> g_ended_call_count{0u};
+
+void probe_preview_rec_ended(bool /*complete*/) noexcept {
+    if (g_probe_out != nullptr) {
+        g_probe_out->running_before_ended = running();
+        g_probe_out->run_mutex_free_in_ended = g_mutex.try_lock();
+        if (g_probe_out->run_mutex_free_in_ended) {
+            g_mutex.unlock();
+        }
+        LiveProgress progress;
+        g_probe_out->live_progress_in_ended = live_progress(progress);
+    }
+    g_ended_call_count.fetch_add(1u, std::memory_order_relaxed);
+    abort_run();
+}
+
+}  // namespace
 
 bool probe_abort_unlocks_before_ended(EndedProbe& out) noexcept {
     out = {};
     if (running()) {
         return false;
     }
-    std::atomic<bool> ended_ran{false};
+    g_probe_out = &out;
+    g_ended_call_count.store(0u, std::memory_order_relaxed);
     Options options;
     options.here = false;
-    options.ended = [&out, &ended_ran](bool) {
-        out.running_before_ended = running();
-        out.run_mutex_free_in_ended = g_mutex.try_lock();
-        if (out.run_mutex_free_in_ended) {
-            g_mutex.unlock();
-        }
-        LiveProgress progress;
-        out.live_progress_in_ended = live_progress(progress);
-        out.abort_reentrant_in_ended = false;
-        abort_run();
-        ended_ran.store(true, std::memory_order_release);
-    };
+    options.ended = probe_preview_rec_ended;
     if (!start(options)) {
+        g_probe_out = nullptr;
         return false;
     }
     std::thread hold_run_mutex([&out]() {
@@ -624,8 +646,10 @@ bool probe_abort_unlocks_before_ended(EndedProbe& out) noexcept {
     });
     abort_run();
     hold_run_mutex.join();
-    return ended_ran.load(std::memory_order_acquire) && !out.running_before_ended && out.run_mutex_free_in_ended &&
-           !out.live_progress_in_ended && !out.abort_reentrant_in_ended;
+    out.ended_call_count = g_ended_call_count.load(std::memory_order_acquire);
+    g_probe_out = nullptr;
+    return out.ended_call_count == 1u && !out.running_before_ended && out.run_mutex_free_in_ended &&
+           !out.live_progress_in_ended;
 }
 
 }  // namespace testing
