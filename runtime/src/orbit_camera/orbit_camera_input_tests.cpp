@@ -197,6 +197,19 @@ void pause_menu_pointer_on_without_raw_on() {
     check(out.pointer_on == 1, "pause menu forces pointer on for mouse and keyboard");
 }
 
+void file_select_idle_inject_respects_hidden_cursor() {
+    PointerContextQuery query{};
+    query.holds_player = false;
+    query.star_pointer_mode = orbit_input::kStarPointerModeFileSelect;
+    query.menu_pointer_cursor = false;
+    MenuInjectState state{};
+    GameControls raw{};
+    raw.pointer_on = 0;
+    raw.pointer_x = 0.42f;
+    GameControls out = injectMenuOrRaw(state, query, false, false, raw);
+    check(out.pointer_on == 0, "file select idle keeps pointer off when menu inject cursor is cleared");
+}
+
 void pause_menu_controller_hides_pointer_without_raw_on() {
     PointerContextQuery query{};
     query.holds_player = true;
@@ -398,6 +411,7 @@ int main() {
         inject_menu_pointer_on();
         file_select_menu_stick_pointer();
         file_select_no_player_pointer_on();
+        file_select_idle_inject_respects_hidden_cursor();
         pause_menu_pointer_on_without_raw_on();
         pause_menu_controller_hides_pointer_without_raw_on();
         pause_menu_controller_then_mouse_pointer();

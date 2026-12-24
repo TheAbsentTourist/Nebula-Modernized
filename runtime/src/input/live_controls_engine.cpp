@@ -704,9 +704,6 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
             (owner == galaxy::input::PointerSource::Touch && activity.touch),
         owner == galaxy::input::PointerSource::Gyro,
         pointer_hide_seconds, pointer_hide_radius);
-    if (rest_hidden) {
-        pointer_active = false;
-    }
     const bool driving_steam =
         s_driving_pad != kDrivingNone && s_driving_pad != kDrivingKeyboard &&
         static_cast<galaxy::input::ControlScheme>((s_driving_pad >> 32u) & 0xFFu) ==
@@ -767,6 +764,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     }
     if (galaxy::preview_rec::hides_scene_overlays()) {
         pointer_active = false;
+    }
+    // Orbit look and scripted pointers run above; rest-hide wins so an idle controller pointer stays off (and orbit
+    // menu inject must not resurrect it from menu_pointer_cursor on file select).
+    if (rest_hidden) {
+        pointer_active = false;
+        menu_pointer_cursor = false;
     }
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
     result.pointer_owner = owner;
