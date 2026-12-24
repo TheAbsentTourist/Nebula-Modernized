@@ -99,10 +99,10 @@ void test_midair_quickturn() {
     check(odyssey_midair_quickturn_angle_exceeded(135.0f), "135° at midair threshold");
 
     OdysseyMidairQuickturnState state{};
-    const float first = odyssey_midair_quickturn_rotation_deg(state, true, 160.0f, 1.0f);
+    const float first = odyssey_midair_quickturn_rotation_deg(state, true, 160.0f, 1.0f, false);
     check(std::fabs(first - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "25°/frame on threshold exceed");
 
-    const float cont = odyssey_midair_quickturn_rotation_deg(state, true, 120.0f, 1.0f);
+    const float cont = odyssey_midair_quickturn_rotation_deg(state, true, 120.0f, 1.0f, false);
     check(std::fabs(cont - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f,
           "continuation while prior rotation exceeded 3°");
     check(kSmoMidairQuickturnContinuationMinDeg == 3.0f, "continuation min degrees documented");
@@ -114,7 +114,7 @@ void test_midair_180_finishes_and_neutral_stops() {
     float total_rotated = 0.0f;
     int max_frames = 32;
     while (remaining > 0.5f && max_frames-- > 0) {
-        const float step = odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f);
+        const float step = odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f, false);
         if (step == 0.0f) {
             break;
         }
@@ -123,13 +123,33 @@ void test_midair_180_finishes_and_neutral_stops() {
     }
     check(remaining <= 0.5f, "180° quickturn reaches alignment");
     check(total_rotated <= 180.0f + 0.5f, "quickturn does not overshoot stick bearing");
-    check(odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f) == 0.0f, "no rotation once aligned");
+    check(odyssey_midair_quickturn_rotation_deg(state, true, remaining, 1.0f, false) == 0.0f, "no rotation once aligned");
     check(state.rotation_sign == 0, "quickturn state cleared when aligned");
 
     reset_odyssey_midair_quickturn(state);
-    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 1.0f);
-    check(odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f) == 0.0f, "neutral stick stops quickturn");
+    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 1.0f, false);
+    check(odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, true) == 0.0f, "neutral stick stops quickturn");
     check(state.rotation_sign == 0, "quickturn state cleared on neutral stick");
+}
+
+void test_midair_exact_180_zero_cross() {
+    OdysseyMidairQuickturnState state{};
+    const float start =
+        odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
+    check(std::fabs(start - kSmoMidairQuickturnDegreesPerFrame) < 1.0e-5f, "exact 180° with zero cross starts quickturn");
+    check(state.rotation_sign == 1, "default tiebreak rotation is clockwise when cross is zero");
+
+    reset_odyssey_midair_quickturn(state);
+    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
+    state.rotation_sign = -1;
+    const float keep = odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
+    check(keep < 0.0f, "zero cross keeps existing rotation sign");
+
+    reset_odyssey_midair_quickturn(state);
+    (void)odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, false);
+    check(odyssey_midair_quickturn_rotation_deg(state, true, 180.0f, 0.0f, true) == 0.0f,
+          "zero cross with neutral stick does not quickturn");
+    check(state.rotation_sign == 0, "neutral stick clears state after active quickturn");
 }
 
 void test_toggle_off_vanilla_path_helpers() {
@@ -148,6 +168,7 @@ int main() {
         test_turn_timing_and_resume();
         test_midair_quickturn();
         test_midair_180_finishes_and_neutral_stops();
+        test_midair_exact_180_zero_cross();
         test_toggle_off_vanilla_path_helpers();
         std::cout << "nebula_modernized_odyssey_quick_turnaround_tests: passed\n";
         return 0;

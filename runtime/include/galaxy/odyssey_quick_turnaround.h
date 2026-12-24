@@ -231,9 +231,32 @@ inline float odyssey_midair_quickturn_step_clamped(float stick_vs_facing_deg, fl
     return std::min(step_deg, stick_vs_facing_deg);
 }
 
+inline std::int8_t odyssey_midair_quickturn_desired_sign(OdysseyMidairQuickturnState& state, float stick_cross_sign,
+                                                        float stick_vs_facing_deg, bool stick_neutral) {
+    if (stick_neutral) {
+        return 0;
+    }
+    if (stick_cross_sign > 0.0f) {
+        return 1;
+    }
+    if (stick_cross_sign < 0.0f) {
+        return -1;
+    }
+    // WASD straight back: stick on but front×moveDir cross is zero — pick a stable spin axis.
+    if (odyssey_midair_quickturn_angle_exceeded(stick_vs_facing_deg)) {
+        return state.rotation_sign != 0 ? state.rotation_sign : 1;
+    }
+    return 0;
+}
+
 inline float odyssey_midair_quickturn_rotation_deg(OdysseyMidairQuickturnState& state, bool feature_enabled,
-                                                   float stick_vs_facing_deg, float stick_cross_sign) {
+                                                   float stick_vs_facing_deg, float stick_cross_sign, bool stick_neutral) {
     if (!feature_enabled) {
+        reset_odyssey_midair_quickturn(state);
+        return 0.0f;
+    }
+
+    if (stick_neutral) {
         reset_odyssey_midair_quickturn(state);
         return 0.0f;
     }
@@ -243,7 +266,8 @@ inline float odyssey_midair_quickturn_rotation_deg(OdysseyMidairQuickturnState& 
         return 0.0f;
     }
 
-    const std::int8_t desired_sign = stick_cross_sign > 0.0f ? 1 : stick_cross_sign < 0.0f ? -1 : 0;
+    const std::int8_t desired_sign =
+        odyssey_midair_quickturn_desired_sign(state, stick_cross_sign, stick_vs_facing_deg, stick_neutral);
     if (desired_sign == 0) {
         reset_odyssey_midair_quickturn(state);
         return 0.0f;
