@@ -32,8 +32,8 @@ int main() {
     std::error_code error;
     fs::remove_all(temp, error);
     fs::create_directories(temp, error);
-    const std::string prior_data = galaxy::g_launch_args.data;
-    galaxy::g_launch_args.data = temp.string();
+    const fs::path prior_data = galaxy::g_launch_args.data;
+    galaxy::g_launch_args.data = temp;
 
     const auto& movement = &galaxy::ModernizedMovementSettings::quick_turnaround;
     const ClipTarget target = movement_clip_target("movement.quick_turnaround", true, movement);
