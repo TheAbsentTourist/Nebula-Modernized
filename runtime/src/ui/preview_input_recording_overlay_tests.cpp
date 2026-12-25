@@ -23,7 +23,10 @@ bool expect(const bool ok, const char* what) {
 
 // Mirrors native_settings.cpp input_recording_overlay_key popup routing for unit tests.
 bool overlay_key(galaxy::ui::SettingsPopupChoice& choice, std::uintptr_t key, bool was_down, bool accept, bool controller_led,
-                 const std::function<void()>& primary, const std::function<void()>& cancel) {
+                 bool gameplay_input, const std::function<void()>& primary, const std::function<void()>& cancel) {
+    if (gameplay_input) {
+        return false;
+    }
     constexpr unsigned kChoices = 2u;
     choice.sync(static_cast<std::uint32_t>(42u), kChoices, controller_led);
     if (!was_down && (key == VK_LEFT || key == VK_RIGHT)) {
@@ -61,19 +64,24 @@ int main() {
     std::atomic<unsigned> cancel{0u};
     SettingsPopupChoice choice;
 
-    ok &= expect(overlay_key(choice, VK_RIGHT, false, false, true,
+    ok &= expect(overlay_key(choice, VK_RIGHT, false, false, true, false,
                              [&] { primary.fetch_add(1u, std::memory_order_relaxed); },
                              [&] { cancel.fetch_add(1u, std::memory_order_relaxed); }),
                  "right moves focus");
     ok &= expect(choice.for_view(2u) == 1u, "cancel highlighted after right");
-    ok &= expect(overlay_key(choice, galaxy::input::settings_pad::kKeyAccept, false, true, true,
+    ok &= expect(overlay_key(choice, galaxy::input::settings_pad::kKeyAccept, false, true, true, false,
                              [&] { primary.fetch_add(1u, std::memory_order_relaxed); },
                              [&] { cancel.fetch_add(1u, std::memory_order_relaxed); }),
                  "accept chooses highlight");
     ok &= expect(cancel.load() == 1u && primary.load() == 0u, "accept on cancel runs cancel");
 
+    ok &= expect(!overlay_key(choice, galaxy::input::settings_pad::kKeyAccept, false, true, true, true,
+                               [&] { primary.fetch_add(1u, std::memory_order_relaxed); },
+                               [&] { cancel.fetch_add(1u, std::memory_order_relaxed); }),
+                 "gameplay leaves pad accept for Mario");
+
     choice.sync(42u, 2u, true);
-    ok &= expect(overlay_key(choice, VK_RETURN, false, false, false,
+    ok &= expect(overlay_key(choice, VK_RETURN, false, false, false, false,
                              [&] { primary.fetch_add(1u, std::memory_order_relaxed); },
                              [&] { cancel.fetch_add(1u, std::memory_order_relaxed); }),
                  "enter chooses primary when keyboard");

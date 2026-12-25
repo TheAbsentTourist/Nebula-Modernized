@@ -9,6 +9,7 @@ namespace galaxy::preview_input_rec {
 
 namespace {
 std::atomic<bool> g_stub_running{false};
+std::atomic<bool> g_stub_gameplay{false};
 std::atomic<int> g_stub_status{-1};
 std::atomic<unsigned> g_begin_calls{0u};
 std::atomic<unsigned> g_stop_calls{0u};
@@ -29,7 +30,7 @@ bool overlay_offers_save() noexcept { return g_stub_running.load() && g_stub_sta
 
 bool overlay_can_begin_record() noexcept { return g_stub_running.load() && g_stub_status.load() == 0; }
 
-bool gameplay_input_active() noexcept { return g_stub_running.load(); }
+bool gameplay_input_active() noexcept { return g_stub_gameplay.load(); }
 
 void request_stop() noexcept { g_stop_calls.fetch_add(1u); }
 
@@ -41,7 +42,9 @@ namespace menu_test_stub {
 void set_running(const bool on) noexcept {
     g_stub_running.store(on);
     g_running.store(on, std::memory_order_relaxed);
+    g_stub_gameplay.store(on);
 }
+void set_gameplay_input(const bool on) noexcept { g_stub_gameplay.store(on); }
 void set_status(const int status) noexcept { g_stub_status.store(status); }
 void reset_calls() noexcept {
     g_begin_calls.store(0u);

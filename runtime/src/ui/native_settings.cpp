@@ -350,6 +350,7 @@ struct PreviewErasePending {
     std::string key;
     bool ModernizedMovementSettings::*field = nullptr;
 };
+// Guarded by s_native_settings_mutex (same as the settings draft and selection).
 std::optional<PreviewErasePending> s_preview_erase_confirm;
 
 bool movement_field_for_preview_key(const std::string_view key, bool ModernizedMovementSettings::** field) noexcept {
@@ -1889,6 +1890,7 @@ void settle_native_settings_row() {
 void cycle_native_settings_tab(int delta) {
     if (settings_subflow_locked()) return;
     end_controls_capture();
+    s_preview_erase_confirm.reset();
     s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
     const ShownTabs shown = shown_tabs();
     int place = static_cast<int>(shown_position(s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount));
@@ -1939,6 +1941,7 @@ void set_native_settings_visible(bool visible) {
 #endif
     }
     if (!visible) {
+        s_preview_erase_confirm.reset();
         ui::benchmark_menu::close();
         if (!galaxy::preview_rec::running()) {
             ui::preview_recorder_menu::close();
@@ -2088,10 +2091,12 @@ void select_settings_button(unsigned button) {
     s_native_settings_button_row.store(selected_row_key(), std::memory_order_relaxed);
 }
 
-// Input-recording HUD (Record/Save and Cancel): D-pad or stick left/right moves; Y, Enter, Space or A confirm the
-// highlight; B or Esc cancel when Cancel is highlighted, or discard otherwise.
+// Input-recording HUD when the player is not in gameplay (travel/title, etc.): D-pad moves; Y, Enter, Space or A
+// confirm; B or Esc cancel. During gameplay (position/record), Mario uses A/B and the D-pad — use L3+R3, F9, Shift+R,
+// or keyboard Esc instead (see preview_input_rec_run and preview_input_recorder_menu::key).
 bool input_recording_overlay_key(std::uintptr_t key, bool was_down, bool accept, bool from_pad) {
-    if (!ui::preview_input_recorder_menu::up() || !s_native_settings_visible.load(std::memory_order_relaxed)) {
+    if (!ui::preview_input_recorder_menu::up() || !s_native_settings_visible.load(std::memory_order_relaxed) ||
+        galaxy::preview_input_rec::gameplay_input_active()) {
         return false;
     }
     const unsigned kChoices = popup_choice_count_for_view(NativeSettingsStatus::InputRecording,
@@ -2248,19 +2253,37 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
             return true;
         }
+        if (galaxy::preview_input_rec::gameplay_input_active()) {
+#if defined(_WIN32)
+            if (!was_down && !from_pad && key == VK_F9) {
+                if (galaxy::preview_input_rec::overlay_offers_save()) {
+                    galaxy::preview_input_rec::request_stop();
+                } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+                    galaxy::preview_input_rec::request_begin_record();
+                }
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
+#endif
+            if (!was_down && !from_pad && key == VK_ESCAPE) {
+                galaxy::preview_input_rec::abort_run();
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return false;
+        }
         if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down)) {
             if (!from_pad) {
                 galaxy::host::note_keyboard_input();
             }
             s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
             return true;
-        }
-        if (galaxy::preview_input_rec::gameplay_input_active()) {
-            if (!from_pad) {
-                galaxy::host::note_keyboard_input();
-            }
-            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
-            return false;
         }
         if (!from_pad) {
             galaxy::host::note_keyboard_input();
@@ -2295,11 +2318,11 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         }
         return true;
     }
-    // A controller's A changes the selected setting, as Right does, and presses the selected button.
-    if (accept) {
-        key = VK_RIGHT;
-    }
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    // A on a row of buttons presses the highlight; on other rows it steps like Right.
+    if (accept) {
+        key = selected_settings_buttons() > 0u ? VK_SPACE : VK_RIGHT;
+    }
     if (!from_pad) {
         galaxy::host::note_keyboard_input();
     }

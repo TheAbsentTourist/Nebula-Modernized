@@ -1268,7 +1268,8 @@ galaxy::input::PlayerInput build_live_input(
         }
         galaxy::preview_input_rec::poll_recorder_hotkeys(pad_words.data(), pad_count);
     }
-    if (!galaxy::preview_input_rec::gameplay_input_active() || galaxy::render::native_settings_overlay_visible()) {
+    // Observatory input-rec gameplay (position / pose / record): A, B and the D-pad control Mario — not the top bar.
+    if (!galaxy::preview_input_rec::gameplay_input_active()) {
         (void)route_native_settings_pads(live_pads, capture_finished);
     }
     if (!controller_mode_polls) {

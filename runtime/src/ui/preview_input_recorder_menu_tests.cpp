@@ -10,6 +10,7 @@ namespace galaxy::preview_input_rec::menu_test_stub {
 void set_running(bool on) noexcept;
 void set_status(int status) noexcept;
 void reset_calls() noexcept;
+void set_gameplay_input(bool on) noexcept;
 unsigned begin_calls() noexcept;
 unsigned stop_calls() noexcept;
 unsigned abort_calls() noexcept;
@@ -75,8 +76,12 @@ int main() {
     ok &= expect(galaxy::preview_input_rec::menu_test_stub::stop_calls() == 1u, "apply stops recording");
     ok &= expect(galaxy::ui::preview_input_recorder_menu::key(VK_F9, false), "F9 hotkey");
     ok &= expect(galaxy::preview_input_rec::menu_test_stub::stop_calls() == 2u, "F9 saves while recording");
-    ok &= expect(galaxy::ui::preview_input_recorder_menu::key(VK_ESCAPE, false), "escape cancels");
-    ok &= expect(galaxy::preview_input_rec::menu_test_stub::abort_calls() == 1u, "escape aborts");
+    ok &= expect(!galaxy::ui::preview_input_recorder_menu::key(VK_ESCAPE, false),
+                 "escape not consumed during gameplay (B spins)");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::abort_calls() == 0u, "no abort from escape during gameplay");
+    galaxy::preview_input_rec::menu_test_stub::set_gameplay_input(false);
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::key(VK_ESCAPE, false), "escape cancels when not in gameplay");
+    ok &= expect(galaxy::preview_input_rec::menu_test_stub::abort_calls() == 1u, "escape aborts pre-gameplay");
 
     galaxy::ui::preview_input_recorder_menu::close();
     galaxy::preview_input_rec::menu_test_stub::set_running(false);

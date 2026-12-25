@@ -3,6 +3,7 @@
 #include "galaxy/ui/preview_recorder.h"
 #include "galaxy/ui/setting_previews.h"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -26,8 +27,8 @@ int main() {
     using galaxy::ui::preview_recorder::script_path;
 
     bool ok = true;
-    const fs::path temp =
-        fs::temp_directory_path() / ("galaxy_preview_recorder_erase_" + std::to_string(static_cast<unsigned>(::getpid())));
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path temp = fs::temp_directory_path() / ("galaxy_preview_recorder_erase_" + std::to_string(stamp));
     std::error_code error;
     fs::remove_all(temp, error);
     fs::create_directories(temp, error);
