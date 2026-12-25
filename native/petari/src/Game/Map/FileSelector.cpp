@@ -558,6 +558,27 @@ void FileSelector::appearAllItems() {
     }
 }
 
+void FileSelector::disappearAllItems() {
+    if (mItems == nullptr) {
+        return;
+    }
+    for (int i = 0; i < mItems->getObjNum(); i++) {
+        mItems->getActor(i)->makeActorDead();
+    }
+}
+
+void FileSelector::prepareMainMenuView() {
+    mCameraController->goToTitlePoint();
+    calcBasePos(0.0f);
+    clearPointing();
+    hideFileInfoBanner();
+    disappearAllLayout();
+    disappearAllIndex();
+    disappearAllItems();
+    NebulaFileSelectRing::hideForMainMenu(this);
+    invalidateSelectAll();
+}
+
 void FileSelector::disappearAllLayout() {
     if (!MR::isDead(mOperationButton)) {
         mOperationButton->disappear();
@@ -1044,13 +1065,11 @@ void FileSelector::exeTitle() {
 
 void FileSelector::exeMainMenu() {
     if (MR::isFirstStep(this)) {
-        mCameraController->goToFarPoint();
-        calcBasePos(0.0f);
+        prepareMainMenuView();
         MR::deactivateDefaultGameLayout();
-        MR::startStarPointerModeFileSelect(this);
+        MR::startStarPointerModeTitle(this);
         MR::resetCameraMan();
         MR::startStageBGM("MBGM_FILE_SELECT", false);
-        NebulaFileSelectRing::onAppear(this);
         mMainMenu->appear();
     }
 
@@ -1058,7 +1077,7 @@ void FileSelector::exeMainMenu() {
         return;
     }
 
-    if (mCameraController->isAtFarPoint()) {
+    if (mCameraController->isAtTitlePoint()) {
         mMainMenu->update(this);
         const NebulaMainMenu::Action action = mMainMenu->takeAction();
         switch (action) {

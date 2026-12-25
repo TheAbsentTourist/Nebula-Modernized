@@ -135,10 +135,17 @@ void onAppear(FileSelector* pSelector) {
     sRing.mAnimating = false;
     sRing.mAnimStepsLeft = 0;
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
-        sRing.mCenterStar->appear();
+        sRing.mCenterStar->showForFileSelect();
         syncCenterStarHeight(pSelector, 0.0f);
         MR::setLensFlareAreaOverride(0xFFFF);
         MR::pauseOffLensFlare();
+    }
+}
+
+void hideForMainMenu(FileSelector* /*pSelector*/) {
+    MR::clearLensFlareAreaOverride();
+    if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
+        sRing.mCenterStar->hideForMainMenu();
     }
 }
 

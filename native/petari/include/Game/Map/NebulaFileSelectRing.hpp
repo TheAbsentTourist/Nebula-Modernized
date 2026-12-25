@@ -14,6 +14,7 @@ inline constexpr s32 kSlotCount = 6;
 void createCenterStar(FileSelector* pSelector);
 void destroyCenterStar(FileSelector* pSelector);
 void onAppear(FileSelector* pSelector);
+void hideForMainMenu(FileSelector* pSelector);
 void stepAnimation(FileSelector* pSelector);
 
 // Fills mItemPositions using the animated ring (and optional vertical offset / selected-slot skip for confirm zoom).

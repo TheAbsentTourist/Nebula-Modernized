@@ -24,6 +24,7 @@ public:
 
     void setLabel(const char16_t* pLabel);
     [[nodiscard]] f32 labelMiddleWidth(f32 scale) const;
+    [[nodiscard]] f32 stackScale() const;
     void layOutStackAt(const Vec2f& rCentre, f32 uniformMiddleWidth, f32 scale);
     void layOutGitHubCorner(f32 diameter);
     [[nodiscard]] f32 pillHeight() const;

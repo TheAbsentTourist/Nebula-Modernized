@@ -295,6 +295,28 @@ f32 NebulaMainMenuButton::labelMiddleWidth(f32 /*scale*/) const {
     return rect.right - rect.left;
 }
 
+f32 NebulaMainMenuButton::stackScale() const {
+    if (mKind == Kind_GitHub) {
+        return 1.0f;
+    }
+    Ui::Pane* pTextParent = MR::getPane(this, "StartButtonTxt");
+    Ui::TextBox* pSecondary = asTextBox(MR::getPane(this, "TxtCopy"));
+    if (pTextParent == nullptr || pSecondary == nullptr) {
+        return 1.0f;
+    }
+    Ui::TextBox* pLabel = nullptr;
+    for (Ui::Pane* pChild : pTextParent->GetChildList()) {
+        Ui::TextBox* pText = asTextBox(pChild);
+        if (pText != nullptr && MR::isEqualStringPrefix(pText->mName, "Txt")) {
+            pLabel = pText;
+        }
+    }
+    if (pLabel == nullptr || !(pLabel->mFontSize.height > 0.0f)) {
+        return 1.0f;
+    }
+    return pSecondary->mFontSize.height / pLabel->mFontSize.height;
+}
+
 void NebulaMainMenuButton::layOutStackAt(const Vec2f& rCentre, f32 uniformMiddleWidth, f32 scale) {
     Ui::Pane* pStart = MR::getPane(this, "StartButton");
     Ui::Pane* pButton = MR::getPane(this, "SButton");
