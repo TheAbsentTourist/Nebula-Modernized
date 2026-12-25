@@ -123,7 +123,7 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
 void onAppear(FileSelector* pSelector) {
     sRing.mAnimatedFocus = 0.0f;
     sRing.mAnimating = false;
-  sRing.mAnimStepsLeft = 0;
+    sRing.mAnimStepsLeft = 0;
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
         sRing.mCenterStar->appear();
         syncCenterStarHeight(pSelector, 0.0f);
