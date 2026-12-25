@@ -17,6 +17,42 @@
 #include <cstring>
 
 namespace {
+    void layOutTitleLogo(TitleSequenceProductSub::LogoLayout* pLogo, f32 playTopY, f32 gapAbovePlay, f32 screenTopY) {
+        if (pLogo == nullptr || pLogo->getLayoutManager() == nullptr || pLogo->getLayoutManager()->mLayout == nullptr) {
+            return;
+        }
+        Ui::Pane* pLogoRoot = pLogo->getLayoutManager()->mLayout->mpRootPane;
+        if (pLogoRoot == nullptr) {
+            return;
+        }
+        Ui::Pane* pLogoPane = MR::getPane(pLogo, "SMGTitleLogo");
+        if (pLogoPane == nullptr) {
+            return;
+        }
+        pLogoRoot->mScale.set(1.0f, 1.0f);
+        pLogoRoot->mTranslate.set(0.0f, 0.0f, 0.0f);
+
+        const f32 artHeight = pLogoPane->mSize.height;
+        if (!(artHeight > 0.0f)) {
+            return;
+        }
+        constexpr f32 kTopMargin = 18.0f;
+        constexpr f32 kPreferredScale = 0.82f;
+        f32 logoScale = kPreferredScale;
+        const f32 maxLogoTop = screenTopY - kTopMargin;
+        const f32 availableHeight = maxLogoTop - (playTopY + gapAbovePlay);
+        if (availableHeight > 0.0f) {
+            const f32 maxScale = availableHeight / artHeight;
+            if (logoScale > maxScale) {
+                logoScale = maxScale;
+            }
+        }
+        const f32 scaledHalf = artHeight * logoScale * 0.5f;
+        const f32 centreY = playTopY + gapAbovePlay + scaledHalf;
+        pLogoPane->mScale.set(logoScale, logoScale);
+        pLogoPane->mTranslate.set(0.0f, centreY, 0.0f);
+    }
+
     NebulaMainMenuButton* buttonFor(FileSelector* /*pOwner*/, galaxy::main_menu::MenuButton which, NebulaMainMenuButton* play,
                                     NebulaMainMenuButton* settings, NebulaMainMenuButton* quit, NebulaMainMenuButton* github) {
         switch (which) {
@@ -108,23 +144,17 @@ void NebulaMainMenu::layoutAll() {
     const f32 pillHeight = mPlay->pillHeight();
     const f32 stackGap = pillHeight + 8.0f;
 
-    Ui::Pane* pLogoRoot = mLogo->getLayoutManager() != nullptr && mLogo->getLayoutManager()->mLayout != nullptr
-                              ? mLogo->getLayoutManager()->mLayout->mpRootPane
-                              : nullptr;
-    if (pLogoRoot != nullptr) {
-        const f32 logoScale = 0.82f;
-        pLogoRoot->mScale.set(logoScale, logoScale);
-        const f32 logoHalf = pLogoRoot->mSize.height * logoScale * 0.5f;
-        pLogoRoot->mTranslate.set(0.0f, playY + pillHeight * 0.5f + gapLogoToPlay + logoHalf, 0.0f);
-    }
+    f32 screenWidth = 0.0f;
+    f32 screenHeight = 0.0f;
+    NebulaUi::readScreen(&screenWidth, &screenHeight);
+    layOutTitleLogo(mLogo, playY + pillHeight * 0.5f, gapLogoToPlay, screenHeight * 0.5f);
 
     f32 y = playY - stackGap;
     mSettings->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
     y -= stackGap;
     mQuit->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
 
-    const f32 gitHubDiameter = 88.0f;
-    mGitHub->layOutGitHubCorner(gitHubDiameter);
+    mGitHub->layOutGitHubCorner(pillHeight);
 }
 
 void NebulaMainMenu::appear(const bool resetFocusToPlay) {
@@ -136,7 +166,7 @@ void NebulaMainMenu::appear(const bool resetFocusToPlay) {
     layoutAll();
     refreshPlayLabel();
     mLogo->appear();
-    MR::startAnim(mLogo, "Wait", 0);
+    MR::startAnim(mLogo, "Appear", 0);
     MR::setAnimFrameAndStopAtEnd(mLogo, 0);
     mPlay->appearButton();
     mSettings->appearButton();
