@@ -45,8 +45,8 @@ private:
 
     TitleSequenceProductSub::LogoLayout* mLogoLayout;
     SimpleLayout* mPressStartLayout;
-    TriggerChecker* mAButtonChecker;
-    TriggerChecker* mBButtonChecker;
+    u32 mTitleStartChordPrev;
+    bool mWasKeyboardPrompt;
     // Nebula's version, small at the bottom right while the title waits for a press (null when its panes are missing).
     SimpleLayout* mVersionLayout;
     NebulaPaneKit* mVersionKit;

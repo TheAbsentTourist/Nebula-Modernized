@@ -47,7 +47,9 @@
 #include "Game/AudioLib/AudWrap.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaFileSelectPad.hpp"
+#include "Game/Screen/NebulaMainMenu.hpp"
 #include "Game/Screen/NebulaSettingsMenu.hpp"
+#include <galaxy/main_menu.h>
 #include "Game/System/GameSystemFunction.hpp"
 #include "Game/System/NebulaCalendar.hpp"
 #include "Game/System/NebulaHost.hpp"
@@ -87,6 +89,7 @@ namespace {
 namespace NrvFileSelector {
     NEW_NERVE(FileSelectorNrvWaitBind, FileSelector, WaitBind);
     NEW_NERVE(FileSelectorNrvTitle, FileSelector, Title);
+    NEW_NERVE(FileSelectorNrvMainMenu, FileSelector, MainMenu);
     NEW_NERVE(FileSelectorNrvTitleEnd, FileSelector, TitleEnd);
     NEW_NERVE(FileSelectorNrvMiiDataError, FileSelector, MiiDataError);
     NEW_NERVE(FileSelectorNrvMiiDataWait, FileSelector, MiiDataWait);
@@ -136,7 +139,8 @@ namespace NrvFileSelector {
 
 FileSelector::FileSelector(const char* pName)
     : LiveActor(pName), mCameraController(), mSky(), mItems(), mOperationButton(), mBackButton(), mBrosButton(), mInfoMessage(), mSysInfoWindow(),
-      mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
+      mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMainMenu(),
+      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
       mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted()
@@ -249,7 +253,8 @@ void FileSelector::notifyItem(FileSelectItem* pItem, s32 msg) {
 void FileSelector::control() {
     mPointCandidate = nullptr;
 
-    if (mCameraController->isToOrAtFarPoint()) {
+    const bool mainMenuVisible = mMainMenu != nullptr && mMainMenu->isActive();
+    if (mCameraController->isToOrAtFarPoint() && !mainMenuVisible) {
         NebulaFileSelectRing::stepAnimation(this);
         NebulaFileSelectRing::layoutItemPositions(this, 0.0f);
     }
@@ -486,6 +491,8 @@ void FileSelector::createFileInfo() {
 void FileSelector::createTitle() {
     mTitle = new TitleSequenceProduct();
     mTitle->kill();
+    mMainMenu = new NebulaMainMenu();
+    mMainMenu->init(this);
 }
 
 void FileSelector::createMiiSelect() {
@@ -994,11 +1001,94 @@ void FileSelector::exeTitle() {
         if (::getMiiFacePartsHolder()->isError()) {
             setNerve(GET_NERVE(FileSelector, FileSelectorNrvMiiDataError));
         } else {
-            setNerve(GET_NERVE(FileSelector, FileSelectorNrvTitleEnd));
+            setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
         }
     } else {
         setNerve(GET_NERVE(FileSelector, FileSelectorNrvMiiDataWait));
     }
+}
+
+void FileSelector::exeMainMenu() {
+    if (MR::isFirstStep(this)) {
+        mCameraController->goToFarPoint();
+        calcBasePos(0.0f);
+        MR::deactivateDefaultGameLayout();
+        MR::startStarPointerModeFileSelect(this);
+        MR::resetCameraMan();
+        MR::startStageBGM("MBGM_FILE_SELECT", false);
+        mMainMenu->appear();
+    }
+
+    if (updateMainMenuQuit() || updateMainMenuSettings()) {
+        return;
+    }
+
+    if (mCameraController->isAtFarPoint()) {
+        mMainMenu->update(this);
+        const NebulaMainMenu::Action action = mMainMenu->takeAction();
+        switch (action) {
+        case NebulaMainMenu::Action::GitHub:
+            NebulaHost::openUrl(galaxy::main_menu::kReportIssueUrl);
+            break;
+        case NebulaMainMenu::Action::Settings:
+            mMainMenuSettingsFrames = 0;
+            NebulaSettingsMenu::requestOpen();
+            break;
+        case NebulaMainMenu::Action::Quit:
+            mQuitFromMainMenu = true;
+            mIsAskingQuit = true;
+            MR::deactiveStarPointerGuidance();
+            mQuitWindow->appearYesNoWithText(NebulaFileSelectButton::getQuitQuestion());
+            break;
+        case NebulaMainMenu::Action::Play:
+            mMainMenu->disappear();
+            setNerve(GET_NERVE(FileSelector, FileSelectorNrvTitleEnd));
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+bool FileSelector::updateMainMenuQuit() {
+    if (!mQuitFromMainMenu) {
+        return false;
+    }
+    if (mQuitFrames >= 0) {
+        if (++mQuitFrames >= 2 && !MR::isSystemWipeActive()) {
+            GameSystemFunction::requestQuitGame(true);
+        }
+        return true;
+    }
+    if (!mIsAskingQuit) {
+        return false;
+    }
+    if (!MR::isDead(mQuitWindow)) {
+        return true;
+    }
+    if (mQuitWindow->isSelectedYes()) {
+        mQuitFrames = 0;
+        MR::closeSystemWipeFade();
+        AudSystem* pAudio = AudWrap::getSystem();
+        if (pAudio != nullptr) {
+            pAudio->fadeOutForQuit();
+        }
+        return true;
+    }
+    mIsAskingQuit = false;
+    mQuitFromMainMenu = false;
+    return false;
+}
+
+bool FileSelector::updateMainMenuSettings() {
+    if (mMainMenuSettingsFrames < 0) {
+        return false;
+    }
+    if (++mMainMenuSettingsFrames < 2 || NebulaSettingsMenu::isUp()) {
+        return true;
+    }
+    mMainMenuSettingsFrames = -1;
+    return false;
 }
 
 void FileSelector::exeTitleEnd() {
@@ -1026,7 +1116,7 @@ void FileSelector::exeMiiDataError() {
     }
 
     if (MR::isDead(mSysInfoWindow)) {
-        setNerve(GET_NERVE(FileSelector, FileSelectorNrvTitleEnd));
+        setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
     }
 }
 
@@ -1052,7 +1142,7 @@ void FileSelector::exeMiiDataWaitEnd() {
     }
 
     if (MR::isDead(mSysInfoWindowMini)) {
-        setNerve(GET_NERVE(FileSelector, FileSelectorNrvTitleEnd));
+        setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
     }
 }
 

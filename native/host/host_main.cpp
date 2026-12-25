@@ -94,6 +94,7 @@
 #endif
 #include "galaxy/frame_timeline.h"
 #include "galaxy/input/host_input.h"
+#include "galaxy/input/title_start_chord.h"
 #include "galaxy/input/mod_actions.h"
 #if defined(NEBULA_HOST_RENDERER) && defined(_WIN32)
 #include "galaxy/controller_hid.h"
@@ -3131,6 +3132,24 @@ void svc_settings_list_visible_rows(void*, uint32_t rows) {
     galaxy::render::note_settings_list_visible_rows(rows);
 #else
     (void)rows;
+#endif
+}
+
+uint32_t svc_title_start_chord(void*) {
+#if defined(NEBULA_HOST_RENDERER)
+    return galaxy::input::title_start::last_chord();
+#else
+    return 0u;
+#endif
+}
+
+void svc_open_url(void*, const char* url) {
+#if defined(NEBULA_HOST_RENDERER)
+    if (url != nullptr && url[0] != 0) {
+        galaxy::luma_system::open_link_fire_and_forget(url);
+    }
+#else
+    (void)url;
 #endif
 }
 
@@ -8040,6 +8059,8 @@ int main(int argc, char** argv) {
     services.preview_scene_pose_poll = svc_preview_scene_pose_poll;
     services.preview_scene_pose_read_done = svc_preview_scene_pose_read_done;
     services.settings_list_visible_rows = svc_settings_list_visible_rows;
+    services.title_start_chord = svc_title_start_chord;
+    services.open_url = svc_open_url;
     services.model_register = svc_model_register;
     services.model_free = svc_model_free;
     services.mesh_register = svc_mesh_register;

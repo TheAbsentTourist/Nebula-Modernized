@@ -22,6 +22,7 @@
 #include "galaxy/render_api.h"
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
+#include "galaxy/input/title_start_chord.h"
 #include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "luma_input.h"
 #include "galaxy/rumble.h"
@@ -1351,6 +1352,7 @@ galaxy::input::PlayerInput build_live_input(
         orbit_pad_mouse |= LUMA_INPUT_MOUSE_LEFT;
     }
     galaxy::orbit_camera::set_orbit_host_pad_mouse_buttons(orbit_pad_mouse);
+    galaxy::input::title_start::refresh_from_devices(use_keyboard, keyboard_levels, live_pads);
     return result.input;
 }
 

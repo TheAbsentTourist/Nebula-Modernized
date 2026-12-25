@@ -1,0 +1,208 @@
+#include "Game/Screen/NebulaMainMenu.hpp"
+
+#include "Game/Map/FileSelector.hpp"
+#include "Game/Screen/NebulaMainMenuButton.hpp"
+#include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Screen/LayoutManager.hpp"
+#include "Game/Screen/NebulaUi.hpp"
+#include "Game/Screen/TitleSequenceProduct.hpp"
+#include "Game/Util/LayoutUtil.hpp"
+#include "Game/System/NebulaHost.hpp"
+#include "Game/System/UserFile.hpp"
+#include "Game/Util/PlayerInputUtil.hpp"
+#include <Game/Ui/Layout.hpp>
+#include <Game/Ui/Pane.hpp>
+#include <galaxy/main_menu.h>
+#include <cstring>
+
+namespace {
+    NebulaMainMenuButton* buttonFor(FileSelector* /*pOwner*/, galaxy::main_menu::MenuButton which, NebulaMainMenuButton* play,
+                                    NebulaMainMenuButton* settings, NebulaMainMenuButton* quit, NebulaMainMenuButton* github) {
+        switch (which) {
+        case galaxy::main_menu::MenuButton::Play:
+            return play;
+        case galaxy::main_menu::MenuButton::Settings:
+            return settings;
+        case galaxy::main_menu::MenuButton::Quit:
+            return quit;
+        case galaxy::main_menu::MenuButton::GitHub:
+            return github;
+        }
+        return play;
+    }
+
+    bool anySaveCreated(const FileSelector* pOwner) {
+        if (pOwner->mUserFile == nullptr) {
+            return false;
+        }
+        for (int id = 1; id <= 6; id++) {
+            if (pOwner->mUserFile[id - 1].isCreated()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const char* playTextId(const FileSelector* pOwner) {
+        return galaxy::main_menu::play_label(anySaveCreated(pOwner)) == galaxy::main_menu::PlayLabel::NewGame ? "NewGame" : "LauncherPlay";
+    }
+};  // namespace
+
+NebulaMainMenu::NebulaMainMenu()
+    : mOwner(nullptr), mLogo(nullptr), mPlay(nullptr), mSettings(nullptr), mQuit(nullptr), mGitHub(nullptr), mFocused(galaxy::main_menu::MenuButton::Play),
+      mPendingAction(Action::None), mActive(false) {}
+
+NebulaMainMenu::~NebulaMainMenu() {
+    kill();
+}
+
+void NebulaMainMenu::init(FileSelector* pOwner) {
+    mOwner = pOwner;
+    mLogo = new TitleSequenceProductSub::LogoLayout();
+    mLogo->kill();
+    mPlay = new NebulaMainMenuButton("NebulaMainMenuPlay", NebulaMainMenuButton::Kind_Play);
+    mPlay->initWithoutIter();
+    mSettings = new NebulaMainMenuButton("NebulaMainMenuSettings", NebulaMainMenuButton::Kind_Settings);
+    mSettings->initWithoutIter();
+    mQuit = new NebulaMainMenuButton("NebulaMainMenuQuit", NebulaMainMenuButton::Kind_Quit);
+    mQuit->initWithoutIter();
+    mGitHub = new NebulaMainMenuButton("NebulaMainMenuGitHub", NebulaMainMenuButton::Kind_GitHub);
+    mGitHub->initWithoutIter();
+    MR::Text16 label;
+    NebulaUi::getText(label, "SettingsTitle");
+    mSettings->setLabel(label.c_str());
+    NebulaUi::getText(label, "Quit");
+    mQuit->setLabel(label.c_str());
+    refreshPlayLabel();
+}
+
+void NebulaMainMenu::refreshPlayLabel() {
+    if (mOwner == nullptr || mPlay == nullptr) {
+        return;
+    }
+    MR::Text16 label;
+    NebulaUi::getText(label, playTextId(mOwner));
+    mPlay->setLabel(label.c_str());
+    layoutAll();
+}
+
+void NebulaMainMenu::layoutAll() {
+    f32 screenWidth;
+    f32 screenHeight;
+    NebulaUi::readScreen(&screenWidth, &screenHeight);
+    const f32 scale = 1.0f;
+    mPlay->layOutAt(Vec2f(0.0f, 0.0f), scale);
+    const f32 pillHeight = mPlay->pillHeight();
+    const f32 stackGap = pillHeight + 14.0f;
+    const f32 gapLogoToPlay = 32.0f;
+    const f32 playY = 18.0f;
+
+    Ui::Pane* pLogoRoot = mLogo->getLayoutManager() != nullptr && mLogo->getLayoutManager()->mLayout != nullptr
+                              ? mLogo->getLayoutManager()->mLayout->mpRootPane
+                              : nullptr;
+    if (pLogoRoot != nullptr) {
+        const f32 logoScale = 0.82f;
+        pLogoRoot->mScale.set(logoScale, logoScale);
+        const f32 logoHalf = pLogoRoot->mSize.height * logoScale * 0.5f;
+        pLogoRoot->mTranslate.set(0.0f, playY + pillHeight * 0.5f + gapLogoToPlay + logoHalf, 0.0f);
+    }
+
+    f32 y = playY;
+    mPlay->layOutAt(Vec2f(0.0f, y), scale);
+    y -= stackGap;
+    mSettings->layOutAt(Vec2f(0.0f, y), scale);
+    y -= stackGap;
+    mQuit->layOutAt(Vec2f(0.0f, y), scale);
+
+    const f32 inset = 36.0f;
+    const f32 radius = 44.0f;
+    mGitHub->layOutCircleAt(Vec2f(screenWidth * 0.5f - inset - radius, -screenHeight * 0.5f + inset + radius), radius * 2.0f);
+}
+
+void NebulaMainMenu::appear() {
+    mActive = true;
+    mPendingAction = Action::None;
+    mFocused = galaxy::main_menu::MenuButton::Play;
+    layoutAll();
+    refreshPlayLabel();
+    mLogo->appear();
+    MR::startAnim(mLogo, "Wait", 0);
+    mPlay->appearButton();
+    mSettings->appearButton();
+    mQuit->appearButton();
+    mGitHub->appearButton();
+    focusButton(mFocused);
+}
+
+void NebulaMainMenu::disappear() {
+    mActive = false;
+    mLogo->kill();
+    mPlay->disappearButton();
+    mSettings->disappearButton();
+    mQuit->disappearButton();
+    mGitHub->disappearButton();
+}
+
+void NebulaMainMenu::kill() {
+    disappear();
+}
+
+bool NebulaMainMenu::isActive() const {
+    return mActive;
+}
+
+bool NebulaMainMenu::focusButton(galaxy::main_menu::MenuButton button) {
+    mFocused = button;
+    NebulaMainMenuButton* pButton = buttonFor(mOwner, button, mPlay, mSettings, mQuit, mGitHub);
+    return pButton != nullptr && pButton->takeMenuFocus();
+}
+
+void NebulaMainMenu::offerFocus() {
+    mPlay->offerMenuFocus();
+    mSettings->offerMenuFocus();
+    mQuit->offerMenuFocus();
+    mGitHub->offerMenuFocus();
+}
+
+void NebulaMainMenu::applyPadNavigation() {
+    const NebulaMenuFocus::Direction press = NebulaMenuFocus::getPress();
+    int delta = 0;
+    if (press == NebulaMenuFocus::Direction_Down) {
+        delta = 1;
+    } else if (press == NebulaMenuFocus::Direction_Up) {
+        delta = -1;
+    }
+    if (delta == 0) {
+        return;
+    }
+    const galaxy::main_menu::MenuButton next = galaxy::main_menu::menu_neighbor(mFocused, delta);
+    if (next != mFocused) {
+        focusButton(next);
+    }
+}
+
+void NebulaMainMenu::update(FileSelector* pOwner) {
+    (void)pOwner;
+    if (!mActive) {
+        return;
+    }
+    offerFocus();
+    applyPadNavigation();
+
+    auto check = [&](NebulaMainMenuButton* pButton, Action action) {
+        if (pButton != nullptr && pButton->isDecided()) {
+            mPendingAction = action;
+            pButton->resume();
+        }
+    };
+    check(mPlay, Action::Play);
+    check(mSettings, Action::Settings);
+    check(mQuit, Action::Quit);
+    check(mGitHub, Action::GitHub);
+}
+
+NebulaMainMenu::Action NebulaMainMenu::takeAction() {
+    const Action action = mPendingAction;
+    mPendingAction = Action::None;
+    return action;
+}

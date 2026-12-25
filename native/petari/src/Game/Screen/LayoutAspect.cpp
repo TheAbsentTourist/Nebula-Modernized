@@ -96,6 +96,9 @@ namespace {
         {"NebulaQuitButton", "SButton", FitFlipSlide},
         {"NebulaSettingsButton", "StartButton", FitRight | FitBottom},
         {"NebulaSettingsButton", "SButton", FitFlipSlide},
+        // Main menu (NebulaMainMenuButton): centred stack; GitHub alone in the bottom-right.
+        {"NebulaGitHubButton", "StartButton", FitRight | FitBottom},
+        {"NebulaGitHubButton", "SButton", FitFlipSlide},
         {"P2Manual", "BG", FitWidth | FitHeight},
         {"PauseMenu", "BG", FitWidth | FitHeight},
         {"PauseMenu", "PicStagebase", FitWidth | FitExtendUp},

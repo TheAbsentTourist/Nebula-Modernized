@@ -171,4 +171,16 @@ namespace NebulaHost {
     inline int takePauseRequest() {
         return nebula_host()->take_pause_request(nebula_host()->user);
     }
+
+    inline u32 titleStartChord() {
+        const NebulaHostServices* const host = nebula_host();
+        return host->title_start_chord != nullptr ? host->title_start_chord(host->user) : 0u;
+    }
+
+    inline void openUrl(const char* url) {
+        const NebulaHostServices* const host = nebula_host();
+        if (host->open_url != nullptr) {
+            host->open_url(host->user, url);
+        }
+    }
 }  // namespace NebulaHost
