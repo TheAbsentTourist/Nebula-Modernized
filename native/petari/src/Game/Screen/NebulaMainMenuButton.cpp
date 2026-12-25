@@ -140,9 +140,9 @@ namespace {
                 for (u32 px = 0; px < kSide; px++) {
                     const u8 alpha = kGitHubOctocatAlpha[py * kSide + px];
                     u8* pOut = pTexels + (py * kSide + px) * 4u;
-                    pOut[0] = alpha;
-                    pOut[1] = alpha;
-                    pOut[2] = alpha;
+                    pOut[0] = 31u;
+                    pOut[1] = 35u;
+                    pOut[2] = 40u;
                     pOut[3] = alpha;
                 }
             }
@@ -331,7 +331,7 @@ void NebulaMainMenuButton::layOutGitHubCorner(f32 diameter) {
     pStart->mScale.set(1.0f, 1.0f);
     pStart->mTranslate.y = -pRoot->mSize.height * 0.5f + inset + diameter * 0.5f;
     pStart->mTranslate.x = startX;
-    pButton->mTranslate.x = pRoot->mSize.width * 0.5f - inset - startX;
+    pButton->mTranslate.x = pRoot->mSize.width * 0.5f - inset - diameter * 0.5f - startX;
 }
 
 void NebulaMainMenuButton::appearButton() {
