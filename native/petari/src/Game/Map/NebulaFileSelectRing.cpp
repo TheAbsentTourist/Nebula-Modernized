@@ -6,10 +6,12 @@
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include <cmath>
 #include <galaxy/file_select_ring.h>
 
 namespace {
-    using galaxy::file_select_ring::animation_end_focus_slot;
+    using galaxy::file_select_ring::animation_end_focus_animated;
+    using galaxy::file_select_ring::normalize_animated_focus;
     using galaxy::file_select_ring::focus_slot_from_animated;
     using galaxy::file_select_ring::ring_plane_position;
     using galaxy::file_select_ring::rotation_ease;
@@ -75,13 +77,14 @@ namespace {
         if (toSlot < 0 || toSlot >= NebulaFileSelectRing::kSlotCount) {
             return;
         }
-        const s32 endSlot = animation_end_focus_slot(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
-        if (focus_slot_from_animated(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount) == endSlot && !sRing.mAnimating) {
-            sRing.mAnimatedFocus = static_cast< f32 >(endSlot);
+        const s32 endAnim = animation_end_focus_animated(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
+        const s32 startAnim = static_cast< s32 >(std::lround(sRing.mAnimatedFocus));
+        if (endAnim == startAnim && !sRing.mAnimating) {
+            sRing.mAnimatedFocus = normalize_animated_focus(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
             return;
         }
         sRing.mAnimStartFocus = sRing.mAnimatedFocus;
-        sRing.mAnimEndFocus = static_cast< f32 >(endSlot);
+        sRing.mAnimEndFocus = static_cast< f32 >(endAnim);
         sRing.mAnimStepsLeft = cRotateAnimSteps;
         sRing.mAnimating = true;
     }
@@ -90,7 +93,7 @@ namespace {
         if (slotIndex < 0 || slotIndex >= NebulaFileSelectRing::kSlotCount) {
             return;
         }
-        sRing.mAnimatedFocus = static_cast< f32 >(slotIndex);
+        sRing.mAnimatedFocus = normalize_animated_focus(static_cast< f32 >(slotIndex), NebulaFileSelectRing::kSlotCount);
         sRing.mAnimating = false;
         sRing.mAnimStepsLeft = 0;
     }
@@ -153,7 +156,7 @@ void stepAnimation(FileSelector* /*pSelector*/) {
     sRing.mAnimatedFocus = sRing.mAnimStartFocus + (sRing.mAnimEndFocus - sRing.mAnimStartFocus) * rate;
     sRing.mAnimStepsLeft--;
     if (sRing.mAnimStepsLeft <= 0) {
-        sRing.mAnimatedFocus = sRing.mAnimEndFocus;
+        sRing.mAnimatedFocus = normalize_animated_focus(sRing.mAnimEndFocus, kSlotCount);
         sRing.mAnimating = false;
     }
 }

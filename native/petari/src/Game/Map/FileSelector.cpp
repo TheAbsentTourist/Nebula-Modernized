@@ -656,7 +656,12 @@ void FileSelector::onPoint(FileSelectItem* pItem) {
 
 void FileSelector::onSelect(FileSelectItem* pItem) {
     if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) || isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
-        NebulaFileSelectRing::snapFocusToItem(this, pItem);
+        const s32 slot = NebulaFileSelectRing::slotIndexOfItem(this, pItem);
+        if (slot >= 0 && slot != NebulaFileSelectRing::focusSlotIndex(this)) {
+            NebulaFileSelectRing::requestFocusSlot(this, slot);
+            mPointCandidate = pItem;
+            return;
+        }
     }
 
     if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {

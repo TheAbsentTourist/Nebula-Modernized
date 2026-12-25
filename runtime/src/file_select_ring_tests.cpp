@@ -13,7 +13,8 @@ using galaxy::file_select_ring::rotation_ease;
 using galaxy::file_select_ring::shortest_angle_delta_rad;
 using galaxy::file_select_ring::shortest_slot_delta;
 using galaxy::file_select_ring::slot_azimuth_rad;
-using galaxy::file_select_ring::animation_end_focus_slot;
+using galaxy::file_select_ring::animation_end_focus_animated;
+using galaxy::file_select_ring::normalize_animated_focus;
 using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
 
@@ -74,11 +75,25 @@ void test_focus_slot_from_animated_negative_and_overflow() {
     expect(focus_slot_from_animated(2.35f, 6) == 2, "fractional focus near slot 2");
 }
 
-void test_animation_end_focus_exact_integer() {
-    expect(animation_end_focus_slot(0.35f, 2, 6) == 2, "mid-flight 0.35 toward 2 ends at 2");
-    expect(animation_end_focus_slot(0.35f, 5, 6) == 5, "mid-flight 0.35 toward 5 ends at 5 not 2.35");
-    expect(animation_end_focus_slot(-0.6f, 0, 6) == 0, "left wrap from fractional negative focus");
-    expect(animation_end_focus_slot(2.0f, 5, 6) == 5, "idle at 2 stepping to 5");
+void test_animation_end_focus_short_path() {
+    const int count = 6;
+    const float start0 = 0.0f;
+    const int endTo5 = animation_end_focus_animated(start0, 5, count);
+    expect(endTo5 - static_cast<int>(std::lround(start0)) == -1, "0 toward 5 animates -1 step not +5");
+    expect(normalize_animated_focus(static_cast<float>(endTo5), count) == 5.0f, "resting after -1 is slot 5");
+
+    const float start5 = 5.0f;
+    const int endTo0 = animation_end_focus_animated(start5, 0, count);
+    expect(endTo0 - static_cast<int>(std::lround(start5)) == 1, "5 toward 0 animates +1 step not -5");
+    expect(normalize_animated_focus(static_cast<float>(endTo0), count) == 0.0f, "resting after +1 from 5 is slot 0");
+}
+
+void test_animation_end_focus_mid_flight() {
+    const int count = 6;
+    expect(animation_end_focus_animated(0.35f, 2, count) == 2, "mid-flight 0.35 toward 2 ends at 2");
+    expect(animation_end_focus_animated(0.35f, 5, count) == -1, "mid-flight 0.35 toward 5 uses short path -1");
+    expect(animation_end_focus_animated(-0.6f, 0, count) == 0, "negative focus toward 0 lands at 0");
+    expect(animation_end_focus_animated(2.0f, 5, count) == 5, "idle at 2 toward 5 uses +3 steps to animated 5");
 }
 
 }  // namespace
@@ -92,7 +107,8 @@ int main() {
         test_ring_plane_position();
         test_rotation_ease_endpoints();
         test_focus_slot_from_animated_negative_and_overflow();
-        test_animation_end_focus_exact_integer();
+        test_animation_end_focus_short_path();
+        test_animation_end_focus_mid_flight();
         std::cout << "galaxy_file_select_ring_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {
