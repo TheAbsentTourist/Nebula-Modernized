@@ -36,6 +36,9 @@ public:
 
 private:
     void layoutAll();
+    void layoutMenuButtons();
+    void applyTitleLogoLayout();
+    void refreshPlayLabelText();
     void offerFocus();
     void applyPadNavigation();
     bool focusButton(galaxy::main_menu::MenuButton button);
@@ -49,4 +52,6 @@ private:
     galaxy::main_menu::MenuButton mFocused;
     Action mPendingAction;
     bool mActive;
+    f32 mMeasuredLogoArtHeight;
+    galaxy::main_menu::VerticalLayout mVerticalLayout;
 };

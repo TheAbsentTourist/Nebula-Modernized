@@ -13,11 +13,97 @@
 #include "Game/Util/PlayerInputUtil.hpp"
 #include <Game/Ui/Layout.hpp>
 #include <Game/Ui/Pane.hpp>
+#include <Game/Ui/Picture.hpp>
+#include <Game/Ui/TextBox.hpp>
 #include <galaxy/main_menu.h>
 #include <cstring>
 
 namespace {
-    void layOutTitleLogo(TitleSequenceProductSub::LogoLayout* pLogo, f32 playTopY, f32 gapAbovePlay, f32 screenTopY) {
+    struct PaneVerticalSpan {
+        f32 mMinY = 0.0f;
+        f32 mMaxY = 0.0f;
+        bool mValid = false;
+    };
+
+    void unionPaneVerticalSpan(PaneVerticalSpan* pSpan, const Ui::Pane* pPane, f32 parentX, f32 parentY, f32 parentScaleX,
+                               f32 parentScaleY) {
+        if (pPane == nullptr) {
+            return;
+        }
+        const f32 localX = parentX + pPane->mTranslate.x * parentScaleX;
+        const f32 localY = parentY + pPane->mTranslate.y * parentScaleY;
+        const f32 scaleX = parentScaleX * pPane->mScale.x;
+        const f32 scaleY = parentScaleY * pPane->mScale.y;
+        const f32 drawHeight = pPane->GetDrawSize().height * scaleY;
+        if (drawHeight > 0.0f) {
+            const f32 half = drawHeight * 0.5f;
+            const f32 bottom = localY - half;
+            const f32 top = localY + half;
+            if (!pSpan->mValid) {
+                pSpan->mMinY = bottom;
+                pSpan->mMaxY = top;
+                pSpan->mValid = true;
+            } else {
+                if (bottom < pSpan->mMinY) {
+                    pSpan->mMinY = bottom;
+                }
+                if (top > pSpan->mMaxY) {
+                    pSpan->mMaxY = top;
+                }
+            }
+        }
+        for (Ui::Pane* pChild : pPane->GetChildList()) {
+            unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY);
+        }
+    }
+
+    f32 measureTitleLogoArtHeight(Ui::Pane* pLogoPane) {
+        if (pLogoPane == nullptr) {
+            return 0.0f;
+        }
+        const Vec3f savedTranslate = pLogoPane->mTranslate;
+        const Vec2f savedScale = pLogoPane->mScale;
+        pLogoPane->mTranslate.set(0.0f, 0.0f, 0.0f);
+        pLogoPane->mScale.set(1.0f, 1.0f);
+
+        PaneVerticalSpan span;
+        unionPaneVerticalSpan(&span, pLogoPane, 0.0f, 0.0f, 1.0f, 1.0f);
+
+        pLogoPane->mTranslate = savedTranslate;
+        pLogoPane->mScale = savedScale;
+
+        if (span.mValid) {
+            return span.mMaxY - span.mMinY;
+        }
+        const f32 height = pLogoPane->mSize.height;
+        return height > 0.0f ? height : 0.0f;
+    }
+
+    bool isTitleLogoBackdropPane(const Ui::Pane* pPane) {
+        if (pPane == nullptr || pPane->mName == nullptr) {
+            return false;
+        }
+        return MR::isEqualString(pPane->mName, "SMGTitleLogo") || MR::isEqualString(pPane->mName, "PicFlash");
+    }
+
+    void hideNonLogoTitleChrome(TitleSequenceProductSub::LogoLayout* pLogo, Ui::Pane* pLogoRoot) {
+        if (pLogo == nullptr || pLogoRoot == nullptr) {
+            return;
+        }
+        for (Ui::Pane* pChild : pLogoRoot->GetChildList()) {
+            if (isTitleLogoBackdropPane(pChild)) {
+                continue;
+            }
+            if (pChild->mName != nullptr) {
+                MR::hidePaneRecursive(pLogo, pChild->mName);
+            } else {
+                MR::hidePaneRecursive(pChild);
+            }
+        }
+    }
+
+    void applyTitleLogoPaneTransform(TitleSequenceProductSub::LogoLayout* pLogo,
+                                     const galaxy::main_menu::VerticalLayout& rLayout) {
         if (pLogo == nullptr || pLogo->getLayoutManager() == nullptr || pLogo->getLayoutManager()->mLayout == nullptr) {
             return;
         }
@@ -29,28 +115,18 @@ namespace {
         if (pLogoPane == nullptr) {
             return;
         }
+
         pLogoRoot->mScale.set(1.0f, 1.0f);
         pLogoRoot->mTranslate.set(0.0f, 0.0f, 0.0f);
+        hideNonLogoTitleChrome(pLogo, pLogoRoot);
 
-        const f32 artHeight = pLogoPane->mSize.height;
+        const f32 artHeight = measureTitleLogoArtHeight(pLogoPane);
         if (!(artHeight > 0.0f)) {
             return;
         }
-        constexpr f32 kTopMargin = 18.0f;
-        constexpr f32 kPreferredScale = 0.82f;
-        f32 logoScale = kPreferredScale;
-        const f32 maxLogoTop = screenTopY - kTopMargin;
-        const f32 availableHeight = maxLogoTop - (playTopY + gapAbovePlay);
-        if (availableHeight > 0.0f) {
-            const f32 maxScale = availableHeight / artHeight;
-            if (logoScale > maxScale) {
-                logoScale = maxScale;
-            }
-        }
-        const f32 scaledHalf = artHeight * logoScale * 0.5f;
-        const f32 centreY = playTopY + gapAbovePlay + scaledHalf;
-        pLogoPane->mScale.set(logoScale, logoScale);
-        pLogoPane->mTranslate.set(0.0f, centreY, 0.0f);
+        (void)artHeight;
+        pLogoPane->mScale.set(rLayout.logo_scale, rLayout.logo_scale);
+        pLogoPane->mTranslate.set(0.0f, rLayout.logo_center_y, 0.0f);
     }
 
     NebulaMainMenuButton* buttonFor(FileSelector* /*pOwner*/, galaxy::main_menu::MenuButton which, NebulaMainMenuButton* play,
@@ -87,7 +163,7 @@ namespace {
 
 NebulaMainMenu::NebulaMainMenu()
     : mOwner(nullptr), mLogo(nullptr), mPlay(nullptr), mSettings(nullptr), mQuit(nullptr), mGitHub(nullptr), mFocused(galaxy::main_menu::MenuButton::Play),
-      mPendingAction(Action::None), mActive(false) {}
+      mPendingAction(Action::None), mActive(false), mMeasuredLogoArtHeight(0.0f), mVerticalLayout() {}
 
 NebulaMainMenu::~NebulaMainMenu() {
     kill();
@@ -113,17 +189,21 @@ void NebulaMainMenu::init(FileSelector* pOwner) {
     refreshPlayLabel();
 }
 
-void NebulaMainMenu::refreshPlayLabel() {
+void NebulaMainMenu::refreshPlayLabelText() {
     if (mOwner == nullptr || mPlay == nullptr) {
         return;
     }
     MR::Text16 label;
     NebulaUi::getText(label, playTextId(mOwner));
     mPlay->setLabel(label.c_str());
+}
+
+void NebulaMainMenu::refreshPlayLabel() {
+    refreshPlayLabelText();
     layoutAll();
 }
 
-void NebulaMainMenu::layoutAll() {
+void NebulaMainMenu::layoutMenuButtons() {
     const f32 scale = mPlay->stackScale();
     const f32 stackPad = 20.0f * scale;
     f32 uniformMiddle = mPlay->labelMiddleWidth(scale);
@@ -137,24 +217,59 @@ void NebulaMainMenu::layoutAll() {
     }
     uniformMiddle += stackPad;
 
-    const f32 gapLogoToPlay = 28.0f;
-    const f32 playY = 10.0f;
-
-    mPlay->layOutStackAt(Vec2f(0.0f, playY), uniformMiddle, scale);
     const f32 pillHeight = mPlay->pillHeight();
-    const f32 stackGap = pillHeight + 8.0f;
+    const f32 stackGap = galaxy::main_menu::stack_gap_for_pill(pillHeight);
 
     f32 screenWidth = 0.0f;
     f32 screenHeight = 0.0f;
     NebulaUi::readScreen(&screenWidth, &screenHeight);
-    layOutTitleLogo(mLogo, playY + pillHeight * 0.5f, gapLogoToPlay, screenHeight * 0.5f);
 
-    f32 y = playY - stackGap;
-    mSettings->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
-    y -= stackGap;
-    mQuit->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
+    galaxy::main_menu::VerticalLayoutInput input;
+    input.screen_half_height = screenHeight * 0.5f;
+    input.pill_height = pillHeight;
+    input.stack_gap = stackGap;
+    if (mMeasuredLogoArtHeight > 0.0f) {
+        input.logo_art_height = mMeasuredLogoArtHeight;
+    }
+
+    mVerticalLayout = galaxy::main_menu::compute_vertical_layout(input);
+
+    mPlay->layOutStackAt(Vec2f(0.0f, mVerticalLayout.play_center_y), uniformMiddle, scale);
+    mSettings->layOutStackAt(Vec2f(0.0f, mVerticalLayout.settings_center_y), uniformMiddle, scale);
+    mQuit->layOutStackAt(Vec2f(0.0f, mVerticalLayout.quit_center_y), uniformMiddle, scale);
 
     mGitHub->layOutGitHubCorner(pillHeight);
+}
+
+void NebulaMainMenu::layoutAll() {
+    layoutMenuButtons();
+    applyTitleLogoLayout();
+}
+
+void NebulaMainMenu::applyTitleLogoLayout() {
+    if (mLogo == nullptr || !mActive) {
+        return;
+    }
+    if (Ui::Pane* pLogoPane = MR::getPane(mLogo, "SMGTitleLogo")) {
+        const f32 artHeight = measureTitleLogoArtHeight(pLogoPane);
+        if (artHeight > 0.0f) {
+            mMeasuredLogoArtHeight = artHeight;
+        }
+    }
+    if (mMeasuredLogoArtHeight > 0.0f) {
+        f32 screenWidth = 0.0f;
+        f32 screenHeight = 0.0f;
+        NebulaUi::readScreen(&screenWidth, &screenHeight);
+        galaxy::main_menu::VerticalLayoutInput input;
+        input.screen_half_height = screenHeight * 0.5f;
+        input.pill_height = mPlay->pillHeight();
+        input.stack_gap = galaxy::main_menu::stack_gap_for_pill(input.pill_height);
+        input.logo_art_height = mMeasuredLogoArtHeight;
+        mVerticalLayout = galaxy::main_menu::compute_vertical_layout(input);
+    } else {
+        return;
+    }
+    applyTitleLogoPaneTransform(mLogo, mVerticalLayout);
 }
 
 void NebulaMainMenu::appear(const bool resetFocusToPlay) {
@@ -163,11 +278,12 @@ void NebulaMainMenu::appear(const bool resetFocusToPlay) {
     if (resetFocusToPlay) {
         mFocused = galaxy::main_menu::MenuButton::Play;
     }
-    layoutAll();
-    refreshPlayLabel();
+    refreshPlayLabelText();
+    layoutMenuButtons();
     mLogo->appear();
-    MR::startAnim(mLogo, "Appear", 0);
+    MR::startAnim(mLogo, "Wait", 0);
     MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+    applyTitleLogoLayout();
     mPlay->appearButton();
     mSettings->appearButton();
     mQuit->appearButton();
@@ -185,6 +301,7 @@ void NebulaMainMenu::restoreFocus() {
 
 void NebulaMainMenu::disappear() {
     mActive = false;
+    mMeasuredLogoArtHeight = 0.0f;
     mLogo->kill();
     mPlay->disappearButton();
     mSettings->disappearButton();
@@ -237,6 +354,7 @@ void NebulaMainMenu::update(FileSelector* pOwner) {
     }
     offerFocus();
     applyPadNavigation();
+    applyTitleLogoLayout();
 
     auto check = [&](NebulaMainMenuButton* pButton, Action action) {
         if (pButton != nullptr && pButton->isDecided()) {
