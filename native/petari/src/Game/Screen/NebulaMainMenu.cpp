@@ -88,8 +88,8 @@ void NebulaMainMenu::refreshPlayLabel() {
 }
 
 void NebulaMainMenu::layoutAll() {
-    const f32 scale = 1.0f;
-    const f32 stackPad = 28.0f;
+    const f32 scale = mPlay->stackScale();
+    const f32 stackPad = 20.0f * scale;
     f32 uniformMiddle = mPlay->labelMiddleWidth(scale);
     const f32 settingsMiddle = mSettings->labelMiddleWidth(scale);
     const f32 quitMiddle = mQuit->labelMiddleWidth(scale);
@@ -101,10 +101,12 @@ void NebulaMainMenu::layoutAll() {
     }
     uniformMiddle += stackPad;
 
+    const f32 gapLogoToPlay = 28.0f;
+    const f32 playY = 10.0f;
+
+    mPlay->layOutStackAt(Vec2f(0.0f, playY), uniformMiddle, scale);
     const f32 pillHeight = mPlay->pillHeight();
-    const f32 stackGap = pillHeight + 14.0f;
-    const f32 gapLogoToPlay = 32.0f;
-    const f32 playY = 18.0f;
+    const f32 stackGap = pillHeight + 8.0f;
 
     Ui::Pane* pLogoRoot = mLogo->getLayoutManager() != nullptr && mLogo->getLayoutManager()->mLayout != nullptr
                               ? mLogo->getLayoutManager()->mLayout->mpRootPane
@@ -116,9 +118,7 @@ void NebulaMainMenu::layoutAll() {
         pLogoRoot->mTranslate.set(0.0f, playY + pillHeight * 0.5f + gapLogoToPlay + logoHalf, 0.0f);
     }
 
-    f32 y = playY;
-    mPlay->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
-    y -= stackGap;
+    f32 y = playY - stackGap;
     mSettings->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
     y -= stackGap;
     mQuit->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
@@ -134,9 +134,8 @@ void NebulaMainMenu::appear() {
     layoutAll();
     refreshPlayLabel();
     mLogo->appear();
-    MR::startAnim(mLogo, "Appear", 0);
-    MR::setAnimFrameAndStopAtEnd(mLogo, 0);
     MR::startAnim(mLogo, "Wait", 0);
+    MR::setAnimFrameAndStopAtEnd(mLogo, 0);
     mPlay->appearButton();
     mSettings->appearButton();
     mQuit->appearButton();

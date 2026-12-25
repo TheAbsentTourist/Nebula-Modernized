@@ -70,7 +70,9 @@ public:
     void createManual();
     void createSelectEffect();
     void appearAllItems();
+    void disappearAllItems();
     void disappearAllLayout();
+    void prepareMainMenuView();
     bool isHiddenAllLayout() const;
     void updateFileInfo();
     void appearAllIndex();

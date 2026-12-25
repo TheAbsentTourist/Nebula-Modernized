@@ -70,15 +70,43 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
 }
 
 void NebulaFileSelectCenterStar::appear() {
+    showForFileSelect();
+}
+
+void NebulaFileSelectCenterStar::showForFileSelect() {
+    if (!mIsLoaded) {
+        return;
+    }
+
     LiveActor::appear();
 
     if (mBloomModel != nullptr) {
         mBloomModel->appear();
     }
 
+    if (mAstroBright != nullptr) {
+        mAstroBright->attach(this, mLensFlareRadius);
+    }
+
     NebulaFileSelectAstroCoreVisual::emitWaitEffectIfReady(this);
     NebulaFileSelectAstroCoreVisual::applyStagePose(this, mBloomModel, mDisplayStage,
                                                     NebulaFileSelectAstroCoreVisual::revivalEndFrame(this, mDisplayStage));
+}
+
+void NebulaFileSelectCenterStar::hideForMainMenu() {
+    if (!mIsLoaded) {
+        return;
+    }
+
+    if (mAstroBright != nullptr) {
+        mAstroBright->detach();
+    }
+
+    if (mBloomModel != nullptr) {
+        mBloomModel->makeActorDead();
+    }
+
+    makeActorDead();
 }
 
 void NebulaFileSelectCenterStar::kill() {

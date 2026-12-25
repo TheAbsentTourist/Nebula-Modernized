@@ -12,15 +12,20 @@ public:
     virtual void control() override;
 
     void goToFarPoint();
+    void goToTitlePoint();
     void goToNearPoint(const Vec3f&);
     bool isAtFarPoint() const;
+    bool isAtTitlePoint() const;
     bool isAtNearPoint() const;
     bool isToOrAtFarPoint() const;
+    bool isToOrAtTitlePoint() const;
     bool isToOrAtNearPoint() const;
 
     void exeTitle();
     void exeMoveToFarPoint();
     void exeFarPoint();
+    void exeMoveToTitlePoint();
+    void exeTitlePoint();
     void exeMoveToNearPoint();
     void exeNearPoint();
 
