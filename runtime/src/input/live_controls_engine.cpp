@@ -359,7 +359,12 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     const galaxy::input::JumpBackLatch::Output jump_back =
         s_jump_back.update(held(GameInput::JumpBack), play_context);
     snapshot.buttons.a = held(GameInput::A) || jump_back.a || script.buttons.a;
-    snapshot.buttons.b = held(GameInput::B) || jump_back.b || script.buttons.b;
+    const bool keyboard_menu =
+        use_keyboard && play_context == galaxy::input::PlayContext::Menu;
+    const bool pad_b = (pad_logic_all.pressed & galaxy::input::game_input_bit(GameInput::B)) != 0u;
+    snapshot.buttons.b =
+        script.buttons.b ||
+        (keyboard_menu ? (jump_back.b || pad_b) : (held(GameInput::B) || jump_back.b));
 
     float stick_x = logic.stick_x;
     float stick_y = logic.stick_y;
