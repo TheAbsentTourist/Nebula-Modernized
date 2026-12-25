@@ -728,7 +728,14 @@ void StarPointerLayout::control() {
         setPosition();
         return;
     }
-    NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
+
+    if (mPadChannel == PLAYER_1) {
+        if (NebulaPointerRestPresent::isFading(mPadChannel)) {
+            NebulaPointerRestPresent::applyVisual(this, mHandPointerPane, mStarPointerPane);
+        } else {
+            NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
+        }
+    }
 
     if (mPadChannel == PLAYER_2) {
         MR::startAnim(this, "Transparency", 1);

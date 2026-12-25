@@ -308,9 +308,12 @@ void controller_idle_rest_fades_visually() {
     (void)engine.sample(frame, host);
     pad.sample.axes[2] = 0.0f;
     LiveControlsResult result{};
-    for (int i = 0; i < 70; ++i) {
+    for (int i = 0; i < 200; ++i) {
         host.advance();
         result = engine.sample(frame, host);
+        if (!result.input.pointer_on) {
+            break;
+        }
     }
     check(!result.input.pointer_on, "idle still turns pointer off");
     const float fading = result.pointer_rest_present;
@@ -320,6 +323,14 @@ void controller_idle_rest_fades_visually() {
     }
     check(result.pointer_rest_present < fading && result.pointer_rest_present > 0.0f,
           "rest-hide shrinks and fades the pointer after idle");
+    for (int i = 0; i < 20; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+        if (result.pointer_rest_present == 0.0f) {
+            break;
+        }
+    }
+    check(result.pointer_rest_present == 0.0f, "rest-hide fade-out reaches zero");
     pad.sample.axes[2] = 0.9f;
     for (int i = 0; i < 8; ++i) {
         host.advance();

@@ -30,12 +30,16 @@ void resetPaneVisual(Ui::Pane* pPane) {
 
 namespace NebulaPointerRestPresent {
 
-bool layoutVisible(s32 padChannel) noexcept {
+bool isFading(s32 padChannel) noexcept {
     if (padChannel != PLAYER_1) {
         return false;
     }
     const u32 milli = NebulaHost::option(NEBULA_OPTION_POINTER_REST_PRESENT_MILLI);
-    return milli > 0u && milli < 1000u && !MR::isStarPointerInScreen(padChannel);
+    return milli > 0u && milli < 1000u;
+}
+
+bool layoutVisible(s32 padChannel) noexcept {
+    return isFading(padChannel) && !MR::isStarPointerInScreen(padChannel);
 }
 
 void applyVisual(StarPointerLayout* /*pLayout*/, Ui::Pane* pHandPane, Ui::Pane* pStarPane) noexcept {
