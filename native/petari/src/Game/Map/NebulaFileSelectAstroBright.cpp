@@ -4,6 +4,7 @@
 #include "Game/Screen/LensFlare.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
+#include "Game/Util/MathUtil.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 
 namespace {
