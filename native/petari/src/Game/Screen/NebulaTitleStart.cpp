@@ -1,7 +1,7 @@
 #include "Game/Screen/NebulaTitleStart.hpp"
 
-#include "Game/Screen/NebulaFileSelectPad.hpp"
 #include "Game/Screen/NebulaIcons.hpp"
+#include "Game/System/NebulaInputLead.hpp"
 #include "Game/Screen/SimpleLayout.hpp"
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/System/NebulaHost.hpp"
@@ -14,14 +14,7 @@
 
 namespace {
     bool keyboardLed() {
-        const s32 mode = NebulaHost::option(NEBULA_OPTION_INPUT_MODE);
-        if (mode == NEBULA_INPUT_MODE_KEYBOARD_MOUSE) {
-            return true;
-        }
-        if (mode == NEBULA_INPUT_MODE_CONTROLLER || mode == NEBULA_INPUT_MODE_WII_REMOTE) {
-            return false;
-        }
-        return !NebulaFileSelectPad::hidePointerMoveBanner();
+        return !NebulaInputLead::menuNavigationControllerLed();
     }
 
     void growPromptRoom(LayoutActor* layout, const char* pane_name, u32 length) {

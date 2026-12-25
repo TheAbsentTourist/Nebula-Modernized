@@ -177,6 +177,11 @@ namespace NebulaHost {
         return host->title_start_chord != nullptr ? host->title_start_chord(host->user) : 0u;
     }
 
+    inline bool menuControllerLed() {
+        const NebulaHostServices* const host = nebula_host();
+        return host->menu_controller_led != nullptr && host->menu_controller_led(host->user) != 0;
+    }
+
     inline void openUrl(const char* url) {
         const NebulaHostServices* const host = nebula_host();
         if (host->open_url != nullptr) {

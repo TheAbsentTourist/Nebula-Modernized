@@ -13,6 +13,11 @@ using galaxy::main_menu::kTitleChordR1;
 using galaxy::main_menu::kTitleChordSpace;
 using galaxy::main_menu::menu_neighbor;
 using galaxy::main_menu::play_label;
+using galaxy::main_menu::kInputModeAuto;
+using galaxy::main_menu::kInputModeController;
+using galaxy::main_menu::kInputModeKeyboardMouse;
+using galaxy::main_menu::menu_navigation_controller_led;
+using galaxy::main_menu::title_prefers_keyboard_prompt;
 using galaxy::main_menu::title_start_held;
 using galaxy::main_menu::title_start_pressed;
 
@@ -35,6 +40,26 @@ void test_title_start() {
     expect(title_start_pressed(kTitleChordSpace, 0, true), "space edge");
     expect(!title_start_pressed(kTitleChordSpace, kTitleChordSpace, true), "space hold");
     expect(title_start_pressed(kTitleChordL1 | kTitleChordR1, 0, false), "shoulders edge");
+}
+
+void test_title_input_mode_switching() {
+    expect(!menu_navigation_controller_led(kInputModeKeyboardMouse, true), "keyboard mode ignores host pad lead");
+    expect(menu_navigation_controller_led(kInputModeController, false), "controller mode always pad");
+    expect(title_prefers_keyboard_prompt(kInputModeKeyboardMouse, true), "keyboard mode wants space prompt");
+    expect(title_prefers_keyboard_prompt(kInputModeAuto, false), "auto after keyboard uses space");
+    expect(!title_prefers_keyboard_prompt(kInputModeAuto, true), "auto after pad uses shoulders");
+
+    const std::uint32_t shoulders = kTitleChordL1 | kTitleChordR1;
+    expect(title_start_pressed(kTitleChordSpace, 0, title_prefers_keyboard_prompt(kInputModeAuto, false)),
+           "auto keyboard: space starts after switch");
+    expect(!title_start_pressed(shoulders, 0, title_prefers_keyboard_prompt(kInputModeAuto, false)),
+           "auto keyboard: shoulders do not start");
+    expect(title_start_pressed(shoulders, 0, title_prefers_keyboard_prompt(kInputModeAuto, true)),
+           "auto pad: shoulders start");
+    expect(!title_start_pressed(kTitleChordSpace, 0, title_prefers_keyboard_prompt(kInputModeAuto, true)),
+           "auto pad: space alone does not start");
+    expect(title_start_pressed(kTitleChordSpace, shoulders, title_prefers_keyboard_prompt(kInputModeAuto, false)),
+           "switching auto to keyboard: space edge after shoulders held");
 }
 
 void test_report_issue_url() {
@@ -175,6 +200,7 @@ int main() {
     try {
         test_play_label();
         test_title_start();
+        test_title_input_mode_switching();
         test_menu_navigation();
         test_vertical_layout_common();
         test_vertical_layout_logo_lowers_stack();

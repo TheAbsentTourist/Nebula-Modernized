@@ -3143,6 +3143,14 @@ uint32_t svc_title_start_chord(void*) {
 #endif
 }
 
+int32_t svc_menu_controller_led(void*) {
+#if defined(NEBULA_HOST_RENDERER)
+    return galaxy::host::menu_controller_led() ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
 void svc_open_url(void*, const char* url) {
 #if defined(NEBULA_HOST_RENDERER)
     if (url != nullptr && url[0] != 0) {
@@ -8060,6 +8068,7 @@ int main(int argc, char** argv) {
     services.preview_scene_pose_read_done = svc_preview_scene_pose_read_done;
     services.settings_list_visible_rows = svc_settings_list_visible_rows;
     services.title_start_chord = svc_title_start_chord;
+    services.menu_controller_led = svc_menu_controller_led;
     services.open_url = svc_open_url;
     services.model_register = svc_model_register;
     services.model_free = svc_model_free;
