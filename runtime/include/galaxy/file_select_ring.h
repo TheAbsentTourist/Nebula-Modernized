@@ -57,6 +57,23 @@ inline int wrap_slot(int slot, int delta, int slot_count) noexcept {
     return wrapped;
 }
 
+// Map a possibly out-of-range slot index into [0, slot_count).
+inline int normalize_slot(int slot, int slot_count) noexcept {
+    return wrap_slot(slot, 0, slot_count);
+}
+
+// Nearest slot index for a fractional animated focus (handles negative / overflow before modulo).
+inline int focus_slot_from_animated(float animated_focus, int slot_count) noexcept {
+    return normalize_slot(static_cast<int>(std::lround(animated_focus)), slot_count);
+}
+
+// Integer animated-focus target after a shortest-path step to `to_slot` (no fractional drift).
+inline int animation_end_focus_slot(float animated_focus, int to_slot, int slot_count) noexcept {
+    const int from_slot = focus_slot_from_animated(animated_focus, slot_count);
+    const int delta = shortest_slot_delta(from_slot, to_slot, slot_count);
+    return normalize_slot(from_slot + delta, slot_count);
+}
+
 // Plane position before the file-select scene tilt is applied.
 inline void ring_plane_position(float radius, float azimuth_rad, float& x, float& z) noexcept {
     x = radius * std::cos(azimuth_rad);

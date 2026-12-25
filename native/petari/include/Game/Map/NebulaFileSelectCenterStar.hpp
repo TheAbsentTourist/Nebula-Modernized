@@ -18,5 +18,5 @@ public:
 
 private:
     bool mIsLoaded;
-    f32 mSpinY;
+    f32 mSpinRad;
 };

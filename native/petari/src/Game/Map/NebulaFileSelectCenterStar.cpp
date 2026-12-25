@@ -1,7 +1,6 @@
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
 
 #include "Game/LiveActor/Nerve.hpp"
-#include "Game/MapObj/PowerStar.hpp"
 #include "Game/Util/FileUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
@@ -22,9 +21,16 @@ namespace {
         }
         return nullptr;
     }
+
+    void setupFullGrandStarMaterials(LiveActor* pActor) {
+        MR::showMaterial(pActor, "FooMat");
+        MR::hideMaterial(pActor, "GrandStarEmpty");
+        MR::startBrk(pActor, "Recover");
+        MR::setBrkFrameEndAndStop(pActor);
+    }
 }  // namespace
 
-NebulaFileSelectCenterStar::NebulaFileSelectCenterStar(const char* pName) : LiveActor(pName), mIsLoaded(false), mSpinY(0.0f) {
+NebulaFileSelectCenterStar::NebulaFileSelectCenterStar(const char* pName) : LiveActor(pName), mIsLoaded(false), mSpinRad(0.0f) {
     lumacore::setClass(this, lumacore::kClassId< NebulaFileSelectCenterStar >);
 }
 
@@ -35,11 +41,17 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
         return;
     }
 
-    initModelManagerWithAnm(pModel, nullptr, false);
-    if (MR::isEqualString(pModel, "GrandStar")) {
-        PowerStar::setupColorAtResultSequence(this, true);
-    }
     mScale.set(cScale);
+    initModelManagerWithAnm(pModel, nullptr, false);
+    MR::setBaseScale(this, mScale);
+    if (MR::isEqualString(pModel, "GrandStar")) {
+        ::setupFullGrandStarMaterials(this);
+    } else {
+        MR::startBtp(this, "PowerStar");
+        MR::setBtpFrameAndStop(this, 0.0f);
+        MR::startBva(this, "PowerStar");
+        MR::setBvaFrameAndStop(this, 1.0f);
+    }
     mIsLoaded = true;
 
     MR::connectToSceneMapObjDecoration(this);
@@ -51,7 +63,9 @@ void NebulaFileSelectCenterStar::control() {
     if (!mIsLoaded) {
         return;
     }
-    mSpinY = MR::repeat(mSpinY + cSpinSpeedDeg, 0.0f, 360.0f);
+    const f32 spinStep = cSpinSpeedDeg * MR::pi() / 180.0f;
+    const f32 twoPi = 2.0f * MR::pi();
+    mSpinRad = MR::repeat(mSpinRad + spinStep, 0.0f, twoPi);
 }
 
 void NebulaFileSelectCenterStar::calcAndSetBaseMtx() {
@@ -59,7 +73,7 @@ void NebulaFileSelectCenterStar::calcAndSetBaseMtx() {
         return;
     }
     Pos3f mtx;
-    mtx.makeRotate(Vec3f(0.0f, 1.0f, 0.0f), mSpinY);
+    mtx.makeRotate(Vec3f(0.0f, 1.0f, 0.0f), mSpinRad);
     mtx.setTrans(mPosition);
     MR::setBaseTRMtx(this, mtx);
 }

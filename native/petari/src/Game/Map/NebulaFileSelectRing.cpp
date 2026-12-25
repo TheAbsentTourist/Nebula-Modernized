@@ -9,6 +9,8 @@
 #include <galaxy/file_select_ring.h>
 
 namespace {
+    using galaxy::file_select_ring::animation_end_focus_slot;
+    using galaxy::file_select_ring::focus_slot_from_animated;
     using galaxy::file_select_ring::ring_plane_position;
     using galaxy::file_select_ring::rotation_ease;
     using galaxy::file_select_ring::shortest_slot_delta;
@@ -70,16 +72,27 @@ namespace {
     }
 
     void beginFocusAnimation(s32 toSlot) {
-        const s32 fromSlot =
-            MR::clamp(static_cast< s32 >(sRing.mAnimatedFocus + (sRing.mAnimatedFocus >= 0.0f ? 0.5f : -0.5f)), 0, NebulaFileSelectRing::kSlotCount - 1);
-        const s32 delta = shortest_slot_delta(fromSlot, toSlot, NebulaFileSelectRing::kSlotCount);
-        if (delta == 0) {
+        if (toSlot < 0 || toSlot >= NebulaFileSelectRing::kSlotCount) {
+            return;
+        }
+        const s32 endSlot = animation_end_focus_slot(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
+        if (focus_slot_from_animated(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount) == endSlot && !sRing.mAnimating) {
+            sRing.mAnimatedFocus = static_cast< f32 >(endSlot);
             return;
         }
         sRing.mAnimStartFocus = sRing.mAnimatedFocus;
-        sRing.mAnimEndFocus = sRing.mAnimStartFocus + static_cast< f32 >(delta);
+        sRing.mAnimEndFocus = static_cast< f32 >(endSlot);
         sRing.mAnimStepsLeft = cRotateAnimSteps;
         sRing.mAnimating = true;
+    }
+
+    void snapFocusToSlot(s32 slotIndex) {
+        if (slotIndex < 0 || slotIndex >= NebulaFileSelectRing::kSlotCount) {
+            return;
+        }
+        sRing.mAnimatedFocus = static_cast< f32 >(slotIndex);
+        sRing.mAnimating = false;
+        sRing.mAnimStepsLeft = 0;
     }
 
     FileSelectItem* itemAtSlot(FileSelector* pSelector, s32 slotIndex) {
@@ -172,12 +185,7 @@ void layoutItemPositions(FileSelector* pSelector, f32 verticalOffset) {
 }
 
 s32 focusSlotIndex(const FileSelector* /*pSelector*/) {
-    s32 slot = static_cast< s32 >(sRing.mAnimatedFocus + (sRing.mAnimatedFocus >= 0.0f ? 0.5f : -0.5f));
-    slot %= kSlotCount;
-    if (slot < 0) {
-        slot += kSlotCount;
-    }
-    return slot;
+    return focus_slot_from_animated(sRing.mAnimatedFocus, kSlotCount);
 }
 
 s32 slotIndexOfItem(const FileSelector* pSelector, const FileSelectItem* pItem) {
@@ -210,6 +218,19 @@ void requestFocusItem(FileSelector* pSelector, const FileSelectItem* pItem) {
     if (slot >= 0) {
         requestFocusSlot(pSelector, slot);
     }
+}
+
+void snapFocusToItem(FileSelector* pSelector, const FileSelectItem* pItem) {
+    const s32 slot = slotIndexOfItem(pSelector, pItem);
+    if (slot < 0) {
+        return;
+    }
+    ::snapFocusToSlot(slot);
+    layoutItemPositions(pSelector, 0.0f);
+}
+
+bool isAnimating() {
+    return sRing.mAnimating;
 }
 
 bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press, const void* pFocusBeforePress) {

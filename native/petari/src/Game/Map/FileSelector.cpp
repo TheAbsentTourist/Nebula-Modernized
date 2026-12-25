@@ -652,12 +652,13 @@ void FileSelector::onPoint(FileSelectItem* pItem) {
         mPointCandidate = pItem;
     }
 
-    if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) || isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
-        NebulaFileSelectRing::requestFocusItem(this, pItem);
-    }
 }
 
 void FileSelector::onSelect(FileSelectItem* pItem) {
+    if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) || isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
+        NebulaFileSelectRing::snapFocusToItem(this, pItem);
+    }
+
     if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
         setNerve(GET_NERVE(FileSelector, FileSelectorNrvCopyConfirmStart));
     } else if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {

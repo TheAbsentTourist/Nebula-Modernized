@@ -13,6 +13,8 @@ using galaxy::file_select_ring::rotation_ease;
 using galaxy::file_select_ring::shortest_angle_delta_rad;
 using galaxy::file_select_ring::shortest_slot_delta;
 using galaxy::file_select_ring::slot_azimuth_rad;
+using galaxy::file_select_ring::animation_end_focus_slot;
+using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
 
 void expect(bool condition, const char* message) {
@@ -65,6 +67,20 @@ void test_rotation_ease_endpoints() {
     near(rotation_ease(1.0f), 1.0f, 0.001f, "ease ends at one");
 }
 
+void test_focus_slot_from_animated_negative_and_overflow() {
+    expect(focus_slot_from_animated(-1.0f, 6) == 5, "animated -1 maps to slot 5");
+    expect(focus_slot_from_animated(-0.6f, 6) == 5, "animated -0.6 rounds to slot 5");
+    expect(focus_slot_from_animated(6.2f, 6) == 0, "animated past the count wraps to slot 0");
+    expect(focus_slot_from_animated(2.35f, 6) == 2, "fractional focus near slot 2");
+}
+
+void test_animation_end_focus_exact_integer() {
+    expect(animation_end_focus_slot(0.35f, 2, 6) == 2, "mid-flight 0.35 toward 2 ends at 2");
+    expect(animation_end_focus_slot(0.35f, 5, 6) == 5, "mid-flight 0.35 toward 5 ends at 5 not 2.35");
+    expect(animation_end_focus_slot(-0.6f, 0, 6) == 0, "left wrap from fractional negative focus");
+    expect(animation_end_focus_slot(2.0f, 5, 6) == 5, "idle at 2 stepping to 5");
+}
+
 }  // namespace
 
 int main() {
@@ -75,6 +91,8 @@ int main() {
         test_wrap_slot();
         test_ring_plane_position();
         test_rotation_ease_endpoints();
+        test_focus_slot_from_animated_negative_and_overflow();
+        test_animation_end_focus_exact_integer();
         std::cout << "galaxy_file_select_ring_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {
