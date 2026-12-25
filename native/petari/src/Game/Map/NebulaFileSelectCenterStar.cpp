@@ -40,6 +40,7 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
     mScale.set(cScale);
     initModelManagerWithAnm(NebulaFileSelectAstroCoreVisual::kModelName, nullptr, false);
     MR::setBaseScale(this, mScale);
+    MR::connectToSceneMapObjDecoration(this);
     NebulaFileSelectAstroCoreVisual::setupSceneMaterials(this);
     NebulaFileSelectAstroCoreVisual::ensureWaitEffect(this);
 
@@ -65,7 +66,6 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
     mIsLoaded = true;
     mAstroBright = new NebulaFileSelectAstroBright();
     mAstroBright->attach(this, mLensFlareRadius);
-    MR::connectToSceneMapObjDecoration(this);
     initNerve(GET_NERVE_ANON(NebulaFileSelectCenterStarNrvWait));
 }
 
