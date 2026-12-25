@@ -97,6 +97,29 @@ StickVector stick_pointer_velocity(StickVector stick, float speed) noexcept {
     return {stick.x * scale, stick.y * scale};
 }
 
+float PointerRestHideVisual::step(float dt_seconds, bool active, bool pointer_wanted,
+                                  bool rest_hidden) noexcept {
+    if (!active) {
+        present = 1.0f;
+        return present;
+    }
+    const float target = pointer_wanted && !rest_hidden ? 1.0f : 0.0f;
+    const float dt = std::isfinite(dt_seconds) ? std::clamp(dt_seconds, 0.0f, 0.05f) : 0.0f;
+    if (dt <= 0.0f) {
+        return present;
+    }
+    const float tau = target >= present ? kPointerRestFadeInSeconds : kPointerRestFadeOutSeconds;
+    const float safe_tau = tau > 0.0f ? tau : kPointerRestFadeOutSeconds;
+    const float blend = 1.0f - std::exp(-dt / safe_tau);
+    present += (target - present) * blend;
+    if (present < 0.0005f) {
+        present = 0.0f;
+    } else if (present > 0.9995f) {
+        present = 1.0f;
+    }
+    return present;
+}
+
 bool PointerRestHide::update(float x, float y, std::uint64_t now_us, bool controller_owned,
                              bool reveal, bool latch, float hide_seconds, float radius) noexcept {
     if (!std::isfinite(x) || !std::isfinite(y)) {

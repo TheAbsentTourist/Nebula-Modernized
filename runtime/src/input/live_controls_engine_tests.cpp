@@ -290,6 +290,43 @@ void play_stick_hides_after_idle() {
     controller_stick_hides_after_idle(false, 25);
 }
 
+void controller_idle_rest_fades_visually() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Play;
+    host.advance();
+    (void)engine.sample(frame, host);
+    pad.sample.axes[2] = 0.0f;
+    LiveControlsResult result{};
+    for (int i = 0; i < 70; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(!result.input.pointer_on, "idle still turns pointer off");
+    const float fading = result.pointer_rest_present;
+    for (int i = 0; i < 5; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(result.pointer_rest_present < fading && result.pointer_rest_present > 0.0f,
+          "rest-hide shrinks and fades the pointer after idle");
+    pad.sample.axes[2] = 0.9f;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on && near(result.pointer_rest_present, 1.0f),
+          "stick input restores the pointer and full strength");
+}
+
 void file_select_stick_idle_clears_menu_inject_cursor() {
     auto config = default_controls_config();
     LiveControlsEngine engine;
@@ -558,6 +595,7 @@ int main() {
         no_look_no_host_work();
         file_select_stick_hides_after_idle();
         play_stick_hides_after_idle();
+        controller_idle_rest_fades_visually();
         file_select_stick_idle_clears_menu_inject_cursor();
         gyro_idle_hides_over_orbit_look();
         file_select_stick_keeps_pointer_after_pad_button();

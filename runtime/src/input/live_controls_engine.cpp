@@ -767,11 +767,16 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     }
     // Orbit look and scripted pointers run above; rest-hide wins so an idle controller pointer stays off (and orbit
     // menu inject must not resurrect it from menu_pointer_cursor on file select).
+    const bool pointer_wanted_before_rest_hide = pointer_active;
+    const bool rest_hide_visual_active = controller_owned && pointer_hide_seconds > 0.0f;
+    const float rest_present =
+        s_rest_hide_visual.step(dt, rest_hide_visual_active, pointer_wanted_before_rest_hide, rest_hidden);
     if (rest_hidden) {
         pointer_active = false;
         menu_pointer_cursor = false;
     }
     galaxy::input::set_pointer(snapshot, s_pointer_x, s_pointer_y, pointer_active);
+    result.pointer_rest_present = rest_present;
     result.pointer_owner = owner;
     result.menu_pointer_cursor = menu_pointer_cursor;
     result.orbit_pad_mouse_right =

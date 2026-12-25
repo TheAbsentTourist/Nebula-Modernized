@@ -497,6 +497,8 @@ enum {
     NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE,
     /* Star bit star-pointer pickup radius, percent of vanilla (default 150). */
     NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT,
+    /* Controller idle rest-hide visual strength, x1000 (0..1000). Full strength when rest-hide is off. */
+    NEBULA_OPTION_POINTER_REST_PRESENT_MILLI,
 };
 
 /* post_register's result (draw.post, docs/modding/reference/services/draw.md). */
