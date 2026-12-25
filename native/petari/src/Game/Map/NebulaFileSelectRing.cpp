@@ -140,7 +140,7 @@ void onAppear(FileSelector* pSelector) {
         sRing.mCenterStar->showForFileSelect();
         syncCenterStarHeight(pSelector, 0.0f);
         MR::setLensFlareAreaOverride(0xFFFF);
-        MR::setLensFlareDrawScale(NebulaFileSelectAstroBright::kFileSelectLensFlareDrawScale);
+        MR::setLensFlareDrawScale(kFileSelectLensFlareDrawScale);
         MR::pauseOffLensFlare();
     }
 }
