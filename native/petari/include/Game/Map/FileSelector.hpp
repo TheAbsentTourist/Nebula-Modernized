@@ -25,6 +25,7 @@ class Manual2P;
 class MiiConfirmIcon;
 class MiiSelect;
 class NebulaFileSelectButton;
+class NebulaMainMenu;
 class TitleSequenceProduct;
 class UserFile;
 class SysInfoWindow;
@@ -103,6 +104,7 @@ public:
     void updateBgm();
     void exeWaitBind();
     void exeTitle();
+    void exeMainMenu();
     void exeTitleEnd();
     void exeMiiDataError();
     void exeMiiDataWait();
@@ -151,6 +153,8 @@ public:
     void updateCornerButtons();
     bool updateQuitQuestion();
     bool updateSettings();
+    bool updateMainMenuQuit();
+    bool updateMainMenuSettings();
     void offerFilesToMenuFocus();
 
     FileSelectCameraController* mCameraController;
@@ -171,6 +175,9 @@ public:
     UserFile* mUserFile;
     bool* mIsCompleteFile;
     TitleSequenceProduct* mTitle;
+    NebulaMainMenu* mMainMenu;
+    bool mQuitFromMainMenu;
+    s32 mMainMenuSettingsFrames;
     MiiSelect* mMiiSelect;
     MiiConfirmIcon* mMiiConfirmIcon;
     Mii::Id* mMiiId;

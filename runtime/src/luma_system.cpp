@@ -1235,4 +1235,13 @@ std::span<const LumaServiceProvider* const> providers(void (*log)(const char*), 
     return kProviders;
 }
 
+void open_link_fire_and_forget(const std::string_view url) noexcept {
+    if (deterministic() || url.empty()) {
+        return;
+    }
+    if (const Platform* platform = g_platform.load(std::memory_order_acquire)) {
+        platform->open_link(std::string(url), [](const std::int32_t) {});
+    }
+}
+
 }  // namespace galaxy::luma_system

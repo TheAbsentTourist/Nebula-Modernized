@@ -197,6 +197,7 @@ add_library(galaxy_native_host STATIC
     runtime/src/hidden_start.cpp
     runtime/src/whole_lines.cpp
     runtime/src/input/host_input.cpp
+    runtime/src/input/title_start_chord.cpp
     runtime/src/input/controls_engine.cpp
     runtime/src/input/live_controls_engine.cpp
     runtime/src/input/co_star.cpp

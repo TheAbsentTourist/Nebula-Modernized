@@ -9,7 +9,7 @@ contentType: reference
 
 This page lists every class of the game that derives from `NameObj`, with its parent class and its header. Use it to find a class for a `like` row or a hook.
 
-1059 classes derive from NameObj. A luma.json `object_classes` row's `like` names one of them; a mod's code reads the same rows through LumaCore (class count, row, is-a).
+1060 classes derive from NameObj. A luma.json `object_classes` row's `like` names one of them; a mod's code reads the same rows through LumaCore (class count, row, is-a).
 
 ## Classes
 
@@ -662,6 +662,7 @@ This page lists every class of the game that derives from `NameObj`, with its pa
 | NebulaAchievementToast | LayoutActor | Game/Screen/NebulaAchievementToast.hpp |
 | NebulaFileSelectButton | LayoutActor | Game/Screen/NebulaFileSelectButton.hpp |
 | NebulaFileSelectCenterStar | LiveActor | Game/Map/NebulaFileSelectCenterStar.hpp |
+| NebulaMainMenuButton | LayoutActor | Game/Screen/NebulaMainMenuButton.hpp |
 | NebulaPauseSettingsButton | LayoutActor | Game/Screen/NebulaPauseSettingsButton.hpp |
 | NeedlePlant | MapObjActor | Game/MapObj/NeedlePlant.hpp |
 | NokonokoLand | LiveActor | Game/Enemy/NokonokoLand.hpp |

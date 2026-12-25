@@ -79,4 +79,7 @@ std::int32_t decode(Image& image) noexcept;
 // as the module reads it (luma_services_facts.h: frames in deterministic mode); either may be null.
 std::span<const LumaServiceProvider* const> providers(void (*log)(const char*), std::uint64_t (*monotonic_ns)()) noexcept;
 
+// Opens an https URL in the system browser without mod bookkeeping (game UI, host thread).
+void open_link_fire_and_forget(std::string_view url) noexcept;
+
 }  // namespace galaxy::luma_system
