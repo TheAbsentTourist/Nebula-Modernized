@@ -77,12 +77,33 @@ void settings_list_whole_row_count_matches_menu() {
     check(list::settings_list_whole_row_count(50.0f, 10.0f) == 1u, "tiny list room still counts one row");
 }
 
+void settings_menu_wheel_layout_height_matches_read_pointer() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    check(scroll::settings_menu_wheel_layout_height(16.0 / 9.0) == scroll::kAuthoredScreenLines,
+          "16:9 wheel height is NEBULA_AUTHORED_LINES layout units");
+    check(std::fabs(scroll::settings_menu_wheel_layout_height(4.0 / 3.0) - scroll::kAuthoredScreenLines * (4.0f / 3.0f)) <
+              0.01f,
+          "4:3 wheel height scales with layout vertical_fit");
+}
+
+void pad_scroll_viewport_indices_near_top() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    constexpr unsigned kVisible = 7u;
+    constexpr unsigned kCount = 30u;
+    const float near_top[] = {0.0f, 0.2f, 0.5f};
+    for (const float first : near_top) {
+        const auto [lo, hi] = scroll::pad_fully_visible_row_indices(first, kCount, kVisible);
+        check(lo <= hi && lo < kCount && hi < kCount,
+              "viewport indices stay in range at low fractional scroll");
+        check(lo == 0u, "low fractional scroll does not underflow the first row index");
+    }
+}
+
 void pad_scroll_keeps_selection_in_view() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
     constexpr unsigned kVisible = 9u;
     constexpr unsigned kCount = 20u;
-    constexpr float kScreen =
-        galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(kVisible);
+    const float kScreen = scroll::settings_menu_wheel_layout_height(16.0 / 9.0);
     const auto is_heading = [](unsigned row) { return row == 5u || row == 15u; };
     float first = 0.0f;
     constexpr unsigned kSelected = 2u;
@@ -138,8 +159,7 @@ void pad_scroll_selection_tracks_layout_scroll_not_scroll_target() {
     constexpr unsigned kVisible = 7u;
     constexpr unsigned kCount = 30u;
     const auto not_heading = [](unsigned) { return false; };
-    constexpr float kScreen =
-        list::kMenuRowHeightLayout * static_cast<float>(kVisible);
+    const float kScreen = scroll::settings_menu_wheel_layout_height(16.0 / 9.0);
     constexpr float kPerFrame = scroll::kWheelPerSecond * 0.016f;  // one 60 Hz frame at full tilt
     const float row_per_frame = scroll::wheel_turn_to_row_scroll(-kPerFrame, kScreen);
     float scroll_target_rows = 0.0f;
@@ -204,6 +224,8 @@ int main() {
         list_scrollbar();
         right_stick_scroll();
         settings_list_whole_row_count_matches_menu();
+        settings_menu_wheel_layout_height_matches_read_pointer();
+        pad_scroll_viewport_indices_near_top();
         pad_scroll_keeps_selection_in_view();
         pad_scroll_fractional_view_bounds();
         pad_scroll_selection_tracks_layout_scroll_not_scroll_target();

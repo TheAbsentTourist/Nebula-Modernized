@@ -206,6 +206,7 @@ galaxy_test(galaxy_diag_report_tests SOURCES ${rt}/diag_report_tests.cpp ${rt}/d
 target_compile_definitions(galaxy_diag_report_tests PRIVATE
     NEBULA_BENCHMARK_FIXTURE="${galaxy_root}/tools/telemetry/testdata/benchmark.json")
 galaxy_test(galaxy_settings_model_tests SOURCES ${rt}/ui/settings_model_tests.cpp ${rt}/ui/settings_model.cpp)
+# Same test as the Windows galaxy_test list (no duplicate in CMakeLists.txt); links settings_model only.
 galaxy_test(galaxy_controls_settings_layout_tests SOURCES ${rt}/ui/controls_settings_layout_tests.cpp
     ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_save_model_tests SOURCES ${rt}/ui/settings_save_model_tests.cpp ${rt}/ui/settings_save_model.cpp)
