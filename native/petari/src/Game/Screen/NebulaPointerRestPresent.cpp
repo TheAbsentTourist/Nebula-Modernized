@@ -2,7 +2,7 @@
 
 #include "Game/Screen/StarPointerLayout.hpp"
 #include "Game/System/NebulaHost.hpp"
-#include "Game/System/PlayerInputs.hpp"
+#include "Game/System/NebulaInput.hpp"
 #include "Game/Ui/Pane.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 
