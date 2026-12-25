@@ -127,10 +127,12 @@ void NebulaMainMenu::layoutAll() {
     mGitHub->layOutGitHubCorner(gitHubDiameter);
 }
 
-void NebulaMainMenu::appear() {
+void NebulaMainMenu::appear(const bool resetFocusToPlay) {
     mActive = true;
     mPendingAction = Action::None;
-    mFocused = galaxy::main_menu::MenuButton::Play;
+    if (resetFocusToPlay) {
+        mFocused = galaxy::main_menu::MenuButton::Play;
+    }
     layoutAll();
     refreshPlayLabel();
     mLogo->appear();
@@ -140,6 +142,14 @@ void NebulaMainMenu::appear() {
     mSettings->appearButton();
     mQuit->appearButton();
     mGitHub->appearButton();
+    focusButton(mFocused);
+}
+
+void NebulaMainMenu::restoreFocus() {
+    if (!mActive) {
+        return;
+    }
+    offerFocus();
     focusButton(mFocused);
 }
 
