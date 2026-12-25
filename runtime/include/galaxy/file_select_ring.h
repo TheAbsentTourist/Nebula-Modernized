@@ -1,0 +1,82 @@
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+
+namespace galaxy::file_select_ring {
+
+inline constexpr float kPi = 3.14159265f;
+inline constexpr float kTwoPi = 2.0f * kPi;
+// Screen-bottom slot in the file-select ring (camera on +Z, ring in XZ).
+inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
+
+// Azimuth (radians) for a slot on an evenly spaced ring; `animated_focus` may be fractional while the ring spins.
+inline float slot_azimuth_rad(int slot_index, float animated_focus, int slot_count) noexcept {
+    if (slot_count <= 0) {
+        return kBottomSlotAzimuthRad;
+    }
+    const float index = static_cast<float>(slot_index) - animated_focus;
+    return kBottomSlotAzimuthRad + kTwoPi * index / static_cast<float>(slot_count);
+}
+
+// Shortest signed slot delta in [-slot_count/2, slot_count/2] (positive = one step to the right around the ring).
+inline int shortest_slot_delta(int from_slot, int to_slot, int slot_count) noexcept {
+    if (slot_count <= 0) {
+        return 0;
+    }
+    int delta = (to_slot - from_slot) % slot_count;
+    if (delta < 0) {
+        delta += slot_count;
+    }
+    if (delta > slot_count / 2) {
+        delta -= slot_count;
+    }
+    return delta;
+}
+
+// Shortest signed angle from `from_rad` to `to_rad`, both in radians.
+inline float shortest_angle_delta_rad(float from_rad, float to_rad) noexcept {
+    float delta = to_rad - from_rad;
+    while (delta > kPi) {
+        delta -= kTwoPi;
+    }
+    while (delta < -kPi) {
+        delta += kTwoPi;
+    }
+    return delta;
+}
+
+inline int wrap_slot(int slot, int delta, int slot_count) noexcept {
+    if (slot_count <= 0) {
+        return 0;
+    }
+    int wrapped = (slot + delta) % slot_count;
+    if (wrapped < 0) {
+        wrapped += slot_count;
+    }
+    return wrapped;
+}
+
+// Plane position before the file-select scene tilt is applied.
+inline void ring_plane_position(float radius, float azimuth_rad, float& x, float& z) noexcept {
+    x = radius * std::cos(azimuth_rad);
+    z = radius * std::sin(azimuth_rad);
+}
+
+// Smooth step in [0, 1] for ring rotation (quadratic ease in-out).
+inline float rotation_ease(float t) noexcept {
+    if (t <= 0.0f) {
+        return 0.0f;
+    }
+    if (t >= 1.0f) {
+        return 1.0f;
+    }
+    if (t < 0.5f) {
+        const float u = 2.0f * t;
+        return 0.5f * u * u;
+    }
+    const float u = 2.0f * (1.0f - t);
+    return 1.0f - 0.5f * u * u;
+}
+
+}  // namespace galaxy::file_select_ring
