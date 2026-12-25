@@ -3,6 +3,8 @@
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
+#include "Game/LiveActor/LiveActorGroup.hpp"
+#include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Util/MathUtil.hpp"

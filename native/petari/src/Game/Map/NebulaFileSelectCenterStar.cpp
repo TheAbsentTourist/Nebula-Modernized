@@ -3,6 +3,8 @@
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Util/FileUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
+#include "Game/Util/MathUtil.hpp"
+#include "Game/Util/ModelUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/System/LumaCore.hpp"
 
