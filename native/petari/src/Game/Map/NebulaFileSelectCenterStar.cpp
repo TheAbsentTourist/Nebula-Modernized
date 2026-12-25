@@ -1,64 +1,109 @@
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
 
 #include "Game/LiveActor/Nerve.hpp"
+#include "Game/LiveActor/PartsModel.hpp"
 #include "Game/Util/FileUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/ModelUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
+#include "Game/Util/StringUtil.hpp"
 #include "Game/System/LumaCore.hpp"
 
 namespace {
     NEW_NERVE(NebulaFileSelectCenterStarNrvWait, NebulaFileSelectCenterStar, Wait);
 
     const f32 cSpinSpeedDeg = 0.35f;
-    const f32 cScale = 3.2f;
+    // Revival6.bck scales the mesh; actor scale 1.0 matches in-game AstroCore stage 6 (~600 sensor radius).
+    const f32 cScale = 1.0f;
+    const char cRevival6Anim[] = "Revival6";
+    const char cModelName[] = "AstroCore";
 
-    const char* pickStarModelName() {
-        if (MR::isExistObjectOrLayoutArchive("GrandStar")) {
-            return "GrandStar";
+    void setupAstroCoreFullRevival(LiveActor* pActor) {
+        MR::startAllAnim(pActor, cRevival6Anim);
+        MR::setAllAnimFrameAtEnd(pActor, cRevival6Anim);
+
+        if (MR::isExistBck(pActor, cRevival6Anim)) {
+            MR::stopBck(pActor);
         }
-        if (MR::isExistObjectOrLayoutArchive("PowerStar")) {
-            return "PowerStar";
+
+        if (MR::isExistBrk(pActor, cRevival6Anim)) {
+            MR::setBrkFrameEndAndStop(pActor);
         }
-        return nullptr;
+
+        // Swirling fire surface: prefer the object-named btk; revival6.btk loops if that is all there is.
+        if (MR::isExistBtk(pActor, cModelName)) {
+            MR::startBtk(pActor, cModelName);
+        } else if (MR::isExistBtk(pActor, cRevival6Anim)) {
+            MR::startBtk(pActor, cRevival6Anim);
+        }
     }
 
-    void setupFullGrandStarMaterials(LiveActor* pActor) {
-        MR::showMaterial(pActor, "FooMat");
-        MR::hideMaterial(pActor, "GrandStarEmpty");
-        MR::startBrk(pActor, "Recover");
-        MR::setBrkFrameEndAndStop(pActor);
+    void syncBloomAnim(PartsModel* pBloomModel) {
+        if (pBloomModel == nullptr) {
+            return;
+        }
+
+        MR::FormattedName bloomAnim("%sBloom", cModelName);
+        if (MR::tryStartAllAnim(pBloomModel, bloomAnim.c_str())) {
+            return;
+        }
+
+        MR::tryStartAllAnim(pBloomModel, cModelName);
     }
 }  // namespace
 
-NebulaFileSelectCenterStar::NebulaFileSelectCenterStar(const char* pName) : LiveActor(pName), mIsLoaded(false), mSpinRad(0.0f) {
+NebulaFileSelectCenterStar::NebulaFileSelectCenterStar(const char* pName)
+    : LiveActor(pName), mIsLoaded(false), mSpinRad(0.0f), mBloomModel(nullptr) {
     lumacore::setClass(this, lumacore::kClassId< NebulaFileSelectCenterStar >);
 }
 
 void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
-    const char* pModel = ::pickStarModelName();
-    if (pModel == nullptr) {
+    if (!MR::isExistObjectOrLayoutArchive(cModelName)) {
         mIsLoaded = false;
         return;
     }
 
     mScale.set(cScale);
-    initModelManagerWithAnm(pModel, nullptr, false);
+    initModelManagerWithAnm(cModelName, nullptr, false);
     MR::setBaseScale(this, mScale);
-    if (MR::isEqualString(pModel, "GrandStar")) {
-        ::setupFullGrandStarMaterials(this);
-    } else {
-        MR::startBtp(this, "PowerStar");
-        MR::setBtpFrameAndStop(this, 0.0f);
-        MR::startBva(this, "PowerStar");
-        MR::setBvaFrameAndStop(this, 1.0f);
-    }
-    mIsLoaded = true;
+    setupAstroCoreFullRevival(this);
 
-    MR::connectToSceneMapObjDecoration(this);
+    f32 clippingRadius = 0.0f;
+    MR::calcModelBoundingRadius(&clippingRadius, this);
+    MR::setClippingTypeSphere(this, clippingRadius * cScale);
+    MR::setClippingFarMax(this);
     MR::invalidateClipping(this);
+
+    mBloomModel = MR::createBloomModel(this, getBaseMtx());
+    if (mBloomModel != nullptr) {
+        mBloomModel->mScale.set(mScale);
+        MR::setClippingFarMax(mBloomModel);
+        syncBloomAnim(mBloomModel);
+        mBloomModel->makeActorDead();
+    }
+
+    mIsLoaded = true;
+    MR::connectToSceneMapObjDecoration(this);
     initNerve(GET_NERVE_ANON(NebulaFileSelectCenterStarNrvWait));
+}
+
+void NebulaFileSelectCenterStar::appear() {
+    LiveActor::appear();
+
+    if (mBloomModel != nullptr) {
+        mBloomModel->appear();
+        syncBloomAnim(mBloomModel);
+    }
+}
+
+void NebulaFileSelectCenterStar::kill() {
+    if (mBloomModel != nullptr) {
+        mBloomModel->kill();
+        mBloomModel = nullptr;
+    }
+
+    LiveActor::kill();
 }
 
 void NebulaFileSelectCenterStar::control() {
