@@ -105,6 +105,7 @@ public:
     GameTexture* mDepthKey;  // the frame's depth for the sight pass
     GameTexture* mWithoutKey;  // the frame before the flare
     GameTexture* mWithKey;  // the frame with it
+    s32 mAreaOverride;  // when non-negative, checkArea uses this instead of LensFlareArea (-1 = normal)
 };
 
 namespace MR {

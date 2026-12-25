@@ -47,9 +47,6 @@ namespace {
     };
     SightDrawn sSight = {0u, 0u, false};
 
-    // Negative: use LensFlareArea; otherwise ring/glow/line flags (same as arg -1 → 0xFFFF).
-    s32 sAreaOverride = -1;
-
     bool isModelShown(const LensFlareModel* pModel) {
         return !MR::isDead(pModel) && !MR::isHiddenModel(pModel);
     }
@@ -220,7 +217,7 @@ void LensFlareLine::controlAnim() {
 
 LensFlareDirector::LensFlareDirector()
     : NameObj("レンズフレア管理"), mRing(), mGlow(), mLine(), mBrightObjCount(), mSightObj(-1), mNowCenter(0.0f, 0.0f), mSightTargets(), mDepthKey(),
-      mWithoutKey(), mWithKey() {
+      mWithoutKey(), mWithKey(), mAreaOverride(-1) {
     lumacore::setClass(this, lumacore::kClassId< LensFlareDirector >);
 }
 
@@ -253,8 +250,8 @@ void LensFlareDirector::pauseOff() {
 }
 
 s32 LensFlareDirector::checkArea() {
-    if (::sAreaOverride >= 0) {
-        return ::sAreaOverride;
+    if (mAreaOverride >= 0) {
+        return mAreaOverride;
     }
 
     s32 area = 0;
@@ -469,11 +466,23 @@ namespace MR {
     }
 
     void setLensFlareAreaOverride(s32 areaMask) {
-        ::sAreaOverride = areaMask;
+        if (areaMask < 0) {
+            return;
+        }
+
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            MR::createSceneObj(SceneObj_LensFlareDirector);
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = areaMask;
     }
 
     void clearLensFlareAreaOverride() {
-        ::sAreaOverride = -1;
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = -1;
     }
 
     void drawLensFlareSight() {
