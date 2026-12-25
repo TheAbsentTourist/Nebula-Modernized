@@ -3667,10 +3667,9 @@ void NebulaSettingsScreen::fillInputRecHud(const NebulaSettingsView& rView, cons
         mInputRecBarHeight = cInputRecBarHeight;
     }
     mInputRecBarY = mHeight * 0.5f - cMargin - mInputRecBarHeight * 0.5f;
-    // No key caps: Enter/A and Esc/B do not drive the bar (A jumps, B spins); L3+R3, F9, Shift+R and Esc do, as the
-    // bar's text says.
+    // No key caps during gameplay recording: Enter/A and Esc/B drive Mario (jump/spin); L3+R3, F9, Shift+R, Esc cancel.
     for (s32 i = 0; i < mChoiceCount; i++) {
-        fillKeyCap(mChoices[i].mKey, -1, rView.input, false);
+        fillKeyCap(mChoices[i].mKey, -1, 0, false);
     }
 }
 

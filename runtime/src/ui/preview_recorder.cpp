@@ -735,6 +735,45 @@ bool remove_tree(const std::filesystem::path& dir) noexcept {
     return !error;
 }
 
+bool path_is_under_root(const std::filesystem::path& root, const std::filesystem::path& path) noexcept {
+    if (root.empty() || path.empty()) {
+        return false;
+    }
+    std::error_code error;
+    const std::filesystem::path canon_root = std::filesystem::weakly_canonical(root, error);
+    if (error) {
+        return false;
+    }
+    const std::filesystem::path canon_path = std::filesystem::weakly_canonical(path, error);
+    if (error) {
+        return false;
+    }
+    auto root_it = canon_root.begin();
+    auto path_it = canon_path.begin();
+    for (; root_it != canon_root.end(); ++root_it, ++path_it) {
+        if (path_it == canon_path.end() || *root_it != *path_it) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool remove_if_under(const std::filesystem::path& root, const std::filesystem::path& target) noexcept {
+    if (target.empty() || !path_is_under_root(root, target)) {
+        return false;
+    }
+    std::error_code error;
+    if (std::filesystem::is_directory(target, error)) {
+        remove_tree(target);
+        return true;
+    }
+    if (std::filesystem::exists(target, error)) {
+        std::filesystem::remove(target, error);
+        return !error;
+    }
+    return true;
+}
+
 bool promote_staged_tree(const std::filesystem::path& staging, const std::filesystem::path& final_dir) noexcept {
     std::error_code error;
     if (staging.empty() || final_dir.empty()) {
@@ -779,6 +818,39 @@ bool mark_manifest_complete() noexcept {
     }
     const std::string json = write_manifest_json(ManifestStatus::Complete, utc_now_iso8601());
     return galaxy::io::write_file_atomically(path, json);
+}
+
+bool erase_published_variant(const ClipTarget& target) noexcept {
+    const std::filesystem::path root = previews_folder();
+    if (root.empty()) {
+        return false;
+    }
+    if (galaxy::ui::sanitize_preview_key(target.setting_key).empty() ||
+        galaxy::ui::sanitize_preview_state(target.state).empty()) {
+        return false;
+    }
+    const std::filesystem::path script = script_path(target.setting_key, target.state);
+    const std::filesystem::path published = clip_final_dir(target.setting_key, target.state);
+    const std::filesystem::path staging = clip_staging_dir(target.setting_key, target.state);
+    if (!script.empty() && !path_is_under_root(root, script)) {
+        return false;
+    }
+    if (!published.empty() && !path_is_under_root(root, published)) {
+        return false;
+    }
+    if (!staging.empty() && !path_is_under_root(root, staging)) {
+        return false;
+    }
+    if (!script.empty()) {
+        remove_if_under(root, script);
+    }
+    if (!published.empty()) {
+        remove_if_under(root, published);
+    }
+    if (!staging.empty()) {
+        remove_if_under(root, staging);
+    }
+    return true;
 }
 
 }  // namespace galaxy::ui::preview_recorder

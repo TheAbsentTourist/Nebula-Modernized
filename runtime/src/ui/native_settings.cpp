@@ -348,6 +348,47 @@ std::atomic<bool> s_settings_drawn_by_game{false};
 bool s_settings_leave_asking = false;
 galaxy::ui::SettingsPopupChoice s_status_popup_choice;
 
+namespace {
+struct PreviewErasePending {
+    std::string key;
+    bool ModernizedMovementSettings::*field = nullptr;
+};
+// Guarded by s_native_settings_mutex (same as the settings draft and selection).
+std::optional<PreviewErasePending> s_preview_erase_confirm;
+
+bool movement_field_for_preview_key(const std::string_view key, bool ModernizedMovementSettings::** field) noexcept {
+    if (key == "movement.quick_turnaround") {
+        *field = &ModernizedMovementSettings::quick_turnaround;
+        return true;
+    }
+    if (key == "movement.hip_drop_jump") {
+        *field = &ModernizedMovementSettings::hip_drop_jump;
+        return true;
+    }
+    if (key == "movement.faster_hip_drop") {
+        *field = &ModernizedMovementSettings::faster_hip_drop;
+        return true;
+    }
+    if (key == "movement.snappier_movement") {
+        *field = &ModernizedMovementSettings::snappier_movement;
+        return true;
+    }
+    if (key == "movement.spin_circle") {
+        *field = &ModernizedMovementSettings::spin_circle;
+        return true;
+    }
+    if (key == "movement.coyote_time") {
+        *field = &ModernizedMovementSettings::coyote_time;
+        return true;
+    }
+    if (key == "movement.jump_buffer") {
+        *field = &ModernizedMovementSettings::jump_buffer;
+        return true;
+    }
+    return false;
+}
+}  // namespace
+
 unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
     using S = NativeSettingsStatus;
     switch (status) {
@@ -1890,6 +1931,7 @@ void settle_native_settings_row() {
 void cycle_native_settings_tab(int delta) {
     if (settings_subflow_locked()) return;
     end_controls_capture();
+    s_preview_erase_confirm.reset();
     s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
     const ShownTabs shown = shown_tabs();
     int place = static_cast<int>(shown_position(s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount));
@@ -1940,6 +1982,7 @@ void set_native_settings_visible(bool visible) {
 #endif
     }
     if (!visible) {
+        s_preview_erase_confirm.reset();
         ui::benchmark_menu::close();
         if (!galaxy::preview_rec::running()) {
             ui::preview_recorder_menu::close();
@@ -2092,6 +2135,47 @@ void select_settings_button(unsigned button) {
     s_native_settings_button_row.store(selected_row_key(), std::memory_order_relaxed);
 }
 
+// Input-recording HUD when the player is not in gameplay (travel/title, etc.): D-pad moves; Y, Enter, Space or A
+// confirm; B or Esc cancel. During gameplay (position/record), Mario uses A/B and the D-pad — use L3+R3, F9, Shift+R,
+// or keyboard Esc instead (see preview_input_rec_run and preview_input_recorder_menu::key).
+bool input_recording_overlay_key(std::uintptr_t key, bool was_down, bool accept, bool from_pad) {
+    if (!ui::preview_input_recorder_menu::up() || !s_native_settings_visible.load(std::memory_order_relaxed) ||
+        galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
+    }
+    const unsigned kChoices = popup_choice_count_for_view(NativeSettingsStatus::InputRecording,
+                                                          galaxy::preview_input_rec::overlay_status_number());
+    if (kChoices == 0u) {
+        return false;
+    }
+    const bool controller_led = from_pad || galaxy::host::menu_controller_led();
+    s_status_popup_choice.sync(static_cast<std::uint32_t>(NativeSettingsStatus::InputRecording), kChoices, controller_led);
+    if (popup_choice_turn(key, was_down, kChoices)) {
+        return true;
+    }
+    if (was_down) {
+        return true;
+    }
+    const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+    const bool choose_primary =
+        key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u));
+    const bool choose_cancel =
+        key == VK_ESCAPE || key == VK_BACK || (accept && s_status_popup_choice.highlight && highlighted == 1u);
+    if (choose_primary) {
+        if (galaxy::preview_input_rec::overlay_offers_save()) {
+            galaxy::preview_input_rec::request_stop();
+        } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+            galaxy::preview_input_rec::request_begin_record();
+        }
+        return true;
+    }
+    if (choose_cancel) {
+        galaxy::preview_input_rec::abort_run();
+        return true;
+    }
+    return false;
+}
+
 // Presses the selected row's button `button`, logged with the row's label and the button's word.
 void press_settings_button(unsigned button) {
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
@@ -2183,6 +2267,7 @@ void set_slider(unsigned target) {
 }
 
 bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad = false) {
+    const bool accept = key == galaxy::input::settings_pad::kKeyAccept;
     // A controller's Menu alone: F1's in the settings menu (it answers no question), Escape's everywhere else.
     if (key == galaxy::input::settings_pad::kKeyMenu) {
         const bool settings = s_native_settings_visible.load(std::memory_order_relaxed) &&
@@ -2205,7 +2290,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             return true;
         }
 #endif
-        if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down)) {
+        if (input_recording_overlay_key(key, was_down, accept, from_pad)) {
             if (!from_pad) {
                 galaxy::host::note_keyboard_input();
             }
@@ -2213,11 +2298,36 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             return true;
         }
         if (galaxy::preview_input_rec::gameplay_input_active()) {
+#if defined(_WIN32)
+            if (!was_down && !from_pad && key == VK_F9) {
+                if (galaxy::preview_input_rec::overlay_offers_save()) {
+                    galaxy::preview_input_rec::request_stop();
+                } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+                    galaxy::preview_input_rec::request_begin_record();
+                }
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
+#endif
+            if (!was_down && !from_pad && key == VK_ESCAPE) {
+                galaxy::preview_input_rec::abort_run();
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
             if (!from_pad) {
                 galaxy::host::note_keyboard_input();
             }
             s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
             return false;
+        }
+        if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down)) {
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
         }
         if (!from_pad) {
             galaxy::host::note_keyboard_input();
@@ -2252,12 +2362,11 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         }
         return true;
     }
-    // A controller's A changes the selected setting, as Right does, and presses the selected button.
-    const bool accept = key == galaxy::input::settings_pad::kKeyAccept;
-    if (accept) {
-        key = VK_RIGHT;
-    }
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    // A on a row of buttons presses the highlight; on other rows it steps like Right.
+    if (accept) {
+        key = selected_settings_buttons() > 0u ? VK_SPACE : VK_RIGHT;
+    }
     if (!from_pad) {
         galaxy::host::note_keyboard_input();
     }
@@ -5524,7 +5633,7 @@ ui::SettingsWindow settings_window() {
     if (restart_asking()) return Window::Restart;
     if (vendor_prompting()) return Window::Vendor;
     if (mod_question_up()) return Window::ModQuestion;
-    if (ui::benchmark_menu::up() || ui::preview_input_recorder_menu::up()) return Window::Benchmark;
+    if (ui::benchmark_menu::up()) return Window::Benchmark;
     if (ui::hdr_calibration::up()) return Window::Calibration;
     if (controls_capturing()) return Window::Capture;
     if (s_text_editing.load(std::memory_order_acquire)) return Window::Text;
@@ -6283,6 +6392,9 @@ public:
             state.mii_count = static_cast<int>(galaxy::host::mii_library_count());
             s_mii_count.store(state.mii_count, std::memory_order_release);
         }
+        if (s_preview_erase_confirm.has_value()) {
+            state.preview_erase_confirm_key = s_preview_erase_confirm->key;
+        }
         return state;
     }
     void act(ui::GeneralPageAction action) const override {
@@ -6299,12 +6411,33 @@ public:
         }
     }
     void record_input_script(const ui::preview_recorder::ClipTarget& target) const override {
+        s_preview_erase_confirm.reset();
         if (!ui::preview_input_recorder_menu::request_start(target)) {
             std::fprintf(stderr, "[preview_input_rec] settings row rejected start for %s (%s)\n", target.setting_key.c_str(),
                          target.state.c_str());
             std::fflush(stderr);
         }
     }
+    void arm_preview_erase_confirm(const std::string_view setting_key) const override {
+        bool ModernizedMovementSettings::*field = nullptr;
+        if (!movement_field_for_preview_key(setting_key, &field)) {
+            return;
+        }
+        s_preview_erase_confirm = PreviewErasePending{std::string(setting_key), field};
+    }
+    void commit_preview_erase() const override {
+        if (!s_preview_erase_confirm.has_value()) {
+            return;
+        }
+        const PreviewErasePending pending = *s_preview_erase_confirm;
+        s_preview_erase_confirm.reset();
+        using ui::preview_recorder::erase_published_variant;
+        using ui::preview_recorder::movement_clip_target;
+        (void)erase_published_variant(movement_clip_target(pending.key, false, pending.field));
+        (void)erase_published_variant(movement_clip_target(pending.key, true, pending.field));
+        reset_inspector_preview();
+    }
+    void cancel_preview_erase() const override { s_preview_erase_confirm.reset(); }
     void step_import_target(unsigned file, int delta) const override {
         if (s_saves_step.load(std::memory_order_acquire) != ui::SavesStep::Confirm) return;
         const std::lock_guard<std::mutex> lock(s_saves_mutex);

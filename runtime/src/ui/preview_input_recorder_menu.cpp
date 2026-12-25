@@ -78,6 +78,13 @@ bool settings_action(const render::NativeSettingsInput input) noexcept {
 
 bool key(const unsigned key, const bool was_down, const bool /*accept*/) {
     if (!up()) return false;
+    if (galaxy::preview_input_rec::gameplay_input_active()) {
+        if (!was_down && key == VK_F9) {
+            primary_action();
+            return true;
+        }
+        return false;
+    }
     if (!was_down && key == VK_F9) {
         primary_action();
         return true;
@@ -85,9 +92,6 @@ bool key(const unsigned key, const bool was_down, const bool /*accept*/) {
     if (!was_down && key == VK_ESCAPE) {
         cancel_action();
         return true;
-    }
-    if (galaxy::preview_input_rec::gameplay_input_active()) {
-        return false;
     }
     return true;
 }

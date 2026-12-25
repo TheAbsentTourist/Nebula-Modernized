@@ -61,6 +61,8 @@ struct GeneralPageState {
     SaveImportFiles import_files{};
     SaveImportFiles current_files{};
     SaveImportTargets import_targets{};
+    // Preview recording debug rows: YES/NO after ERASE (empty key: not confirming).
+    std::string preview_erase_confirm_key;
 };
 
 // ConfirmImport writes the choice (file by file, or the whole save); ReplaceAllSaves the whole save beside a choice
@@ -82,6 +84,9 @@ public:
     virtual GeneralPageState query(const RuntimeSettings& settings) const = 0;
     virtual void act(GeneralPageAction action) const = 0;
     virtual void record_input_script(const preview_recorder::ClipTarget& target) const = 0;
+    virtual void arm_preview_erase_confirm(std::string_view setting_key) const = 0;
+    virtual void commit_preview_erase() const = 0;
+    virtual void cancel_preview_erase() const = 0;
     // The per-file import's choice for imported file `file` (1 to 6), `delta` steps on (save_import_step).
     virtual void step_import_target(unsigned file, int delta) const = 0;
 };
