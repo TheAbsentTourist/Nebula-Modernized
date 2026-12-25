@@ -310,11 +310,35 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         "RECORD SETTING PREVIEW CLIPS AND INPUT SCRIPTS IN THE OBSERVATORY"});
         if (draft_runtime.debug_mode) {
             using preview_recorder::movement_clip_target;
-            const auto input_row = [&host](const char* title, const char* key, bool ModernizedMovementSettings::*field) {
+            const auto input_row = [&host, &draft_runtime](const char* title, const char* key,
+                                                            bool ModernizedMovementSettings::*field) {
+                const auto off_target = movement_clip_target(key, false, field);
+                const auto on_target = movement_clip_target(key, true, field);
+                const GeneralPageState page = host.query(draft_runtime);
+                const bool confirming = page.preview_erase_confirm_key == off_target.setting_key;
+                if (confirming) {
+                    return button_row(
+                        title, {"YES", "NO"},
+                        [&host](RenderConfig&, unsigned button) {
+                            if (button == 0u) {
+                                host.commit_preview_erase();
+                            } else {
+                                host.cancel_preview_erase();
+                            }
+                        },
+                        {});
+                }
                 return button_row(
-                    title, {"OFF", "ON"},
-                    [&host, key, field](RenderConfig&, unsigned button) {
-                        host.record_input_script(movement_clip_target(key, button != 0u, field));
+                    title, {"OFF", "ON", "ERASE"},
+                    [&host, key, off_target, on_target, field](RenderConfig&, unsigned button) {
+                        if (button == 0u) {
+                            host.record_input_script(off_target);
+                        } else if (button == 1u) {
+                            host.record_input_script(on_target);
+                        } else {
+                            (void)field;
+                            host.arm_preview_erase_confirm(key);
+                        }
                     },
                     {});
             };

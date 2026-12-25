@@ -116,7 +116,8 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
     float stick_y,
     bool overlay_visible,
     std::uint64_t now_ms,
-    bool unified_pointer = false) noexcept {
+    bool unified_pointer = false,
+    bool keep_gameplay_motion = false) noexcept {
     using namespace settings_pad;
     NativeSettingsPadStep step{};
     const auto emit = [&step](std::uint8_t key, bool repeat = false) {
@@ -175,7 +176,7 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
             }
         }
         state.hidden = buttons;
-        step.game_neutral = true;
+        step.game_neutral = !keep_gameplay_motion;
         return step;
     }
     state.repeat = 0u;

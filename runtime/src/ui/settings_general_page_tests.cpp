@@ -42,6 +42,9 @@ public:
     mutable int action = -1;
     mutable std::string recorded_setting_key;
     mutable bool recorded_state_on = false;
+    mutable std::string erase_confirm_key;
+    mutable bool erase_committed = false;
+    mutable bool erase_cancelled = false;
     galaxy::ui::GeneralPageState query(const galaxy::RuntimeSettings& settings) const override {
         galaxy::ui::GeneralPageState state;
         state.auto_icons = galaxy::ButtonIcons::Keyboard;
@@ -59,12 +62,22 @@ public:
         state.import_files = imported;
         state.current_files = current;
         state.import_targets = targets;
+        state.preview_erase_confirm_key = erase_confirm_key;
         return state;
     }
     void act(galaxy::ui::GeneralPageAction value) const override { action = static_cast<int>(value); }
     void record_input_script(const galaxy::ui::preview_recorder::ClipTarget& target) const override {
         recorded_setting_key = target.setting_key;
         recorded_state_on = target.toggle_value;
+    }
+    void arm_preview_erase_confirm(const std::string_view setting_key) const override { erase_confirm_key = setting_key; }
+    void commit_preview_erase() const override {
+        erase_committed = true;
+        erase_confirm_key.clear();
+    }
+    void cancel_preview_erase() const override {
+        erase_cancelled = true;
+        erase_confirm_key.clear();
     }
     void step_import_target(unsigned file, int delta) const override {
         stepped = file;
@@ -339,6 +352,15 @@ int main() {
             input_script_row(rows, "QUICK TURNAROUND").press(render, 0u);
             check(host.recorded_setting_key == "movement.quick_turnaround" && !host.recorded_state_on,
                   "OFF button records input script");
+            check(input_script_row(rows, "QUICK TURNAROUND").buttons.size() == 3u, "erase offered on preview row");
+            host.erase_confirm_key.clear();
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 2u);
+            check(host.erase_confirm_key == "movement.quick_turnaround", "erase arms confirm");
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(input_script_row(rows, "QUICK TURNAROUND").buttons == std::vector<std::string>{"YES", "NO"},
+                  "confirm replaces row buttons");
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 1u);
+            check(host.erase_cancelled && host.erase_confirm_key.empty(), "no cancels erase");
         }
         {
             host.saves = false;

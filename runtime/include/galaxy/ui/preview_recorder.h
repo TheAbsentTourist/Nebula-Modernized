@@ -152,4 +152,8 @@ void request_release_preview_camera() noexcept;
 void discard_staged_clip(std::string_view setting_key, std::string_view state) noexcept;
 [[nodiscard]] bool mark_manifest_complete() noexcept;
 
+// Deletes the JSON input script and any published or staged PNG folder for one variant. Paths must stay under the
+// previews root; missing files are ignored.
+[[nodiscard]] bool erase_published_variant(const ClipTarget& target) noexcept;
+
 }  // namespace galaxy::ui::preview_recorder

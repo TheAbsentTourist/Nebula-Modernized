@@ -632,7 +632,7 @@ struct NativeHidControllerState {
 
 // Runs the settings-overlay controller chord and navigation on one pad sample (live or replayed).
 // `buttons` is what the game sees; true means sticks and triggers must read neutral too.
-bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y) {
+bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, bool keep_gameplay_motion) {
     const NativeSettingsVisibleProvider visible =
         g_native_settings_visible.load(std::memory_order_acquire);
     if (visible == nullptr || g_native_settings_key_sink.load(std::memory_order_acquire) == nullptr) {
@@ -640,9 +640,8 @@ bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stic
     }
     static galaxy::input::NativeSettingsPadState s_state{};
     const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
-    const galaxy::input::NativeSettingsPadStep step =
-        galaxy::input::native_settings_pad_step(
-            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer);
+    const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
+        s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer, keep_gameplay_motion);
     for (std::size_t i = 0; i < step.key_count; ++i) {
         const std::uintptr_t key =
             step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u);
@@ -864,7 +863,11 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         s_right_stick_scroll_ms = 0u;
     }
     std::uint16_t game_word = word;
-    const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y) || hold_neutral;
+    const bool input_rec_gameplay =
+        galaxy::preview_input_rec::running() && galaxy::preview_input_rec::gameplay_input_active();
+    const bool keep_gameplay_motion =
+        input_rec_gameplay && galaxy::render::native_settings_overlay_visible();
+    const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y, keep_gameplay_motion) || hold_neutral;
     for (LivePad& pad : pads) {
         if (!pad.sample.connected) {
             continue;
@@ -1265,7 +1268,7 @@ galaxy::input::PlayerInput build_live_input(
         }
         galaxy::preview_input_rec::poll_recorder_hotkeys(pad_words.data(), pad_count);
     }
-    if (!galaxy::preview_input_rec::gameplay_input_active()) {
+    if (!galaxy::preview_input_rec::gameplay_input_active() || galaxy::render::native_settings_overlay_visible()) {
         (void)route_native_settings_pads(live_pads, capture_finished);
     }
     if (!controller_mode_polls) {
