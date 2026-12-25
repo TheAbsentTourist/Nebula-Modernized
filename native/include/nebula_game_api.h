@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 188u
+#define NEBULA_GAME_API_VERSION 189u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -1321,6 +1321,9 @@ typedef struct NebulaHostServices {
     void (*settings_list_visible_rows)(void* user, uint32_t rows);
     /* Title/main-menu start chord (game thread): galaxy::main_menu::kTitleChord* bits for Space, L1 and R1. */
     uint32_t (*title_start_chord)(void* user);
+    /* 1 when menus should treat the controller as leading input (galaxy::host::menu_controller_led): explicit
+       controller or Wii Remote modes, or Auto after the last pad input with no keyboard and mouse attached yet. */
+    int32_t (*menu_controller_led)(void* user);
     /* Opens an https URL in the system browser; no-op when no platform browser exists. Game thread. */
     void (*open_url)(void* user, const char* url);
 } NebulaHostServices;

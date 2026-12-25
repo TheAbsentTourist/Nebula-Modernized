@@ -60,6 +60,28 @@ inline constexpr float kStackCenterYOffset = -64.0f;
     return !title_start_held(previous, prefer_keyboard);
 }
 
+// Matches nebula_game_api.h NebulaInputMode values.
+inline constexpr std::int32_t kInputModeAuto = 0;
+inline constexpr std::int32_t kInputModeKeyboardMouse = 1;
+inline constexpr std::int32_t kInputModeController = 2;
+inline constexpr std::int32_t kInputModeWiiRemote = 3;
+
+// Whether pad-style prompts and start chords apply (not keyboard and mouse). In Auto, `host_controller_led` is the host's
+// menu_controller_led (last-used device); explicit modes ignore it.
+[[nodiscard]] inline bool menu_navigation_controller_led(std::int32_t input_mode, bool host_controller_led) noexcept {
+    if (input_mode == kInputModeKeyboardMouse) {
+        return false;
+    }
+    if (input_mode == kInputModeController || input_mode == kInputModeWiiRemote) {
+        return true;
+    }
+    return host_controller_led;
+}
+
+[[nodiscard]] inline bool title_prefers_keyboard_prompt(std::int32_t input_mode, bool host_controller_led) noexcept {
+    return !menu_navigation_controller_led(input_mode, host_controller_led);
+}
+
 // Vertical pad navigation between the four menu targets; GitHub is below Quit.
 [[nodiscard]] inline MenuButton menu_neighbor(MenuButton from, int delta_y) noexcept {
     if (delta_y == 0) {

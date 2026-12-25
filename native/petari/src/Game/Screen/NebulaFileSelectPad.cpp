@@ -7,6 +7,7 @@
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/System/NebulaInputLead.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
@@ -16,14 +17,7 @@
 
 namespace {
     bool controllerPrefersPadNavigation() {
-        const s32 mode = NebulaHost::option(NEBULA_OPTION_INPUT_MODE);
-        if (mode == NEBULA_INPUT_MODE_KEYBOARD_MOUSE) {
-            return false;
-        }
-        if (mode == NEBULA_INPUT_MODE_CONTROLLER || mode == NEBULA_INPUT_MODE_WII_REMOTE) {
-            return true;
-        }
-        return MR::isConnectedInput(PLAYER_1);
+        return NebulaInputLead::menuNavigationControllerLed();
     }
 
     bool cornerButtonReady(const NebulaFileSelectButton* pButton) {
