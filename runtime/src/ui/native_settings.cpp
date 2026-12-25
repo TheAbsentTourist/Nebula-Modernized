@@ -4,6 +4,7 @@
 
 #include "galaxy/benchmark.h"
 #include "galaxy/content_viewport.h"
+#include "galaxy/display_aspect.h"
 #include "galaxy/desktop_window.h"
 #include "galaxy/discord_presence.h"
 #include "galaxy/render/present_clock.h"
