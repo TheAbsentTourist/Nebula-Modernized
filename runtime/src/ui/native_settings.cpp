@@ -4,6 +4,7 @@
 
 #include "galaxy/benchmark.h"
 #include "galaxy/content_viewport.h"
+#include "galaxy/display_aspect.h"
 #include "galaxy/desktop_window.h"
 #include "galaxy/discord_presence.h"
 #include "galaxy/render/present_clock.h"
@@ -336,8 +337,10 @@ std::atomic<unsigned> s_native_settings_row{0};
 // starts it at its first.
 std::atomic<unsigned> s_native_settings_button{0};
 std::atomic<unsigned> s_native_settings_button_row{~0u};
-// Right-stick list scroll: first row index at the top of the game's viewport (kept in sync with mScrollTarget).
+// Right-stick list scroll: kept in sync with NebulaSettingsMenu mScrollTarget / mScroll (layout units).
 float s_pad_first_visible_row = 0.0f;
+float s_pad_list_scroll_target_layout = 0.0f;
+float s_pad_list_scroll_layout = 0.0f;
 // The game's menu has asked for its view (native_settings_view). Before that an open request is held: the menu opens
 // at that first call, and its keys wait.
 std::atomic<bool> s_settings_drawn_by_game{false};
@@ -1741,28 +1744,70 @@ unsigned pad_scroll_visible_rows() noexcept {
 }
 
 float pad_scroll_layout_screen_height() noexcept {
-    if (const unsigned lines = layer_2d_lines(); lines != 0u) {
-        return static_cast<float>(lines);
-    }
-    return galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(pad_scroll_visible_rows());
+    return settings_pad_scroll::settings_menu_wheel_layout_height(galaxy::latched_content_aspect());
+}
+
+void set_pad_list_scroll_first_row(unsigned first_row, unsigned row_count, unsigned visible_rows) {
+    const unsigned max_first = row_count > visible_rows ? row_count - visible_rows : 0u;
+    const unsigned first = std::min(first_row, max_first);
+    s_pad_first_visible_row = static_cast<float>(first);
+    const float layout = static_cast<float>(first) * galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
+    s_pad_list_scroll_target_layout = layout;
+    s_pad_list_scroll_layout = layout;
 }
 
 void sync_pad_list_scroll_to_selection(unsigned selected) {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
     const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
     const unsigned count = native_settings_row_count(tab);
     const unsigned first = static_cast<unsigned>(s_pad_first_visible_row);
     const unsigned visible_rows = pad_scroll_visible_rows();
-    s_pad_first_visible_row =
-        static_cast<float>(native_settings_first_row(first, selected, count, visible_rows));
+    set_pad_list_scroll_first_row(native_settings_first_row(first, selected, count, visible_rows), count,
+                                  visible_rows);
 }
 
 void reset_pad_list_scroll_for_page() {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
     const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
     const unsigned count = native_settings_row_count(tab);
     const unsigned selected = std::min(s_native_settings_row.load(std::memory_order_relaxed), count == 0u ? 0u : count - 1u);
     const unsigned visible_rows = pad_scroll_visible_rows();
-    s_pad_first_visible_row =
-        static_cast<float>(native_settings_first_row(0u, selected, count, visible_rows));
+    set_pad_list_scroll_first_row(native_settings_first_row(0u, selected, count, visible_rows), count, visible_rows);
+}
+
+void step_pad_list_scroll_and_clamp_selection_impl() {
+    if (!s_native_settings_visible.load(std::memory_order_relaxed)) {
+        return;
+    }
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    if (tab == kModsTab) {
+        return;
+    }
+    const unsigned count = native_settings_row_count(tab);
+    if (count == 0u) {
+        return;
+    }
+    const unsigned visible_rows = pad_scroll_visible_rows();
+    if (count <= visible_rows) {
+        return;
+    }
+    s_pad_list_scroll_layout = settings_pad_scroll::ease_list_scroll_layout(s_pad_list_scroll_layout,
+                                                                            s_pad_list_scroll_target_layout);
+    const float visual_first_row =
+        s_pad_list_scroll_layout / galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
+    const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
+    const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
+        std::min(selected, count - 1u), visual_first_row, count, visible_rows,
+        [tab](unsigned row) { return native_settings_heading(tab, row); });
+    if (clamped != selected) {
+        s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
+        s_native_settings_row.store(clamped, std::memory_order_relaxed);
+    }
+}
+
+void step_pad_list_scroll_and_clamp_selection() {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    step_pad_list_scroll_and_clamp_selection_impl();
 }
 
 void apply_native_settings_pad_list_wheel(float wheel_120ths) {
@@ -1790,18 +1835,14 @@ void apply_native_settings_pad_list_wheel(float wheel_120ths) {
         return;
     }
     const unsigned visible_rows = pad_scroll_visible_rows();
-    const float row_delta = settings_pad_scroll::wheel_turn_to_row_scroll(static_cast<float>(turn),
-                                                                          pad_scroll_layout_screen_height());
+    const float layout_delta = settings_pad_scroll::wheel_turn_to_layout_scroll(static_cast<float>(turn),
+                                                                                pad_scroll_layout_screen_height());
+    const float max_layout =
+        static_cast<float>(count - visible_rows) * galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
+    s_pad_list_scroll_target_layout =
+        std::clamp(s_pad_list_scroll_target_layout - layout_delta, 0.0f, max_layout);
     s_pad_first_visible_row =
-        settings_pad_scroll::advance_first_visible_row(s_pad_first_visible_row, row_delta, count, visible_rows);
-    const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
-    const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
-        std::min(selected, count - 1u), s_pad_first_visible_row, count, visible_rows,
-        [tab](unsigned row) { return native_settings_heading(tab, row); });
-    if (clamped != selected) {
-        s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
-        s_native_settings_row.store(clamped, std::memory_order_relaxed);
-    }
+        s_pad_list_scroll_target_layout / galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
 }
 
 // The selection a row on, past headings. `wrap`: from the last row to the first and back; else it stays at the end.
@@ -1922,6 +1963,9 @@ void set_native_settings_visible(bool visible) {
         flush_native_settings_if_dirty();
         reset_inspector_preview();
         note_settings_list_visible_rows(0u);
+        s_pad_first_visible_row = 0.0f;
+        s_pad_list_scroll_target_layout = 0.0f;
+        s_pad_list_scroll_layout = 0.0f;
     }
     if (s_native_settings_visible.exchange(visible, std::memory_order_relaxed) != visible) {
         std::cerr << (visible ? "[settings] overlay open" : "[settings] overlay closed") << std::endl;
@@ -8401,6 +8445,8 @@ void native_settings_display_mode_changed(unsigned mode) {
 
 NativeSettingsView native_settings_view() {
     s_settings_drawn_by_game.store(true, std::memory_order_release);
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    step_pad_list_scroll_and_clamp_selection_impl();
     return host_window::build_native_settings_view();
 }
 

@@ -77,12 +77,33 @@ void settings_list_whole_row_count_matches_menu() {
     check(list::settings_list_whole_row_count(50.0f, 10.0f) == 1u, "tiny list room still counts one row");
 }
 
+void settings_menu_wheel_layout_height_matches_read_pointer() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    check(scroll::settings_menu_wheel_layout_height(16.0 / 9.0) == scroll::kAuthoredScreenLines,
+          "16:9 wheel height is NEBULA_AUTHORED_LINES layout units");
+    check(std::fabs(scroll::settings_menu_wheel_layout_height(4.0 / 3.0) - scroll::kAuthoredScreenLines * (4.0f / 3.0f)) <
+              0.01f,
+          "4:3 wheel height scales with layout vertical_fit");
+}
+
+void pad_scroll_viewport_indices_near_top() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    constexpr unsigned kVisible = 7u;
+    constexpr unsigned kCount = 30u;
+    const float near_top[] = {0.0f, 0.2f, 0.5f};
+    for (const float first : near_top) {
+        const auto [lo, hi] = scroll::pad_fully_visible_row_indices(first, kCount, kVisible);
+        check(lo <= hi && lo < kCount && hi < kCount,
+              "viewport indices stay in range at low fractional scroll");
+        check(lo == 0u, "low fractional scroll does not underflow the first row index");
+    }
+}
+
 void pad_scroll_keeps_selection_in_view() {
     namespace scroll = galaxy::ui::settings_pad_scroll;
     constexpr unsigned kVisible = 9u;
     constexpr unsigned kCount = 20u;
-    constexpr float kScreen =
-        galaxy::ui::settings_list_scroll::kMenuRowHeightLayout * static_cast<float>(kVisible);
+    const float kScreen = scroll::settings_menu_wheel_layout_height(16.0 / 9.0);
     const auto is_heading = [](unsigned row) { return row == 5u || row == 15u; };
     float first = 0.0f;
     constexpr unsigned kSelected = 2u;
@@ -108,8 +129,8 @@ void pad_scroll_fractional_view_bounds() {
             const float first = static_cast<float>(step) * 0.1f;
             const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(first, kCount, visible_rows);
             check(win_last >= win_first, "fully visible window is never empty");
-            check(win_last - win_first + 1u <= visible_rows,
-                  "fully visible window never exceeds the viewport row count");
+            check(win_last - win_first + 1u <= visible_rows + 2u,
+                  "scroll-margin window exceeds the viewport by at most one margin row on each side");
             if (first > 0.5f) {
                 const unsigned below = win_first > 0u ? win_first - 1u : 0u;
                 const unsigned clamped_below = scroll::clamp_selected_to_pad_visible_window(below, first, kCount,
@@ -124,12 +145,43 @@ void pad_scroll_fractional_view_bounds() {
                   "selection above the window clamps into fully visible rows");
         }
     }
-    constexpr unsigned kNineVisible = 9u;
-    const auto [lo, hi] = scroll::pad_fully_visible_row_indices(9.5f, kCount, kNineVisible);
-    check(lo == 10u, "ceil fractional first_visible skips the clipped top row");
-    check(scroll::clamp_selected_to_pad_visible_window(9u, 9.5f, kCount, kNineVisible, not_heading) == 10u,
-          "selection on a clipped top row moves down");
+    constexpr unsigned kSevenVisible = 7u;
+    const auto [lo, hi] = scroll::pad_fully_visible_row_indices(9.5f, kCount, kSevenVisible);
+    check(lo <= 9u && hi >= 9u, "fractional scroll keeps the selection row inside the margin window");
+    check(scroll::clamp_selected_to_pad_visible_window(9u, 9.5f, kCount, kSevenVisible, not_heading) == 9u,
+          "selection is not clamped ahead of the eased list at fractional scroll");
     (void)hi;
+}
+
+void pad_scroll_selection_tracks_layout_scroll_not_scroll_target() {
+    namespace scroll = galaxy::ui::settings_pad_scroll;
+    namespace list = galaxy::ui::settings_list_scroll;
+    constexpr unsigned kVisible = 7u;
+    constexpr unsigned kCount = 30u;
+    const auto not_heading = [](unsigned) { return false; };
+    const float kScreen = scroll::settings_menu_wheel_layout_height(16.0 / 9.0);
+    constexpr float kPerFrame = scroll::kWheelPerSecond * 0.016f;  // one 60 Hz frame at full tilt
+    const float row_per_frame = scroll::wheel_turn_to_row_scroll(-kPerFrame, kScreen);
+    float scroll_target_rows = 0.0f;
+    float scroll_layout = 0.0f;
+    unsigned selected = 2u;
+    for (unsigned frame = 0u; frame < 240u; ++frame) {
+        scroll_target_rows =
+            scroll::advance_first_visible_row(scroll_target_rows, row_per_frame, kCount, kVisible);
+        const float target_layout = scroll_target_rows * list::kMenuRowHeightLayout;
+        // NebulaSettingsMenu::placeRows eases mScroll toward mScrollTarget at 0.5 per frame.
+        scroll_layout = scroll::ease_list_scroll_layout(scroll_layout, target_layout);
+        const float visual_first = scroll_layout / list::kMenuRowHeightLayout;
+        const unsigned clamped =
+            scroll::clamp_selected_to_pad_visible_window(selected, visual_first, kCount, kVisible, not_heading);
+        if (clamped == selected) {
+            continue;
+        }
+        const auto [win_first, win_last] = scroll::pad_fully_visible_row_indices(visual_first, kCount, kVisible);
+        check(selected < win_first || selected > win_last,
+              "selection moves only after it leaves the eased list viewport");
+        selected = clamped;
+    }
 }
 
 void pad_scroll_max_first_tracks_visible_rows() {
@@ -172,8 +224,11 @@ int main() {
         list_scrollbar();
         right_stick_scroll();
         settings_list_whole_row_count_matches_menu();
+        settings_menu_wheel_layout_height_matches_read_pointer();
+        pad_scroll_viewport_indices_near_top();
         pad_scroll_keeps_selection_in_view();
         pad_scroll_fractional_view_bounds();
+        pad_scroll_selection_tracks_layout_scroll_not_scroll_target();
         pad_scroll_max_first_tracks_visible_rows();
         home_menu_escape_back_closes();
     } catch (const std::exception& ex) {
