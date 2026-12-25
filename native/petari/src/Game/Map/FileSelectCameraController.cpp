@@ -5,13 +5,16 @@
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/System/LumaCore.hpp"
+#include <galaxy/file_select_ring.h>
 
 namespace {
     // const Vec cTitleTargetPos = {};
     // const Vec cTitlePos = {};
-    // Elevated symmetric camera; ring planets stay at Y = 0.
-    const Vec cFarTarget = {0.0f, 0.0f, 0.0f};
-    const Vec cFarPoint = {0.0f, 8000.0f, 14500.0f};
+    // Elevated symmetric camera; ring planets stay at Y = 0 (see galaxy::file_select_ring).
+    const Vec cFarTarget = {galaxy::file_select_ring::kFarCameraTargetX, galaxy::file_select_ring::kFarCameraTargetY,
+                            galaxy::file_select_ring::kFarCameraTargetZ};
+    const Vec cFarPoint = {galaxy::file_select_ring::kFarCameraEyeX, galaxy::file_select_ring::kFarCameraEyeY,
+                           galaxy::file_select_ring::kFarCameraEyeZ};
     const Vec cNearTargetOffset = {0.0f, 1100.0f, 0.0f};
     const Vec cNearPointOffset = {0.0f, 0.0f, 4800.0f};
     const f32 cTitleFovy = 60.0f;

@@ -254,7 +254,9 @@ void FileSelector::control() {
     mPointCandidate = nullptr;
 
     const bool mainMenuVisible = mMainMenu != nullptr && mMainMenu->isActive();
-    if (mCameraController->isToOrAtFarPoint()) {
+    const bool farRingCamera = mCameraController->isToOrAtFarPoint();
+    NebulaFileSelectRing::setFarRingItemFacing(farRingCamera);
+    if (farRingCamera) {
         NebulaFileSelectRing::stepAnimation(this);
         if (!mainMenuVisible) {
             NebulaFileSelectRing::layoutItemPositions(this, 0.0f);

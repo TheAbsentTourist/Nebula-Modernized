@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include <nebula_geometry.hpp>
 
 class FileSelectItem;
 class FileSelector;
@@ -30,4 +31,8 @@ bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press,
 void syncCenterStarHeight(FileSelector* pSelector, f32 verticalOffset);
 void syncCenterStarObservatoryStage(FileSelector* pSelector);
 NebulaFileSelectCenterStar* centerStar(const FileSelector* pSelector);
+
+void setFarRingItemFacing(bool enabled);
+[[nodiscard]] bool isFarRingItemFacing();
+void buildFarRingItemMtx(const Vec3f& position, Pos3f& rMtx);
 };  // namespace NebulaFileSelectRing

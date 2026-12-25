@@ -4,6 +4,7 @@
 #include "Game/Map/FileSelectIconID.hpp"
 #include "Game/Map/FileSelectItemDelegator.hpp"
 #include "Game/Map/FileSelectModel.hpp"
+#include "Game/Map/NebulaFileSelectRing.hpp"
 #include "Game/NPC/MiiFaceParts.hpp"
 #include "Game/NPC/MiiFacePartsHolder.hpp"
 #include "Game/NPC/MiiFaceRecipe.hpp"
@@ -344,7 +345,9 @@ void FileSelectItem::control() {
     updateRotate();
 
     Pos3f mtx;
-    if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
+    if (NebulaFileSelectRing::isFarRingItemFacing() && mIsInvalidRotate) {
+        NebulaFileSelectRing::buildFarRingItemMtx(mPosition, mtx);
+    } else if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
         MR::makeMtxTransRotateY(mtx, this);
     } else {
         MR::makeMtxTR(mtx, this);
