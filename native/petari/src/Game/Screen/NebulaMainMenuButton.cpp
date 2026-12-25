@@ -181,7 +181,7 @@ void NebulaMainMenuButton::layoutGitHubMark() {
     }
     if (mGitHubMark != nullptr) {
         const f32 side = 26.0f;
-        mGitHubMark->mSize.set(side, side);
+        mGitHubMark->mSize = Ui::Size(side, side);
         mGitHubMark->mTranslate.set(0.0f, 0.0f, 0.0f);
         mGitHubMark->SetVisible(true);
     }
