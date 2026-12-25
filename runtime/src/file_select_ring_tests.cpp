@@ -22,6 +22,7 @@ using galaxy::file_select_ring::normalize_animated_focus;
 using galaxy::file_select_ring::round_to_int;
 using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
+using galaxy::file_select_ring::item_face_camera_euler_deg;
 
 constexpr float kTestRingRadius = 5000.0f;
 
@@ -58,7 +59,7 @@ void test_flat_ring_is_true_circle() {
     for (int slot = 0; slot < count; ++slot) {
         const float az = slot_azimuth_rad(slot, 0.0f, count);
         const float azNext = slot_azimuth_rad((slot + 1) % count, 0.0f, count);
-        near(shortest_angle_delta_rad(az, azNext), -kTwoPi / static_cast<float>(count), 0.001f, "adjacent slots are 60 degrees apart");
+        near(shortest_angle_delta_rad(az, azNext), kTwoPi / static_cast<float>(count), 0.001f, "adjacent slots are 60 degrees apart");
     }
 }
 
@@ -99,8 +100,46 @@ void test_pad_direction_matches_screen_space() {
 
     expect(rightX > focusX, "pressing Right targets a planet on the screen-right side (+X)");
     expect(leftX < focusX, "pressing Left targets a planet on the screen-left side (-X)");
-    expect(rightSlot == 1, "screen-right is slot index +1 with the negated sweep");
-    expect(leftSlot == 5, "screen-left is slot index -1 with the negated sweep");
+    expect(rightSlot == 5, "screen-right is slot index -1 with the positive sweep");
+    expect(leftSlot == 1, "screen-left is slot index +1 with the positive sweep");
+}
+
+void test_slot_order_sequential_left_from_front() {
+    const int count = 6;
+    constexpr float kEps = 25.0f;
+    auto xz = [&](int slot, float& x, float& z) {
+        const float az = slot_azimuth_rad(slot, 0.0f, count);
+        ring_plane_position(kTestRingRadius, az, x, z);
+    };
+    float x = 0.0f;
+    float z = 0.0f;
+    xz(0, x, z);
+    expect(std::fabs(x) < kEps && z > 0.0f, "slot 0 is front (+Z)");
+    xz(1, x, z);
+    expect(x < -kEps && z > 0.0f, "slot 1 is front-left");
+    xz(2, x, z);
+    expect(x < -kEps && z < 0.0f, "slot 2 is back-left");
+    xz(3, x, z);
+    expect(std::fabs(x) < kEps && z < 0.0f, "slot 3 is back (-Z)");
+    xz(4, x, z);
+    expect(x > kEps && z < 0.0f, "slot 4 is back-right");
+    xz(5, x, z);
+    expect(x > kEps && z > 0.0f, "slot 5 is front-right");
+}
+
+void test_item_faces_elevated_far_camera() {
+    constexpr float camY = 8000.0f;
+    constexpr float camZ = 14500.0f;
+    constexpr float radius = kTestRingRadius;
+    const auto front = item_face_camera_euler_deg(0.0f, 0.0f, radius, 0.0f, camY, camZ, 0.0f);
+    expect(front.pitch_x_deg < 0.0f, "front slot pitches toward the elevated camera");
+    expect(std::fabs(front.yaw_y_deg) < 1.0f, "front slot keeps neutral yaw toward centre");
+    const float leftAz = slot_azimuth_rad(1, 0.0f, 6);
+    float leftX = 0.0f;
+    float leftZ = 0.0f;
+    ring_plane_position(radius, leftAz, leftX, leftZ);
+    const auto frontLeft = item_face_camera_euler_deg(leftX, 0.0f, leftZ, 0.0f, camY, camZ, 0.0f);
+    expect(frontLeft.yaw_y_deg > 0.0f, "front-left slot yaws toward the elevated camera");
 }
 
 void test_rotation_ease_endpoints() {
@@ -147,6 +186,8 @@ int main() {
         test_wrap_slot();
         test_ring_plane_position();
         test_pad_direction_matches_screen_space();
+        test_slot_order_sequential_left_from_front();
+        test_item_faces_elevated_far_camera();
         test_rotation_ease_endpoints();
         test_focus_slot_from_animated_negative_and_overflow();
         test_animation_end_focus_short_path();
