@@ -8,6 +8,19 @@ namespace TitleSequenceProductSub {
     class LogoLayout;
 }  // namespace TitleSequenceProductSub
 
+namespace NebulaMainMenuDetail {
+// Main-menu title logo: reapplies measured placement after layout animation each frame.
+class LogoLayout final : public TitleSequenceProductSub::LogoLayout {
+public:
+    void setPlacement(const galaxy::main_menu::VerticalLayout& layout, bool enabled);
+    void calcAnim() override;
+
+private:
+    galaxy::main_menu::VerticalLayout mPlacement{};
+    bool mPlacementEnabled = false;
+};
+}  // namespace NebulaMainMenuDetail
+
 // Title -> Main Menu: logo, sky backdrop, and four actions before the file ring.
 class NebulaMainMenu {
 public:
@@ -37,14 +50,17 @@ public:
 private:
     void layoutAll();
     void layoutMenuButtons();
-    void applyTitleLogoLayout();
+    void layoutGitHubButton();
+    void measureLogoArt();
+    void recomputeVerticalLayout();
+    void applyTitleLogoPlacement();
     void refreshPlayLabelText();
     void offerFocus();
     void applyPadNavigation();
     bool focusButton(galaxy::main_menu::MenuButton button);
 
     FileSelector* mOwner;
-    TitleSequenceProductSub::LogoLayout* mLogo;
+    NebulaMainMenuDetail::LogoLayout* mLogo;
     NebulaMainMenuButton* mPlay;
     NebulaMainMenuButton* mSettings;
     NebulaMainMenuButton* mQuit;
