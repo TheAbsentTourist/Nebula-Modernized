@@ -11,10 +11,14 @@ namespace NebulaMainMenuDetail {
 class LogoLayout final : public TitleSequenceProductSub::LogoLayout {
 public:
     void setPlacement(const galaxy::main_menu::VerticalLayout& layout, bool enabled);
+    void setLogoArtMetrics(f32 artCenterY, f32 copyrightScaleX, f32 copyrightScaleY);
     void calcAnim() override;
 
 private:
     galaxy::main_menu::VerticalLayout mPlacement{};
+    f32 mLogoArtCenterY = 0.0f;
+    f32 mCopyrightScaleX = 1.0f;
+    f32 mCopyrightScaleY = 1.0f;
     bool mPlacementEnabled = false;
 };
 }  // namespace NebulaMainMenuDetail
@@ -67,5 +71,10 @@ private:
     Action mPendingAction;
     bool mActive;
     f32 mMeasuredLogoArtHeight;
+    f32 mMeasuredLogoArtCenterY;
+    f32 mMeasuredCopyrightHeight;
+    f32 mCopyrightAuthoredScaleX;
+    f32 mCopyrightAuthoredScaleY;
+    bool mCopyrightAuthoredSaved;
     galaxy::main_menu::VerticalLayout mVerticalLayout;
 };
