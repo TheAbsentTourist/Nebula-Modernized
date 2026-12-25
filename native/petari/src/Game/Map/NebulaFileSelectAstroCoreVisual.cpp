@@ -68,14 +68,14 @@ void revivalAnimName(s32 stage, char* pOut, u32 outSize) {
 f32 revivalEndFrame(const LiveActor* pActor, s32 stage) {
     char animName[32];
     revivalAnimName(stage, animName, sizeof(animName));
-    MR::tryStartAllAnim(pActor, animName);
 
+    // Read clip length from archives; do not start animations (tryStartAllAnim resets pose to frame 0).
     if (MR::isExistBck(pActor, animName)) {
-        return MR::getBckCtrl(pActor)->getEnd();
+        return static_cast< f32 >(MR::getBckFrameMax(pActor, animName));
     }
 
     if (MR::isExistBrk(pActor, animName)) {
-        return MR::getBrkCtrl(pActor)->getEnd();
+        return static_cast< f32 >(MR::getBrkFrameMax(pActor, animName));
     }
 
     return 0.0f;

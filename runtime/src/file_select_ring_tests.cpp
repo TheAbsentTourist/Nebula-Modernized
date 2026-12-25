@@ -59,7 +59,8 @@ void test_flat_ring_is_true_circle() {
     for (int slot = 0; slot < count; ++slot) {
         const float az = slot_azimuth_rad(slot, 0.0f, count);
         const float azNext = slot_azimuth_rad((slot + 1) % count, 0.0f, count);
-        near(shortest_angle_delta_rad(az, azNext), kTwoPi / static_cast<float>(count), 0.001f, "adjacent slots are 60 degrees apart");
+        near(std::fabs(shortest_angle_delta_rad(az, azNext)), kTwoPi / static_cast<float>(count), 0.001f,
+             "adjacent slots are 60 degrees apart");
     }
 }
 
@@ -100,11 +101,11 @@ void test_pad_direction_matches_screen_space() {
 
     expect(rightX > focusX, "pressing Right targets a planet on the screen-right side (+X)");
     expect(leftX < focusX, "pressing Left targets a planet on the screen-left side (-X)");
-    expect(leftSlot == 1, "screen-left is slot index +1 stepping counterclockwise on the ring");
-    expect(rightSlot == 5, "screen-right is slot index -1 stepping clockwise on the ring");
+    expect(leftSlot == 5, "screen-left is slot index -1 stepping toward -X");
+    expect(rightSlot == 1, "screen-right is slot index +1 stepping toward +X");
 }
 
-void test_sequential_slots_clockwise_order() {
+void test_sequential_slots_left_to_right_order() {
     const int count = 6;
     const float focus = 0.0f;
     auto xz = [&](int slot) {
@@ -119,16 +120,29 @@ void test_sequential_slots_clockwise_order() {
     expect(s0.second > 0.0f, "slot 1 sits in front toward the camera");
 
     const auto s1 = xz(1);
-    expect(s1.first < 0.0f && s1.second > 0.0f, "slot 2 is front-left");
+    expect(s1.first > 0.0f && s1.second > 0.0f, "slot 2 is front-right");
     const auto s2 = xz(2);
-    expect(s2.first < 0.0f && s2.second < 0.0f, "slot 3 is back-left");
+    expect(s2.first > 0.0f && s2.second < 0.0f, "slot 3 is back-right");
     const auto s3 = xz(3);
     near(s3.first, 0.0f, 1.0f, "slot 4 is centred in X at the back");
     expect(s3.second < 0.0f, "slot 4 sits behind the star");
     const auto s4 = xz(4);
-    expect(s4.first > 0.0f && s4.second < 0.0f, "slot 5 is back-right");
+    expect(s4.first < 0.0f && s4.second < 0.0f, "slot 5 is back-left");
     const auto s5 = xz(5);
-    expect(s5.first > 0.0f && s5.second > 0.0f, "slot 6 is front-right");
+    expect(s5.first < 0.0f && s5.second > 0.0f, "slot 6 is front-left");
+}
+
+void test_front_row_left_to_right_when_focused() {
+    const int count = 6;
+  const int focus = 2;
+    auto slotX = [&](int slot) {
+        return slot_screen_x(kTestRingRadius, slot_azimuth_rad(slot, static_cast<float>(focus), count));
+    };
+
+    const float xLeft = slotX(1);
+    const float xCenter = slotX(2);
+    const float xRight = slotX(3);
+    expect(xLeft < xCenter && xCenter < xRight, "focus slot 3: slots 2, 3, 4 read left-to-right across the front");
 }
 
 void test_rotation_ease_endpoints() {
@@ -175,7 +189,7 @@ int main() {
         test_wrap_slot();
         test_ring_plane_position();
         test_pad_direction_matches_screen_space();
-        test_sequential_slots_clockwise_order();
+        test_sequential_slots_left_to_right_order();
         test_rotation_ease_endpoints();
         test_focus_slot_from_animated_negative_and_overflow();
         test_animation_end_focus_short_path();

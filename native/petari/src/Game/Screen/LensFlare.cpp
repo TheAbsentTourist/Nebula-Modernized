@@ -215,9 +215,28 @@ void LensFlareLine::controlAnim() {
     MR::setBrkFrame(this, (1.0f - mFlareStrength * mFadeLevel) * MR::getBrkCtrl(this)->getEnd());
 }
 
+namespace {
+    const f32 cLensFlareRingBaseScale = 0.135f;
+    const f32 cLensFlareUnitBaseScale = 1.0f;
+
+    f32 normalizeLensFlareDrawScale(f32 scale) {
+        return scale > 0.0f ? scale : 1.0f;
+    }
+
+    void applyLensFlareDrawScale(LensFlareDirector* pDirector) {
+        const f32 drawScale = ::normalizeLensFlareDrawScale(pDirector->mDrawScale);
+        pDirector->mRing->mScale.set(::cLensFlareRingBaseScale * drawScale, ::cLensFlareRingBaseScale * drawScale,
+                                    ::cLensFlareRingBaseScale * drawScale);
+        pDirector->mGlow->mScale.set(::cLensFlareUnitBaseScale * drawScale, ::cLensFlareUnitBaseScale * drawScale,
+                                     ::cLensFlareUnitBaseScale * drawScale);
+        pDirector->mLine->mScale.set(::cLensFlareUnitBaseScale * drawScale, ::cLensFlareUnitBaseScale * drawScale,
+                                     ::cLensFlareUnitBaseScale * drawScale);
+    }
+}  // namespace
+
 LensFlareDirector::LensFlareDirector()
     : NameObj("レンズフレア管理"), mRing(), mGlow(), mLine(), mBrightObjCount(), mSightObj(-1), mNowCenter(0.0f, 0.0f), mSightTargets(), mDepthKey(),
-      mWithoutKey(), mWithKey(), mAreaOverride(-1) {
+      mWithoutKey(), mWithKey(), mAreaOverride(-1), mDrawScale(1.0f) {
     lumacore::setClass(this, lumacore::kClassId< LensFlareDirector >);
 }
 
@@ -293,6 +312,7 @@ void LensFlareDirector::controlFlare(s32 area, bool hasBrightObj) {
     mRing->update(area >> 1 & 1, hasBrightObj);
     mGlow->update(area >> 2 & 1, hasBrightObj);
     mLine->update(area >> 3 & 1, hasBrightObj);
+    ::applyLensFlareDrawScale(this);
 
     if (!hasBrightObj || area == 0) {
         return;
@@ -483,6 +503,26 @@ namespace MR {
         }
 
         ::getLensFlareDirector()->mAreaOverride = -1;
+    }
+
+    void setLensFlareDrawScale(f32 scale) {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            MR::createSceneObj(SceneObj_LensFlareDirector);
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        pDirector->mDrawScale = ::normalizeLensFlareDrawScale(scale);
+        ::applyLensFlareDrawScale(pDirector);
+    }
+
+    void clearLensFlareDrawScale() {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        pDirector->mDrawScale = 1.0f;
+        ::applyLensFlareDrawScale(pDirector);
     }
 
     void drawLensFlareSight() {
