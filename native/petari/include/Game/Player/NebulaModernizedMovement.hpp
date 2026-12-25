@@ -54,6 +54,7 @@ namespace NebulaModernizedMovement {
     std::uint16_t landingRecoveryLandTimerMax();
 
     void resetSnappierMovementKinematics(Mario& mario);
+    void resetStandstillPivot(Mario& mario);
 
     bool snappierTurnActive(const Mario& mario);
     bool handleStandstillPivot(Mario& mario, const Vec3f& moveDirOnShadow, f32 turnAngleRad, bool keepFront);

@@ -182,6 +182,7 @@ void Mario::mainMove() {
     getAnimator()->setWalkMode();
 
     if (MR::isNearZero(mStickPos.x) && MR::isNearZero(mStickPos.y)) {
+        NebulaModernizedMovement::resetStandstillPivot(*this);
         mMoveFrontVec = mPrevMoveFrontVec;
 
         if (MR::isNearZero(mMoveFrontVec)) {

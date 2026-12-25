@@ -205,6 +205,52 @@ void test_toggle_off_restores_landing_timer() {
     check(kGalaxyVanillaLandingRecoveryLandTimerMax == 30u, "vanilla landing timer documented");
 }
 
+void test_pivot_yaw_closes_heading_before_walk_resumes() {
+    // Standstill walk resumes only after facing is within 10 degrees of the stick.
+    // Pivot must actually apply yaw; a no-op rotation leaves Mario in the in-place step
+    // until the stick heading changes enough to leave the pivot band.
+    constexpr float kWalkResumeAngleDeg = 10.0f;
+    PivotState with_yaw{};
+    begin_pivot(with_yaw, 120.0f);
+    float facing_with_yaw = 0.0f;
+    const float stick = 120.0f;
+    bool closed_with_yaw = false;
+    for (int frame = 0; frame < 24; ++frame) {
+        float remaining = stick - facing_with_yaw;
+        const auto step = step_pivot(with_yaw, remaining);
+        facing_with_yaw += step.rotation_deg;
+        if (std::fabs(stick - facing_with_yaw) <= kWalkResumeAngleDeg) {
+            closed_with_yaw = true;
+            break;
+        }
+        if (step.finished) {
+            break;
+        }
+    }
+    check(closed_with_yaw, "applied pivot yaw brings facing inside the walk-resume angle");
+
+    PivotState no_yaw{};
+    begin_pivot(no_yaw, 120.0f);
+    float facing_no_yaw = 0.0f;
+    bool closed_without_yaw = false;
+    bool finished_without_yaw = false;
+    for (int frame = 0; frame < 24; ++frame) {
+        const float remaining = stick - facing_no_yaw;
+        const auto step = step_pivot(no_yaw, remaining);
+        // Intentionally do not apply step.rotation_deg: this is the pre-fix yaw no-op.
+        if (std::fabs(stick - facing_no_yaw) <= kWalkResumeAngleDeg) {
+            closed_without_yaw = true;
+            break;
+        }
+        if (step.finished) {
+            finished_without_yaw = true;
+            break;
+        }
+    }
+    check(!closed_without_yaw, "zero applied yaw never closes a 120 degree standstill heading");
+    check(finished_without_yaw, "pivot timer still expires even when yaw is not applied");
+}
+
 void test_pivot_near_pi_flicker_keeps_sign() {
     PivotState state{};
     begin_pivot(state, 180.0f);
@@ -264,6 +310,7 @@ int main() {
         test_midair_skips_quickturn_band();
         test_air_accel_ratios();
         test_toggle_off_restores_landing_timer();
+        test_pivot_yaw_closes_heading_before_walk_resumes();
         test_pivot_near_pi_flicker_keeps_sign();
         std::cout << "smo_snappier_movement_tests: passed\n";
         return 0;
