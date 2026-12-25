@@ -19,6 +19,9 @@ public:
 
     [[nodiscard]] bool isLoaded() const { return mIsLoaded; }
 
+    void hideForMainMenu();
+    void showForFileSelect();
+
     void setTargetObservatoryStage(s32 stage);
 
     void exeWait();

@@ -21,7 +21,7 @@ namespace {
     }
 }  // namespace
 
-NebulaFileSelectAstroBright::NebulaFileSelectAstroBright() : BrightObjBase(), mStar(nullptr), mSampleRadius(0.0f) {
+NebulaFileSelectAstroBright::NebulaFileSelectAstroBright() : BrightObjBase(), mStar(nullptr), mSampleRadius(0.0f), mWasDetached(false) {
 }
 
 NebulaFileSelectAstroBright::~NebulaFileSelectAstroBright() {
@@ -29,6 +29,10 @@ NebulaFileSelectAstroBright::~NebulaFileSelectAstroBright() {
 }
 
 void NebulaFileSelectAstroBright::attach(NebulaFileSelectCenterStar* pStar, f32 sampleRadius) {
+    if (pStar != nullptr && mStar == nullptr && mWasDetached) {
+        MR::addBrightObj(this);
+        mWasDetached = false;
+    }
     mStar = pStar;
     mSampleRadius = sampleRadius;
     syncDrawState(pStar != nullptr ? pStar->mPosition : Vec3f(0.0f, 0.0f, 0.0f), sampleRadius);
@@ -37,6 +41,7 @@ void NebulaFileSelectAstroBright::attach(NebulaFileSelectCenterStar* pStar, f32 
 void NebulaFileSelectAstroBright::detach() {
     if (mStar != nullptr) {
         MR::removeBrightObj(this);
+        mWasDetached = true;
         mStar = nullptr;
         mSampleRadius = 0.0f;
     }

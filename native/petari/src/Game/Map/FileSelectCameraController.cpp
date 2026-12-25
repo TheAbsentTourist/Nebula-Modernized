@@ -11,7 +11,9 @@ namespace {
     // const Vec cTitlePos = {};
     // Elevated symmetric camera; ring planets stay at Y = 0.
     const Vec cFarTarget = {0.0f, 0.0f, 0.0f};
+    const Vec cTitleTarget = {0.0f, 15000.0f, 0.0f};
     const Vec cFarPoint = {0.0f, 8000.0f, 14500.0f};
+    const Vec cTitlePoint = {0.0f, 15000.0f, 14500.0f};
     const Vec cNearTargetOffset = {0.0f, 1100.0f, 0.0f};
     const Vec cNearPointOffset = {0.0f, 0.0f, 4800.0f};
     const f32 cTitleFovy = 60.0f;
@@ -23,6 +25,8 @@ namespace {
     NEW_NERVE(FileSelectCameraControllerNrvTitle, FileSelectCameraController, Title);
     NEW_NERVE(FileSelectCameraControllerNrvMoveToFarPoint, FileSelectCameraController, MoveToFarPoint);
     NEW_NERVE(FileSelectCameraControllerNrvFarPoint, FileSelectCameraController, FarPoint);
+    NEW_NERVE(FileSelectCameraControllerNrvMoveToTitlePoint, FileSelectCameraController, MoveToTitlePoint);
+    NEW_NERVE(FileSelectCameraControllerNrvTitlePoint, FileSelectCameraController, TitlePoint);
     NEW_NERVE(FileSelectCameraControllerNrvMoveToNearPoint, FileSelectCameraController, MoveToNearPoint);
     NEW_NERVE(FileSelectCameraControllerNrvNearPoint, FileSelectCameraController, NearPoint);
 };  // namespace
@@ -56,6 +60,10 @@ void FileSelectCameraController::goToFarPoint() {
     setNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToFarPoint));
 }
 
+void FileSelectCameraController::goToTitlePoint() {
+    setNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToTitlePoint));
+}
+
 void FileSelectCameraController::goToNearPoint(const Vec3f& rPoint) {
     mNearTarget.set(rPoint + Vec3f(::cNearTargetOffset));
 
@@ -66,6 +74,10 @@ bool FileSelectCameraController::isAtFarPoint() const {
     return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvFarPoint));
 }
 
+bool FileSelectCameraController::isAtTitlePoint() const {
+    return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvTitlePoint));
+}
+
 bool FileSelectCameraController::isAtNearPoint() const {
     return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvNearPoint));
 }
@@ -74,14 +86,19 @@ bool FileSelectCameraController::isToOrAtFarPoint() const {
     return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToFarPoint)) || isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvFarPoint));
 }
 
+bool FileSelectCameraController::isToOrAtTitlePoint() const {
+    return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToTitlePoint)) || isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvTitlePoint));
+}
+
 bool FileSelectCameraController::isToOrAtNearPoint() const {
     return isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToNearPoint)) || isNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvNearPoint));
 }
 
 void FileSelectCameraController::exeTitle() {
     if (MR::isFirstStep(this)) {
-        mWPoint.set< f32 >(::cFarTarget.x, ::cFarTarget.y + 15000.0f, ::cFarTarget.z);
-        mPosition.set< f32 >(::cFarPoint.x, ::cFarTarget.y + 15000.0f, ::cFarPoint.z);
+        mWPoint.set(Vec3f(::cTitleTarget));
+        mPosition.set(Vec3f(::cTitlePoint));
+        mFovy = ::cTitleFovy;
         mUpVec.set(0.0f, 1.0f, 0.0f);
     }
 }
@@ -105,6 +122,28 @@ void FileSelectCameraController::exeFarPoint() {
     mWPoint = ::cFarTarget;
     mFovy = ::cFarFovy;
     mPosition.set(Vec3f(::cFarPoint));
+}
+
+void FileSelectCameraController::exeMoveToTitlePoint() {
+    if (MR::isFirstStep(this)) {
+        mUpVec.set(0.0f, 1.0f, 0.0f);
+    }
+
+    f32 squaredTime = NebulaFrameClock::secondsOfSteps(getNerveStep());
+
+    squaredTime *= squaredTime;
+    mWPoint += (Vec3f(::cTitleTarget) - mWPoint) * squaredTime;
+    mFovy += (::cTitleFovy - mFovy) * squaredTime;
+    mPosition.add((Vec3f(::cTitlePoint) - mPosition) * squaredTime);
+
+    MR::setNerveAtStep(this, GET_NERVE_ANON(FileSelectCameraControllerNrvTitlePoint), NebulaFrameClock::stepsOfSeconds(1));
+}
+
+void FileSelectCameraController::exeTitlePoint() {
+    mWPoint.set(Vec3f(::cTitleTarget));
+    mFovy = ::cTitleFovy;
+    mPosition.set(Vec3f(::cTitlePoint));
+    mUpVec.set(0.0f, 1.0f, 0.0f);
 }
 
 void FileSelectCameraController::exeMoveToNearPoint() {

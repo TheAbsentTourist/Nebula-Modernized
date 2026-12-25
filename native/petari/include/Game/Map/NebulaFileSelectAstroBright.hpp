@@ -20,4 +20,5 @@ public:
 private:
     NebulaFileSelectCenterStar* mStar;
     f32 mSampleRadius;
+    bool mWasDetached;
 };
