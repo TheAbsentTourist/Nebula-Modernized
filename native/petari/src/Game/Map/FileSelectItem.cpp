@@ -16,6 +16,7 @@
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Util/MtxUtil.hpp"
 #include "Game/Util/NerveUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/ScreenUtil.hpp"
@@ -345,8 +346,11 @@ void FileSelectItem::control() {
     updateRotate();
 
     Pos3f mtx;
-    if (NebulaFileSelectRing::isFarRingItemFacing() && mIsInvalidRotate) {
+    if (NebulaFileSelectRing::isFarRingItemFacing() && mRotation.x == 0.0f && mRotation.z == 0.0f) {
         NebulaFileSelectRing::buildFarRingItemMtx(mPosition, mtx);
+        if (mRotation.y != 0.0f) {
+            MR::rotateMtxLocalYDegree(mtx.toMtxPtr(), mRotation.y);
+        }
     } else if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
         MR::makeMtxTransRotateY(mtx, this);
     } else {

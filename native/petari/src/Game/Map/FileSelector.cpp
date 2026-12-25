@@ -65,7 +65,7 @@ namespace {
     const u32 cBgmFarStateChangeFrames = 60;
     const s32 cBgmNearState = 6;
     const u32 cBgmNearStateChangeFrames = 60;
-    const s32 cIndexOrder[cUserFileNum] = {1, 2, 4, 6, 5, 3};
+    const s32 cIndexOrder[cUserFileNum] = {1, 2, 3, 4, 5, 6};
 };  // namespace
 
 namespace {
