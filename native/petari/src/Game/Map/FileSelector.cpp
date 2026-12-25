@@ -7,6 +7,7 @@
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelectItemDelegator.hpp"
 #include "Game/Map/FileSelectSky.hpp"
+#include "Game/Map/NebulaFileSelectRing.hpp"
 #include "Game/NPC/MiiFacePartsHolder.hpp"
 #include "Game/Scene/SceneFunction.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
@@ -55,8 +56,6 @@
 namespace {
     // The save's user files (SaveDataHandler's cUserFiles).
     const s32 cUserFileNum = 6;
-    const f32 cSlopeDegree = 20.0f;
-    const f32 cItemPosRadius = 5000.0f;
     const f32 cSelectEffectOffset = 1000.0f;
     const char* const cLuigiNameMessageID = "System_FileSelect_Icon001";
     const char* const cMarioNameMessageID = "System_FileSelect_Icon000";
@@ -64,7 +63,6 @@ namespace {
     const u32 cBgmFarStateChangeFrames = 60;
     const s32 cBgmNearState = 6;
     const u32 cBgmNearStateChangeFrames = 60;
-    const f32 cItemThetaOffset[cUserFileNum] = {10.0f, -10.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     const s32 cIndexOrder[cUserFileNum] = {1, 2, 4, 6, 5, 3};
 };  // namespace
 
@@ -201,6 +199,7 @@ void FileSelector::appear() {
 }
 
 void FileSelector::kill() {
+    NebulaFileSelectRing::destroyCenterStar(this);
     mBackButton->kill();
     LiveActor::kill();
 }
@@ -249,6 +248,11 @@ void FileSelector::notifyItem(FileSelectItem* pItem, s32 msg) {
 
 void FileSelector::control() {
     mPointCandidate = nullptr;
+
+    if (mCameraController->isToOrAtFarPoint()) {
+        NebulaFileSelectRing::stepAnimation(this);
+        NebulaFileSelectRing::layoutItemPositions(this, 0.0f);
+    }
 
     for (int i = 0; i < mItems->getObjNum(); i++) {
         LiveActor* pActor = mItems->getActor(i);
@@ -304,6 +308,7 @@ void FileSelector::createSky() {
     mSky = new FileSelectSky("ファイルセレクト画面の空");
     mSky->initWithoutIter();
     mSky->appear();
+    NebulaFileSelectRing::createCenterStar(this);
 }
 
 namespace {
@@ -646,9 +651,19 @@ void FileSelector::onPoint(FileSelectItem* pItem) {
     } else {
         mPointCandidate = pItem;
     }
+
 }
 
 void FileSelector::onSelect(FileSelectItem* pItem) {
+    if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)) || isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
+        const s32 slot = NebulaFileSelectRing::slotIndexOfItem(this, pItem);
+        if (slot >= 0 && slot != NebulaFileSelectRing::focusSlotIndex(this)) {
+            NebulaFileSelectRing::requestFocusSlot(this, slot);
+            mPointCandidate = pItem;
+            return;
+        }
+    }
+
     if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvCopySelect))) {
         setNerve(GET_NERVE(FileSelector, FileSelectorNrvCopyConfirmStart));
     } else if (isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect))) {
@@ -757,84 +772,8 @@ void FileSelector::goToNearPoint() {
     mCameraController->goToNearPoint(mItemPositions[::getItemArrayIndex(mSelectedItem->mFileNo)]);
 }
 
-namespace {
-    inline f32 calcSin(f32 angle) {
-        f32 r = sin(angle);
-        return r;
-    }
-
-    inline f32 calcCos(f32 angle) {
-        f32 r = cos(angle);
-        return r;
-    }
-
-    class RotateMtx : public Pos3f {
-    public:
-        f32& ref(int x, int y) {
-            return mMtx[x][y];
-        }
-
-        void makeRotate(const Vec3f& rAxis, f32 angle) {
-            zeroTrans();
-            setRotate(rAxis, angle);
-        }
-
-        void setRotate(const Vec3f& rAxis, f32 angle) {
-            Vec3f vec;
-            vec.normalize(rAxis);
-
-            f32 s = calcSin(angle);
-            f32 c = calcCos(angle);
-
-            f32 negc = 1.0f - c;
-
-            f32 x, y, z;
-
-            x = vec.x;
-            y = vec.y;
-            z = vec.z;
-
-            f32 xx, yy, zz;
-            xx = x * x;
-            yy = y * y;
-            zz = z * z;
-
-            ref(0, 0) = c + negc * xx;
-            ref(0, 1) = negc * x * y - s * z;
-            ref(0, 2) = negc * x * z + s * y;
-            ref(1, 0) = negc * x * y + s * z;
-            ref(1, 1) = c + negc * yy;
-            ref(1, 2) = negc * y * z - s * x;
-            ref(2, 0) = negc * x * z - s * y;
-            ref(2, 1) = negc * y * z + s * x;
-            ref(2, 2) = c + negc * zz;
-        }
-    };
-};  // namespace
-
 void FileSelector::calcBasePos(f32 offset) {
-    f32 thetaStep = 2.0f * PI / ::cUserFileNum;
-    Pos3f translationMtx;
-    Pos3f& translation = translationMtx;
-    translation.makeTrans(0.0f, offset, 0.0f);
-
-    RotateMtx rotation;
-    rotation.makeRotate(Vec3f(1.0f, 0.0f, 0.0f), ::cSlopeDegree * PI / 180.0f);
-
-    Pos3f transform;
-    transform.concat(translation, rotation);
-
-    for (int i = 0; i < ::cUserFileNum; i++) {
-        if (mSelectedItem != nullptr && mSelectedItem == mItems->getActor(i)) {
-            continue;
-        }
-
-        f32 theta = static_cast< f32 >(-(i + 4)) * thetaStep - ::cItemThetaOffset[i] * MR::pi() / 180.0f;
-        f32 cosTheta = MR::cos(theta);
-        f32 sinTheta = MR::sin(theta);
-        mItemPositions[i].set(::cItemPosRadius * cosTheta, 0.0f, ::cItemPosRadius * sinTheta);
-        transform.mult(mItemPositions[i], mItemPositions[i]);
-    }
+    NebulaFileSelectRing::layoutItemPositions(this, offset);
 }
 
 namespace {
@@ -1076,6 +1015,7 @@ void FileSelector::exeTitleEnd() {
 
     if (mCameraController->isAtFarPoint()) {
         validateRotateAllItems();
+        NebulaFileSelectRing::onAppear(this);
         setNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect));
     }
 }

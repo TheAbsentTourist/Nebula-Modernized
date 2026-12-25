@@ -3,6 +3,7 @@
 #include "Game/LiveActor/LiveActorGroup.hpp"
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
+#include "Game/Map/NebulaFileSelectRing.hpp"
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
@@ -67,6 +68,13 @@ void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
     if (!NebulaMenuFocus::isActive() || !isChoosing) {
         pSelector->mFocusWanted = nullptr;
         return;
+    }
+
+    const NebulaMenuFocus::Direction press = NebulaMenuFocus::getPress();
+    if (press == NebulaMenuFocus::Direction_Left || press == NebulaMenuFocus::Direction_Right) {
+        if (NebulaFileSelectRing::applyPadRotation(pSelector, press, NebulaMenuFocus::getFocusBeforePress())) {
+            pSelector->mFocusWanted = nullptr;
+        }
     }
 
     const bool quitFocused =
