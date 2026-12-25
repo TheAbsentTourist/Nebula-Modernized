@@ -44,6 +44,12 @@ inline constexpr float kWheelPerSecond = 1800.0f;
 
 // NebulaSettingsMenu list scroll wheel scaling (row height: settings_list_scroll::kMenuRowHeightLayout).
 inline constexpr float kWheelLayoutDivisor = 1200.0f;
+// NebulaSettingsMenu::placeRows eases mScroll toward mScrollTarget by this factor each frame.
+inline constexpr float kListScrollEaseFactor = 0.5f;
+
+[[nodiscard]] inline float ease_list_scroll_layout(float current, float target) noexcept {
+    return current + (target - current) * kListScrollEaseFactor;
+}
 
 [[nodiscard]] inline float wheel_turn_to_layout_scroll(float wheel_120ths, float layout_screen_height) noexcept {
     return wheel_120ths * layout_screen_height / kWheelLayoutDivisor;
@@ -64,8 +70,9 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
     return std::clamp(first_visible - row_delta, 0.0f, max_first);
 }
 
-// Whole row indices fully inside the list viewport when `first_visible` rows are scrolled above the top edge
-// (same row-scroll space as mScrollTarget / cRowHeight in NebulaSettingsMenu::placeRows).
+// Selectable row indices that stay in view at fractional scroll `first_visible` (row indices scrolled past the
+// top edge). Uses the same scroll margin as NebulaSettingsMenu::placeRows so the host does not move selection before
+// the eased list catches up to pointer_wheel scroll.
 [[nodiscard]] inline std::pair<unsigned, unsigned> pad_fully_visible_row_indices(
     float first_visible, unsigned row_count, unsigned visible_rows) noexcept {
     if (row_count == 0u) {
@@ -74,9 +81,15 @@ inline constexpr float kWheelLayoutDivisor = 1200.0f;
     if (row_count <= visible_rows) {
         return {0u, row_count - 1u};
     }
-    const unsigned first = static_cast<unsigned>(std::ceil(first_visible - 1e-4f));
-    unsigned last =
-        static_cast<unsigned>(std::floor(first_visible + static_cast<float>(visible_rows) - 1.0f + 1e-4f));
+    using settings_list_scroll::kSettingsListSelectionScrollMarginRows;
+    const float max_first = static_cast<float>(row_count - visible_rows);
+    const float scroll = std::clamp(first_visible, 0.0f, max_first);
+    unsigned first = static_cast<unsigned>(std::floor(scroll - kSettingsListSelectionScrollMarginRows + 1e-4f));
+    unsigned last = static_cast<unsigned>(std::floor(
+        scroll + static_cast<float>(visible_rows) - 1.0f + kSettingsListSelectionScrollMarginRows + 1e-4f));
+    if (first >= row_count) {
+        first = row_count - 1u;
+    }
     if (last >= row_count) {
         last = row_count - 1u;
     }

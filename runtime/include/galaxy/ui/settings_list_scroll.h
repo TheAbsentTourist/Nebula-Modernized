@@ -9,6 +9,8 @@ namespace galaxy::ui::settings_list_scroll {
 
 // NebulaSettingsMenu list row height in layout units (NebulaSettingsMenu.cpp cRowHeight).
 inline constexpr float kMenuRowHeightLayout = 38.0f;
+// Rows of margin kept above/below pad selection when the list auto-scrolls (NebulaSettingsMenu cScrollMarginRows).
+inline constexpr float kSettingsListSelectionScrollMarginRows = 0.55f;
 
 inline constexpr float kTrackVisualWidth = 4.0f;
 inline constexpr float kTrackHitHalfWidth = 12.0f;
