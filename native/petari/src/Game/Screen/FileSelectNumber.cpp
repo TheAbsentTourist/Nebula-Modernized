@@ -1,4 +1,5 @@
 #include "Game/Screen/FileSelectNumber.hpp"
+#include "Game/Screen/NebulaFileSelectNumberScale.hpp"
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/NerveUtil.hpp"
@@ -72,6 +73,11 @@ void FileSelectNumber::onSelectOut() {
 
 void FileSelectNumber::control() {
     mSelectAnimCtrl->updateNerve();
+}
+
+void FileSelectNumber::calcAnim() {
+    LayoutActor::calcAnim();
+    NebulaFileSelectNumberScale::applyBadgeScaleAfterAnim(this);
 }
 
 void FileSelectNumber::exeAppear() {

@@ -32,6 +32,7 @@ public:
 
     virtual void init(const TableIter&) override;
     virtual void appear() override;
+    virtual void calcAnim() override;
     virtual void control() override;
 
     void disappear();
