@@ -73,6 +73,8 @@ public:
     void disappearAllItems();
     void disappearAllLayout();
     void prepareMainMenuView();
+    void finishMainMenuViewAfterCamera();
+    void beginReturnToMainMenu();
     bool isHiddenAllLayout() const;
     void updateFileInfo();
     void appearAllIndex();
@@ -107,6 +109,7 @@ public:
     void exeWaitBind();
     void exeTitle();
     void exeMainMenu();
+    void exeReturnToMainMenu();
     void exeTitleEnd();
     void exeMiiDataError();
     void exeMiiDataWait();
@@ -183,6 +186,7 @@ public:
     TitleSequenceProduct* mTitle;
     NebulaMainMenu* mMainMenu;
     bool mQuitFromMainMenu;
+    bool mSkipMainMenuPrepareStep;
     s32 mMainMenuSettingsFrames;
     MiiSelect* mMiiSelect;
     MiiConfirmIcon* mMiiConfirmIcon;

@@ -90,6 +90,7 @@ namespace NrvFileSelector {
     NEW_NERVE(FileSelectorNrvWaitBind, FileSelector, WaitBind);
     NEW_NERVE(FileSelectorNrvTitle, FileSelector, Title);
     NEW_NERVE(FileSelectorNrvMainMenu, FileSelector, MainMenu);
+    NEW_NERVE(FileSelectorNrvReturnToMainMenu, FileSelector, ReturnToMainMenu);
     NEW_NERVE(FileSelectorNrvTitleEnd, FileSelector, TitleEnd);
     NEW_NERVE(FileSelectorNrvMiiDataError, FileSelector, MiiDataError);
     NEW_NERVE(FileSelectorNrvMiiDataWait, FileSelector, MiiDataWait);
@@ -140,7 +141,8 @@ namespace NrvFileSelector {
 FileSelector::FileSelector(const char* pName)
     : LiveActor(pName), mCameraController(), mSky(), mItems(), mOperationButton(), mBackButton(), mBrosButton(), mInfoMessage(), mSysInfoWindow(),
       mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMainMenu(),
-      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
+      mQuitFromMainMenu(false), mSkipMainMenuPrepareStep(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(),
+      mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
       mCornerBackButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted()
@@ -481,10 +483,7 @@ bool FileSelector::updateBackToMainMenu() {
         return false;
     }
     mCornerBackButton->resume();
-    hideFileInfoBanner();
-    clearPointing();
-    mMainMenu->appear();
-    setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
+    beginReturnToMainMenu();
     return true;
 }
 
@@ -568,8 +567,12 @@ void FileSelector::disappearAllItems() {
 }
 
 void FileSelector::prepareMainMenuView() {
-    mCameraController->goToTitlePoint();
+    mCameraController->snapToTitlePoint();
     calcBasePos(0.0f);
+    finishMainMenuViewAfterCamera();
+}
+
+void FileSelector::finishMainMenuViewAfterCamera() {
     clearPointing();
     hideFileInfoBanner();
     disappearAllLayout();
@@ -577,6 +580,19 @@ void FileSelector::prepareMainMenuView() {
     disappearAllItems();
     NebulaFileSelectRing::hideForMainMenu(this);
     invalidateSelectAll();
+}
+
+void FileSelector::beginReturnToMainMenu() {
+    clearPointing();
+    hideFileInfoBanner();
+    disappearAllLayout();
+    disappearAllIndex();
+    invalidateSelectAll();
+    if (mMainMenu != nullptr && mMainMenu->isActive()) {
+        mMainMenu->disappear();
+    }
+    mCameraController->goToTitlePoint();
+    setNerve(GET_NERVE(FileSelector, FileSelectorNrvReturnToMainMenu));
 }
 
 void FileSelector::disappearAllLayout() {
@@ -1063,14 +1079,36 @@ void FileSelector::exeTitle() {
     }
 }
 
-void FileSelector::exeMainMenu() {
+void FileSelector::exeReturnToMainMenu() {
     if (MR::isFirstStep(this)) {
-        prepareMainMenuView();
         MR::deactivateDefaultGameLayout();
         MR::startStarPointerModeTitle(this);
         MR::resetCameraMan();
         MR::startStageBGM("MBGM_FILE_SELECT", false);
-        mMainMenu->appear();
+    }
+
+    if (!mCameraController->isAtTitlePoint()) {
+        return;
+    }
+
+    finishMainMenuViewAfterCamera();
+    mMainMenu->appear();
+    mSkipMainMenuPrepareStep = true;
+    setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
+}
+
+void FileSelector::exeMainMenu() {
+    if (MR::isFirstStep(this)) {
+        if (mSkipMainMenuPrepareStep) {
+            mSkipMainMenuPrepareStep = false;
+        } else {
+            prepareMainMenuView();
+            MR::deactivateDefaultGameLayout();
+            MR::startStarPointerModeTitle(this);
+            MR::resetCameraMan();
+            MR::startStageBGM("MBGM_FILE_SELECT", false);
+            mMainMenu->appear();
+        }
     }
 
     if (updateMainMenuQuit() || updateMainMenuSettings()) {

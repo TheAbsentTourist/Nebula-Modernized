@@ -13,6 +13,7 @@ public:
 
     void goToFarPoint();
     void goToTitlePoint();
+    void snapToTitlePoint();
     void goToNearPoint(const Vec3f&);
     bool isAtFarPoint() const;
     bool isAtTitlePoint() const;
