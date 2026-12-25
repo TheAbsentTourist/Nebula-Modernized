@@ -67,6 +67,16 @@ void FileSelectCameraController::goToTitlePoint() {
     setNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvMoveToTitlePoint));
 }
 
+void FileSelectCameraController::snapToTitlePoint() {
+    setNerve(GET_NERVE_ANON(FileSelectCameraControllerNrvTitlePoint));
+    mWPoint.set(Vec3f(::cTitleTarget));
+    mFovy = ::cTitleFovy;
+    mPosition.set(Vec3f(::cTitlePoint));
+    mUpVec.set(0.0f, 1.0f, 0.0f);
+    mPrevWPoint = mWPoint;
+    mPrevFovy = mFovy;
+}
+
 void FileSelectCameraController::goToNearPoint(const Vec3f& rPoint) {
     mNearTarget.set(rPoint + Vec3f(::cNearTargetOffset));
 
