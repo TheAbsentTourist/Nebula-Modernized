@@ -25,41 +25,70 @@ namespace {
         bool mValid = false;
     };
 
+    struct PaneScreenXform {
+        f32 mX = 0.0f;
+        f32 mY = 0.0f;
+        f32 mScaleX = 1.0f;
+        f32 mScaleY = 1.0f;
+    };
+
+    bool paneHasName(const Ui::Pane* pPane, const char* pName) {
+        return pPane != nullptr && pName != nullptr && pPane->mName != nullptr && MR::isEqualString(pPane->mName, pName);
+    }
+
+    bool isLogoArtPaneName(const Ui::Pane* pPane) {
+        return paneHasName(pPane, "PicLogoGalaxy") || paneHasName(pPane, "SubLogo") || paneHasName(pPane, "PicLogoShine");
+    }
+
+    bool isNonLogoArtPaneName(const Ui::Pane* pPane) {
+        return paneHasName(pPane, "PicNintendo") || paneHasName(pPane, "PicFlash") || paneHasName(pPane, "PicBloomA") ||
+               paneHasName(pPane, "PicBloomB");
+    }
+
+    void unionSpanY(PaneVerticalSpan* pSpan, f32 bottom, f32 top) {
+        if (!pSpan->mValid) {
+            pSpan->mMinY = bottom;
+            pSpan->mMaxY = top;
+            pSpan->mValid = true;
+            return;
+        }
+        if (bottom < pSpan->mMinY) {
+            pSpan->mMinY = bottom;
+        }
+        if (top > pSpan->mMaxY) {
+            pSpan->mMaxY = top;
+        }
+    }
+
     void unionPaneVerticalSpan(PaneVerticalSpan* pSpan, const Ui::Pane* pPane, f32 parentX, f32 parentY, f32 parentScaleX,
-                               f32 parentScaleY) {
-        if (pPane == nullptr) {
+                               f32 parentScaleY, bool namedArtOnly, bool insideArt) {
+        if (pPane == nullptr || isNonLogoArtPaneName(pPane)) {
+            return;
+        }
+        const bool artPane = insideArt || isLogoArtPaneName(pPane);
+        if (!pPane->IsVisible() && !(namedArtOnly && artPane)) {
             return;
         }
         const f32 localX = parentX + pPane->mTranslate.x * parentScaleX;
         const f32 localY = parentY + pPane->mTranslate.y * parentScaleY;
         const f32 scaleX = parentScaleX * pPane->mScale.x;
         const f32 scaleY = parentScaleY * pPane->mScale.y;
-        const f32 drawHeight = pPane->GetDrawSize().height * scaleY;
-        if (drawHeight > 0.0f) {
-            const f32 half = drawHeight * 0.5f;
-            const f32 bottom = localY - half;
-            const f32 top = localY + half;
-            if (!pSpan->mValid) {
-                pSpan->mMinY = bottom;
-                pSpan->mMaxY = top;
-                pSpan->mValid = true;
-            } else {
-                if (bottom < pSpan->mMinY) {
-                    pSpan->mMinY = bottom;
-                }
-                if (top > pSpan->mMaxY) {
-                    pSpan->mMaxY = top;
-                }
+        const bool art = artPane;
+        if (!namedArtOnly || art) {
+            const f32 drawHeight = pPane->GetDrawSize().height * scaleY;
+            if (drawHeight > 0.0f) {
+                const f32 half = drawHeight * 0.5f;
+                unionSpanY(pSpan, localY - half, localY + half);
             }
         }
         for (const Ui::Pane* pChild : pPane->GetChildList()) {
-            unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY);
+            unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY, namedArtOnly, art);
         }
     }
 
-    f32 measureTitleLogoArtHeight(Ui::Pane* pLogoPane) {
-        if (pLogoPane == nullptr) {
-            return 0.0f;
+    bool measureTitleLogoArt(Ui::Pane* pLogoPane, f32* pHeight, f32* pCenterY) {
+        if (pLogoPane == nullptr || pHeight == nullptr || pCenterY == nullptr) {
+            return false;
         }
         const Vec3f savedTranslate = pLogoPane->mTranslate;
         const Vec2f savedScale = pLogoPane->mScale;
@@ -67,16 +96,47 @@ namespace {
         pLogoPane->mScale.set(1.0f, 1.0f);
 
         PaneVerticalSpan span;
-        unionPaneVerticalSpan(&span, pLogoPane, 0.0f, 0.0f, 1.0f, 1.0f);
+        for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
+            unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, true, false);
+        }
+        if (!span.mValid) {
+            for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
+                unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, false, false);
+            }
+        }
 
         pLogoPane->mTranslate = savedTranslate;
         pLogoPane->mScale = savedScale;
 
         if (span.mValid) {
-            return span.mMaxY - span.mMinY;
+            *pHeight = span.mMaxY - span.mMinY;
+            *pCenterY = (span.mMinY + span.mMaxY) * 0.5f;
+            return *pHeight > 0.0f;
         }
         const f32 height = pLogoPane->mSize.height;
-        return height > 0.0f ? height : 0.0f;
+        if (height > 0.0f) {
+            *pHeight = height;
+            *pCenterY = 0.0f;
+            return true;
+        }
+        return false;
+    }
+
+    PaneScreenXform parentScreenXform(const Ui::Pane* pPane) {
+        PaneScreenXform out;
+        if (pPane == nullptr) {
+            return out;
+        }
+        const Ui::Pane* pParent = pPane->GetParent();
+        if (pParent == nullptr) {
+            return out;
+        }
+        const PaneScreenXform ancestor = parentScreenXform(pParent);
+        out.mX = ancestor.mX + pParent->mTranslate.x * ancestor.mScaleX;
+        out.mY = ancestor.mY + pParent->mTranslate.y * ancestor.mScaleY;
+        out.mScaleX = ancestor.mScaleX * pParent->mScale.x;
+        out.mScaleY = ancestor.mScaleY * pParent->mScale.y;
+        return out;
     }
 
     bool paneSubtreeContains(const Ui::Pane* pSubtree, const Ui::Pane* pTarget) {
@@ -98,7 +158,7 @@ namespace {
         if (pSubtree == nullptr || pName == nullptr) {
             return false;
         }
-        if (pSubtree->mName != nullptr && MR::isEqualString(pSubtree->mName, pName)) {
+        if (paneHasName(pSubtree, pName)) {
             return true;
         }
         for (const Ui::Pane* pChild : pSubtree->GetChildList()) {
@@ -114,7 +174,8 @@ namespace {
             return;
         }
         for (Ui::Pane* pChild : pLogoRoot->GetChildList()) {
-            const bool keep = paneSubtreeContains(pChild, pLogoPane) || paneSubtreeHasName(pChild, "PicFlash");
+            const bool keep = paneSubtreeContains(pChild, pLogoPane) || paneSubtreeHasName(pChild, "PicFlash") ||
+                              paneSubtreeHasName(pChild, "PicNintendo");
             if (keep) {
                 MR::showPaneRecursive(pChild);
             } else if (pChild->mName != nullptr) {
@@ -125,9 +186,28 @@ namespace {
         }
         MR::showPaneRecursive(pLogoPane);
         pLogoPane->SetVisible(true);
+        if (Ui::Pane* pNintendo = MR::getPane(pLogo, "PicNintendo")) {
+            MR::showPaneRecursive(pNintendo);
+            pNintendo->SetVisible(true);
+        }
     }
 
-    void applyTitleLogoPaneTransform(LayoutActor* pLogo, const galaxy::main_menu::VerticalLayout& rLayout) {
+    void applyCopyrightPaneTransform(LayoutActor* pLogo, const galaxy::main_menu::VerticalLayout& rLayout, f32 authoredScaleX,
+                                     f32 authoredScaleY) {
+        Ui::Pane* pNintendo = MR::getPane(pLogo, "PicNintendo");
+        if (pNintendo == nullptr) {
+            return;
+        }
+        pNintendo->SetVisible(true);
+        const PaneScreenXform parent = parentScreenXform(pNintendo);
+        pNintendo->mScale.set(galaxy::main_menu::copyright_pane_local_scale(authoredScaleX, parent.mScaleX),
+                              galaxy::main_menu::copyright_pane_local_scale(authoredScaleY, parent.mScaleY));
+        pNintendo->mTranslate.set(galaxy::main_menu::copyright_pane_local_x(parent.mX, parent.mScaleX),
+                                  galaxy::main_menu::copyright_pane_local_y(rLayout.copyright_center_y, parent.mY, parent.mScaleY), 0.0f);
+    }
+
+    void applyTitleLogoPaneTransform(LayoutActor* pLogo, const galaxy::main_menu::VerticalLayout& rLayout, f32 artCenterY,
+                                     f32 copyrightScaleX, f32 copyrightScaleY) {
         if (pLogo == nullptr || pLogo->getLayoutManager() == nullptr || pLogo->getLayoutManager()->mLayout == nullptr) {
             return;
         }
@@ -144,8 +224,10 @@ namespace {
         pLogoRoot->mTranslate.set(0.0f, 0.0f, 0.0f);
         hideNonLogoTitleChrome(pLogo, pLogoRoot, pLogoPane);
 
-        pLogoPane->mScale.set(rLayout.logo_scale, rLayout.logo_scale);
-        pLogoPane->mTranslate.set(0.0f, rLayout.logo_center_y, 0.0f);
+        const f32 logoScale = rLayout.logo_scale > 0.0f ? rLayout.logo_scale : 1.0f;
+        pLogoPane->mScale.set(logoScale, logoScale);
+        pLogoPane->mTranslate.set(0.0f, galaxy::main_menu::logo_pane_translate_y(rLayout.logo_center_y, artCenterY, logoScale), 0.0f);
+        applyCopyrightPaneTransform(pLogo, rLayout, copyrightScaleX, copyrightScaleY);
     }
 
     void refreshTitleLogoDrawMatrices(LayoutManager* pManager) {
@@ -193,18 +275,25 @@ void NebulaMainMenuDetail::LogoLayout::setPlacement(const galaxy::main_menu::Ver
     mPlacementEnabled = enabled;
 }
 
+void NebulaMainMenuDetail::LogoLayout::setLogoArtMetrics(const f32 artCenterY, const f32 copyrightScaleX, const f32 copyrightScaleY) {
+    mLogoArtCenterY = artCenterY;
+    mCopyrightScaleX = copyrightScaleX;
+    mCopyrightScaleY = copyrightScaleY;
+}
+
 void NebulaMainMenuDetail::LogoLayout::calcAnim() {
     LayoutActor::calcAnim();
     if (!mPlacementEnabled) {
         return;
     }
-    applyTitleLogoPaneTransform(this, mPlacement);
+    applyTitleLogoPaneTransform(this, mPlacement, mLogoArtCenterY, mCopyrightScaleX, mCopyrightScaleY);
     refreshTitleLogoDrawMatrices(getLayoutManager());
 }
 
 NebulaMainMenu::NebulaMainMenu()
     : mOwner(nullptr), mLogo(nullptr), mPlay(nullptr), mSettings(nullptr), mQuit(nullptr), mGitHub(nullptr), mFocused(galaxy::main_menu::MenuButton::Play),
-      mPendingAction(Action::None), mActive(false), mMeasuredLogoArtHeight(0.0f), mVerticalLayout() {}
+      mPendingAction(Action::None), mActive(false), mMeasuredLogoArtHeight(0.0f), mMeasuredLogoArtCenterY(0.0f), mMeasuredCopyrightHeight(0.0f),
+      mCopyrightAuthoredScaleX(1.0f), mCopyrightAuthoredScaleY(1.0f), mCopyrightAuthoredSaved(false), mVerticalLayout() {}
 
 NebulaMainMenu::~NebulaMainMenu() {
     kill();
@@ -248,10 +337,33 @@ void NebulaMainMenu::measureLogoArt() {
     if (mLogo == nullptr) {
         return;
     }
-    if (Ui::Pane* pLogoPane = MR::getPane(mLogo, "SMGTitleLogo")) {
-        const f32 artHeight = measureTitleLogoArtHeight(pLogoPane);
-        if (artHeight > 0.0f) {
+    Ui::Pane* pLogoPane = MR::getPane(mLogo, "SMGTitleLogo");
+    if (pLogoPane != nullptr) {
+        f32 artHeight = 0.0f;
+        f32 artCenterY = 0.0f;
+        if (measureTitleLogoArt(pLogoPane, &artHeight, &artCenterY)) {
             mMeasuredLogoArtHeight = artHeight;
+            mMeasuredLogoArtCenterY = artCenterY;
+        }
+    }
+    if (!mCopyrightAuthoredSaved) {
+        if (Ui::Pane* pNintendo = MR::getPane(mLogo, "PicNintendo")) {
+            const Vec3f savedLogoTranslate = pLogoPane != nullptr ? pLogoPane->mTranslate : Vec3f(0.0f, 0.0f, 0.0f);
+            const Vec2f savedLogoScale = pLogoPane != nullptr ? pLogoPane->mScale : Vec2f(1.0f, 1.0f);
+            if (pLogoPane != nullptr) {
+                pLogoPane->mTranslate.set(0.0f, 0.0f, 0.0f);
+                pLogoPane->mScale.set(1.0f, 1.0f);
+            }
+            mCopyrightAuthoredScaleX = pNintendo->mScale.x;
+            mCopyrightAuthoredScaleY = pNintendo->mScale.y;
+            const PaneScreenXform parent = parentScreenXform(pNintendo);
+            const f32 drawHeight = pNintendo->GetDrawSize().height * parent.mScaleY * pNintendo->mScale.y;
+            mMeasuredCopyrightHeight = drawHeight > 0.0f ? drawHeight : 0.0f;
+            mCopyrightAuthoredSaved = true;
+            if (pLogoPane != nullptr) {
+                pLogoPane->mTranslate = savedLogoTranslate;
+                pLogoPane->mScale = savedLogoScale;
+            }
         }
     }
 }
@@ -265,6 +377,7 @@ void NebulaMainMenu::recomputeVerticalLayout() {
     input.pill_height = mPlay->pillHeight();
     input.stack_gap = galaxy::main_menu::stack_gap_for_pill(input.pill_height);
     input.logo_art_height = mMeasuredLogoArtHeight;
+    input.copyright_height = mMeasuredCopyrightHeight;
     mVerticalLayout = galaxy::main_menu::compute_vertical_layout(input);
 }
 
@@ -304,9 +417,10 @@ void NebulaMainMenu::applyTitleLogoPlacement() {
         return;
     }
     const bool placementReady = mMeasuredLogoArtHeight > 0.0f;
+    mLogo->setLogoArtMetrics(mMeasuredLogoArtCenterY, mCopyrightAuthoredScaleX, mCopyrightAuthoredScaleY);
     mLogo->setPlacement(mVerticalLayout, placementReady);
     if (placementReady) {
-        applyTitleLogoPaneTransform(mLogo, mVerticalLayout);
+        applyTitleLogoPaneTransform(mLogo, mVerticalLayout, mMeasuredLogoArtCenterY, mCopyrightAuthoredScaleX, mCopyrightAuthoredScaleY);
         refreshTitleLogoDrawMatrices(mLogo->getLayoutManager());
     }
 }
@@ -341,6 +455,11 @@ void NebulaMainMenu::restoreFocus() {
 void NebulaMainMenu::disappear() {
     mActive = false;
     mMeasuredLogoArtHeight = 0.0f;
+    mMeasuredLogoArtCenterY = 0.0f;
+    mMeasuredCopyrightHeight = 0.0f;
+    mCopyrightAuthoredScaleX = 1.0f;
+    mCopyrightAuthoredScaleY = 1.0f;
+    mCopyrightAuthoredSaved = false;
     mLogo->setPlacement(mVerticalLayout, false);
     mLogo->kill();
     mPlay->disappearButton();

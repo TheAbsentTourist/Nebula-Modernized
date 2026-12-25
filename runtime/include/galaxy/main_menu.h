@@ -36,8 +36,11 @@ inline constexpr float kLogoTopMargin = 18.0f;
 inline constexpr float kLogoPreferredScale = 0.82f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
-// Menu pill stack sits slightly below the canvas origin so the logo keeps the upper half.
-inline constexpr float kStackCenterYOffset = -46.0f;
+inline constexpr float kCopyrightBottomMargin = 16.0f;
+inline constexpr float kQuitGapAboveCopyright = 14.0f;
+// Menu pill stack sits below the canvas origin so the logo keeps the upper band and
+// © Nintendo keeps a clear strip under Quit.
+inline constexpr float kStackCenterYOffset = -64.0f;
 
 [[nodiscard]] inline PlayLabel play_label(bool any_save_created) noexcept {
     return any_save_created ? PlayLabel::Play : PlayLabel::NewGame;
@@ -80,6 +83,7 @@ struct VerticalLayoutInput {
     float pill_height = 40.0f;
     float stack_gap = 48.0f;
     float logo_art_height = 0.0f;
+    float copyright_height = 0.0f;
 };
 
 struct VerticalLayout {
@@ -92,15 +96,90 @@ struct VerticalLayout {
     float logo_top_y = 0.0f;
     float logo_bottom_y = 0.0f;
     float quit_bottom_y = 0.0f;
+    float copyright_center_y = 0.0f;
+    float copyright_top_y = 0.0f;
+    float copyright_bottom_y = 0.0f;
 };
+
+// SMGTitleLogo's origin is not the logo art's vertical centre. Shift the pane so the
+// measured art centre lands on logo_center_y after logo_scale.
+[[nodiscard]] inline float logo_pane_translate_y(float logo_center_y, float art_center_offset_y, float logo_scale) noexcept {
+    return logo_center_y - art_center_offset_y * logo_scale;
+}
+
+// PicNintendo is a child of SMGTitleLogo: undo the parent scale/translate so the
+// copyright keeps authored scale and sits at copyright_center_y in screen space.
+[[nodiscard]] inline float copyright_pane_local_scale(float authored_scale, float parent_screen_scale) noexcept {
+    if (parent_screen_scale == 0.0f) {
+        return authored_scale;
+    }
+    return authored_scale / parent_screen_scale;
+}
+
+[[nodiscard]] inline float copyright_pane_local_y(float copyright_center_y, float parent_screen_y, float parent_screen_scale_y) noexcept {
+    if (parent_screen_scale_y == 0.0f) {
+        return copyright_center_y - parent_screen_y;
+    }
+    return (copyright_center_y - parent_screen_y) / parent_screen_scale_y;
+}
+
+[[nodiscard]] inline float copyright_pane_local_x(float parent_screen_x, float parent_screen_scale_x) noexcept {
+    if (parent_screen_scale_x == 0.0f) {
+        return -parent_screen_x;
+    }
+    return -parent_screen_x / parent_screen_scale_x;
+}
 
 [[nodiscard]] inline float stack_gap_for_pill(float pill_height) noexcept {
     return pill_height + kStackPillGap;
 }
 
+inline void place_copyright_band(VerticalLayout& out, const VerticalLayoutInput& in) noexcept {
+    if (in.copyright_height > 0.0f) {
+        const float copyright_half = in.copyright_height * 0.5f;
+        out.copyright_bottom_y = -in.screen_half_height + kCopyrightBottomMargin;
+        out.copyright_center_y = out.copyright_bottom_y + copyright_half;
+        out.copyright_top_y = out.copyright_center_y + copyright_half;
+    } else {
+        out.copyright_bottom_y = -in.screen_half_height;
+        out.copyright_center_y = out.copyright_bottom_y;
+        out.copyright_top_y = out.copyright_bottom_y;
+    }
+}
+
+inline float quit_bottom_limit(const VerticalLayoutInput& in, const VerticalLayout& copyright) noexcept {
+    if (in.copyright_height > 0.0f) {
+        return copyright.copyright_top_y + kQuitGapAboveCopyright;
+    }
+    return -in.screen_half_height + kQuitBottomMargin;
+}
+
+inline void place_logo_in_upper_band(VerticalLayout& out, const VerticalLayoutInput& in, float play_top, float max_logo_top) noexcept {
+    float logo_scale = kLogoPreferredScale;
+    const float upper_bottom = play_top + kLogoGapAbovePlay;
+    const float available = max_logo_top - upper_bottom;
+    if (in.logo_art_height > 0.0f) {
+        if (available > 0.0f) {
+            logo_scale = std::min(logo_scale, available / in.logo_art_height);
+        } else {
+            logo_scale = 0.1f;
+        }
+    }
+    const float logo_half = in.logo_art_height * logo_scale * 0.5f;
+    float logo_center = upper_bottom + logo_half;
+    if (in.logo_art_height > 0.0f && available > 0.0f && (logo_half * 2.0f) <= available) {
+        logo_center = (max_logo_top + upper_bottom) * 0.5f;
+    }
+    out.logo_scale = logo_scale;
+    out.logo_center_y = logo_center;
+    out.logo_top_y = logo_center + logo_half;
+    out.logo_bottom_y = logo_center - logo_half;
+}
+
 [[nodiscard]] inline VerticalLayout compute_vertical_layout(VerticalLayoutInput in) noexcept {
     VerticalLayout out{};
-    const float bottom_limit = -in.screen_half_height + kQuitBottomMargin;
+    place_copyright_band(out, in);
+    const float bottom_limit = quit_bottom_limit(in, out);
     const float max_logo_top = in.screen_half_height - kLogoTopMargin;
 
     float play_y = kStackCenterYOffset + in.stack_gap;
@@ -111,35 +190,19 @@ struct VerticalLayout {
         const float quit_bottom = quit_y - in.pill_height * 0.5f;
         const float play_top = play_y + in.pill_height * 0.5f;
 
-        float logo_scale = kLogoPreferredScale;
-        if (in.logo_art_height > 0.0f) {
-            const float available = max_logo_top - (play_top + kLogoGapAbovePlay);
-            if (available > 0.0f) {
-                const float max_scale = available / in.logo_art_height;
-                logo_scale = std::min(logo_scale, max_scale);
-            } else {
-                logo_scale = 0.1f;
-            }
-        }
-
-        const float logo_half = in.logo_art_height * logo_scale * 0.5f;
-        const float logo_center = play_top + kLogoGapAbovePlay + logo_half;
-        const float logo_top = logo_center + logo_half;
-        const float logo_bottom = logo_center - logo_half;
+        VerticalLayout candidate = out;
+        place_logo_in_upper_band(candidate, in, play_top, max_logo_top);
         const bool quit_fits = quit_bottom >= bottom_limit;
-        const bool logo_fits = in.logo_art_height <= 0.0f || logo_top <= max_logo_top + 1e-3f;
+        const bool logo_fits = in.logo_art_height <= 0.0f || candidate.logo_top_y <= max_logo_top + 1e-3f;
+        const bool logo_clears_play = in.logo_art_height <= 0.0f || candidate.logo_bottom_y + 1e-3f >= play_top + kLogoGapAbovePlay;
 
-        if (quit_fits && logo_fits) {
-            out.play_center_y = play_y;
-            out.settings_center_y = play_y - in.stack_gap;
-            out.quit_center_y = quit_y;
-            out.logo_center_y = logo_center;
-            out.logo_scale = logo_scale;
-            out.play_top_y = play_top;
-            out.logo_top_y = logo_top;
-            out.logo_bottom_y = logo_bottom;
-            out.quit_bottom_y = quit_bottom;
-            return out;
+        if (quit_fits && logo_fits && logo_clears_play) {
+            candidate.play_center_y = play_y;
+            candidate.settings_center_y = play_y - in.stack_gap;
+            candidate.quit_center_y = quit_y;
+            candidate.play_top_y = play_top;
+            candidate.quit_bottom_y = quit_bottom;
+            return candidate;
         }
 
         play_y -= 4.0f;
@@ -151,22 +214,11 @@ struct VerticalLayout {
     // Best-effort fallback: lowest play_y tried with clamped scale.
     play_y = std::max(kMinPlayCenterY, kStackCenterYOffset + in.stack_gap - 4.0f * 63.0f);
     const float play_top = play_y + in.pill_height * 0.5f;
-    float logo_scale = kLogoPreferredScale;
-    if (in.logo_art_height > 0.0f) {
-        const float available = max_logo_top - (play_top + kLogoGapAbovePlay);
-        if (available > 0.0f) {
-            logo_scale = std::min(logo_scale, available / in.logo_art_height);
-        }
-    }
-    const float logo_half = in.logo_art_height * logo_scale * 0.5f;
+    place_logo_in_upper_band(out, in, play_top, max_logo_top);
     out.play_center_y = play_y;
     out.settings_center_y = play_y - in.stack_gap;
     out.quit_center_y = play_y - 2.0f * in.stack_gap;
-    out.logo_center_y = play_top + kLogoGapAbovePlay + logo_half;
-    out.logo_scale = logo_scale;
     out.play_top_y = play_top;
-    out.logo_top_y = out.logo_center_y + logo_half;
-    out.logo_bottom_y = out.logo_center_y - logo_half;
     out.quit_bottom_y = out.quit_center_y - in.pill_height * 0.5f;
     return out;
 }
