@@ -354,6 +354,7 @@ void NebulaMainMenuButton::layOutGitHubCorner(f32 diameter) {
     pStart->mTranslate.y = -pRoot->mSize.height * 0.5f + inset + diameter * 0.5f;
     pStart->mTranslate.x = startX;
     pButton->mTranslate.x = pRoot->mSize.width * 0.5f - inset - diameter * 0.5f - startX;
+    pButton->mTranslate.y = 0.0f;
 }
 
 void NebulaMainMenuButton::appearButton() {

@@ -86,6 +86,34 @@ void test_vertical_layout_common() {
            "4:3 uses the same stack anchor; extra height goes to the logo");
 }
 
+void test_vertical_layout_logo_lowers_stack() {
+    constexpr float kNominalPillHeight = 42.0f;
+    constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
+
+    galaxy::main_menu::VerticalLayoutInput without_logo{};
+    without_logo.screen_half_height = kScreenHalf;
+    without_logo.pill_height = kNominalPillHeight;
+    without_logo.stack_gap = stack_gap;
+    without_logo.logo_art_height = 0.0f;
+
+    galaxy::main_menu::VerticalLayoutInput with_logo = without_logo;
+    with_logo.logo_art_height = 220.0f;
+
+    const galaxy::main_menu::VerticalLayout layout_plain =
+        galaxy::main_menu::compute_vertical_layout(without_logo);
+    const galaxy::main_menu::VerticalLayout layout_with_logo =
+        galaxy::main_menu::compute_vertical_layout(with_logo);
+
+    expect(layout_with_logo.play_center_y <= layout_plain.play_center_y + 1e-3f,
+           "measured logo height lowers the pill stack when needed");
+    expect(layout_with_logo.logo_scale > 0.0f, "logo scale is positive when art height is set");
+    expect(layout_with_logo.settings_center_y == layout_with_logo.play_center_y - stack_gap,
+           "settings tracks play with uniform stack gap");
+    expect(layout_with_logo.quit_center_y == layout_with_logo.play_center_y - 2.0f * stack_gap,
+           "quit tracks play with uniform stack gap");
+}
+
 }  // namespace
 
 int main() {
@@ -94,6 +122,7 @@ int main() {
         test_title_start();
         test_menu_navigation();
         test_vertical_layout_common();
+        test_vertical_layout_logo_lowers_stack();
         test_report_issue_url();
         std::cout << "main_menu_tests ok\n";
         return 0;
