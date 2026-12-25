@@ -240,7 +240,7 @@ bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press,
     if (press != NebulaMenuFocus::Direction_Left && press != NebulaMenuFocus::Direction_Right) {
         return false;
     }
-    if (pSelector->mQuitButton != nullptr && pFocusBeforePress == pSelector->mQuitButton->getButton()) {
+    if (pSelector->mCornerBackButton != nullptr && pFocusBeforePress == pSelector->mCornerBackButton->getButton()) {
         return false;
     }
     if (pSelector->mSettingsButton != nullptr && pFocusBeforePress == pSelector->mSettingsButton->getButton()) {

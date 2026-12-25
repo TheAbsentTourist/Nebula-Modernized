@@ -4,14 +4,14 @@
 
 class ButtonPaneController;
 
-// Nebula's buttons on the file select: Quit in the bottom-left corner and Settings in the bottom-right. Each is
+// Nebula's buttons on the file select: Back in the bottom-left corner and Settings in the bottom-right. Each is
 // the file select's own Start button (its art, animations and pointer behaviour) at the size of the file select's
 // secondary buttons, its pill as wide as its label needs, growing toward the screen's middle when pointed.
 // FileSelector shows them while a file is being chosen.
 class NebulaFileSelectButton : public LayoutActor {
 public:
     enum Role {
-        Role_Quit,      // asks, then quits the game
+        Role_Back,      // returns to the main menu
         Role_Settings,  // opens the settings menu
     };
 
@@ -33,7 +33,7 @@ public:
     void padDecide();
     ButtonPaneController* getButton() const { return mButton; }
 
-    static const char16_t* getQuitQuestion();
+    static const char16_t* getQuitQuestion();  // main menu Quit confirmation
 
 private:
     void layOut();

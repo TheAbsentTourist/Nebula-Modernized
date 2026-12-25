@@ -23,8 +23,9 @@ public:
     virtual void control() override;
 
     void setLabel(const char16_t* pLabel);
-    void layOutAt(const Vec2f& rCentre, f32 scale);
-    void layOutCircleAt(const Vec2f& rCentre, f32 diameter);
+    [[nodiscard]] f32 labelMiddleWidth(f32 scale) const;
+    void layOutStackAt(const Vec2f& rCentre, f32 uniformMiddleWidth, f32 scale);
+    void layOutGitHubCorner(f32 diameter);
     [[nodiscard]] f32 pillHeight() const;
     void appearButton();
     void disappearButton();
@@ -38,10 +39,11 @@ public:
 
 private:
     void layOutPill(f32 labelWidth, f32 scale);
-    void layoutGitHubMark();
+    void layoutGitHubChrome(f32 diameter);
     void hideLabel();
 
     ButtonPaneController* mButton;
+    Ui::Picture* mCircleFace;
     Ui::Picture* mGitHubMark;
     Kind mKind;
     bool mIsDecided;

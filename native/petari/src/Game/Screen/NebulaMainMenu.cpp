@@ -7,6 +7,7 @@
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/Screen/TitleSequenceProduct.hpp"
 #include "Game/Util/LayoutUtil.hpp"
+#include "Game/Util/ObjUtil.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/System/UserFile.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
@@ -59,6 +60,7 @@ NebulaMainMenu::~NebulaMainMenu() {
 void NebulaMainMenu::init(FileSelector* pOwner) {
     mOwner = pOwner;
     mLogo = new TitleSequenceProductSub::LogoLayout();
+    MR::connectToSceneLayout(mLogo);
     mLogo->kill();
     mPlay = new NebulaMainMenuButton("NebulaMainMenuPlay", NebulaMainMenuButton::Kind_Play);
     mPlay->initWithoutIter();
@@ -87,11 +89,19 @@ void NebulaMainMenu::refreshPlayLabel() {
 }
 
 void NebulaMainMenu::layoutAll() {
-    f32 screenWidth;
-    f32 screenHeight;
-    NebulaUi::readScreen(&screenWidth, &screenHeight);
     const f32 scale = 1.0f;
-    mPlay->layOutAt(Vec2f(0.0f, 0.0f), scale);
+    const f32 stackPad = 28.0f;
+    f32 uniformMiddle = mPlay->labelMiddleWidth(scale);
+    const f32 settingsMiddle = mSettings->labelMiddleWidth(scale);
+    const f32 quitMiddle = mQuit->labelMiddleWidth(scale);
+    if (settingsMiddle > uniformMiddle) {
+        uniformMiddle = settingsMiddle;
+    }
+    if (quitMiddle > uniformMiddle) {
+        uniformMiddle = quitMiddle;
+    }
+    uniformMiddle += stackPad;
+
     const f32 pillHeight = mPlay->pillHeight();
     const f32 stackGap = pillHeight + 14.0f;
     const f32 gapLogoToPlay = 32.0f;
@@ -108,15 +118,14 @@ void NebulaMainMenu::layoutAll() {
     }
 
     f32 y = playY;
-    mPlay->layOutAt(Vec2f(0.0f, y), scale);
+    mPlay->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
     y -= stackGap;
-    mSettings->layOutAt(Vec2f(0.0f, y), scale);
+    mSettings->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
     y -= stackGap;
-    mQuit->layOutAt(Vec2f(0.0f, y), scale);
+    mQuit->layOutStackAt(Vec2f(0.0f, y), uniformMiddle, scale);
 
-    const f32 inset = 36.0f;
-    const f32 radius = 44.0f;
-    mGitHub->layOutCircleAt(Vec2f(screenWidth * 0.5f - inset - radius, -screenHeight * 0.5f + inset + radius), radius * 2.0f);
+    const f32 gitHubDiameter = 88.0f;
+    mGitHub->layOutGitHubCorner(gitHubDiameter);
 }
 
 void NebulaMainMenu::appear() {
@@ -126,6 +135,8 @@ void NebulaMainMenu::appear() {
     layoutAll();
     refreshPlayLabel();
     mLogo->appear();
+    MR::startAnim(mLogo, "Appear", 0);
+    MR::setAnimFrameAndStopAtEnd(mLogo, 0);
     MR::startAnim(mLogo, "Wait", 0);
     mPlay->appearButton();
     mSettings->appearButton();

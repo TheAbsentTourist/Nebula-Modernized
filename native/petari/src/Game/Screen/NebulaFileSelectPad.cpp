@@ -78,7 +78,7 @@ void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
     }
 
     const bool quitFocused =
-        pSelector->mQuitButton != nullptr && NebulaMenuFocus::isFocused(pSelector->mQuitButton->getButton());
+        pSelector->mCornerBackButton != nullptr && NebulaMenuFocus::isFocused(pSelector->mCornerBackButton->getButton());
     const bool settingsFocused =
         pSelector->mSettingsButton != nullptr && NebulaMenuFocus::isFocused(pSelector->mSettingsButton->getButton());
 
@@ -107,7 +107,7 @@ void updateMenuFocus(FileSelector* pSelector, bool isChoosing) {
         if (count > 0) {
             const f32 centreX = sumX / static_cast< f32 >(count);
             pSelector->mFocusWanted =
-                pickSettingsCornerOnDown(candidateX, centreX) ? pSelector->mSettingsButton : pSelector->mQuitButton;
+                pickSettingsCornerOnDown(candidateX, centreX) ? pSelector->mSettingsButton : pSelector->mCornerBackButton;
         }
     } else if (NebulaMenuFocus::getPress() != NebulaMenuFocus::Direction_None) {
         pSelector->mFocusWanted = nullptr;
@@ -128,7 +128,7 @@ void handlePadShortcuts(FileSelector* pSelector, bool isChoosing) {
     if (pSelector->mIsAskingQuit || pSelector->mSettingsFrames >= 0) {
         return;
     }
-    if (!cornerButtonReady(pSelector->mQuitButton) || !cornerButtonReady(pSelector->mSettingsButton)) {
+    if (!cornerButtonReady(pSelector->mCornerBackButton) || !cornerButtonReady(pSelector->mSettingsButton)) {
         return;
     }
     if (!controllerPrefersPadNavigation()) {
@@ -137,8 +137,8 @@ void handlePadShortcuts(FileSelector* pSelector, bool isChoosing) {
     if (MR::isPressedPause(PLAYER_1)) {
         pSelector->mSettingsButton->padDecide();
         MR::startSystemSE("SE_SY_BUTTON_DECIDE");
-    } else if (MR::isPressedFire(PLAYER_1)) {
-        pSelector->mQuitButton->padDecide();
+    } else if (MR::isPressedFire(PLAYER_1) || MR::testSystemTriggerB()) {
+        pSelector->mCornerBackButton->padDecide();
         MR::startSystemSE("SE_SY_BUTTON_DECIDE");
     }
 }
