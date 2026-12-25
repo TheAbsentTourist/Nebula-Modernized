@@ -4,6 +4,7 @@
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Map/NebulaFileSelectAstroCoreVisual.hpp"
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
+#include "Game/Map/NebulaFileSelectAstroBright.hpp"
 #include "Game/System/UserFile.hpp"
 #include "Game/LiveActor/LiveActorGroup.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
@@ -121,6 +122,7 @@ void createCenterStar(FileSelector* /*pSelector*/) {
 }
 
 void destroyCenterStar(FileSelector* /*pSelector*/) {
+    MR::clearLensFlareDrawScale();
     MR::clearLensFlareAreaOverride();
     if (sRing.mCenterStar != nullptr) {
         sRing.mCenterStar->kill();
@@ -138,11 +140,13 @@ void onAppear(FileSelector* pSelector) {
         sRing.mCenterStar->showForFileSelect();
         syncCenterStarHeight(pSelector, 0.0f);
         MR::setLensFlareAreaOverride(0xFFFF);
+        MR::setLensFlareDrawScale(kFileSelectLensFlareDrawScale);
         MR::pauseOffLensFlare();
     }
 }
 
 void hideForMainMenu(FileSelector* /*pSelector*/) {
+    MR::clearLensFlareDrawScale();
     MR::clearLensFlareAreaOverride();
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
         sRing.mCenterStar->hideForMainMenu();

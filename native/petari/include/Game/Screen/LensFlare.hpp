@@ -106,6 +106,7 @@ public:
     GameTexture* mWithoutKey;  // the frame before the flare
     GameTexture* mWithKey;  // the frame with it
     s32 mAreaOverride;  // when non-negative, checkArea uses this instead of LensFlareArea (-1 = normal)
+    f32 mDrawScale;  // multiplies ring/glow/line model scale (1 = Observatory default)
 };
 
 namespace MR {
@@ -114,6 +115,9 @@ namespace MR {
     // When non-negative, LensFlareDirector::checkArea uses this mask instead of a LensFlareArea (file select AstroCore).
     void setLensFlareAreaOverride(s32 areaMask);
     void clearLensFlareAreaOverride();
+    // Scales lens-flare model draw size without changing Observatory gameplay when left at 1.
+    void setLensFlareDrawScale(f32 scale);
+    void clearLensFlareDrawScale();
     // After the scene, while its depth stands: the sight pass of the flare (LensFlareDirector::drawSight).
     void drawLensFlareSight();
     // Around the flare's models: the frame before them is kept, and they are mixed into it by the sight's share.

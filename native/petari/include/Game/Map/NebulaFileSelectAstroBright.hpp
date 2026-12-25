@@ -5,6 +5,8 @@
 class NebulaFileSelectCenterStar;
 
 // Bright-object samples for the file-select AstroCore centre orb (LensFlareDirector occlusion).
+inline constexpr f32 kFileSelectLensFlareDrawScale = 0.22f;
+
 class NebulaFileSelectAstroBright final : public BrightObjBase {
 public:
     NebulaFileSelectAstroBright();
