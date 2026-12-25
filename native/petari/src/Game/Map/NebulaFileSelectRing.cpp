@@ -8,12 +8,12 @@
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Util/MathUtil.hpp"
-#include <cmath>
 #include <galaxy/file_select_ring.h>
 
 namespace {
     using galaxy::file_select_ring::animation_end_focus_animated;
     using galaxy::file_select_ring::normalize_animated_focus;
+    using galaxy::file_select_ring::round_to_int;
     using galaxy::file_select_ring::focus_slot_from_animated;
     using galaxy::file_select_ring::ring_plane_position;
     using galaxy::file_select_ring::rotation_ease;
@@ -80,7 +80,7 @@ namespace {
             return;
         }
         const s32 endAnim = animation_end_focus_animated(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
-        const s32 startAnim = static_cast< s32 >(std::lround(sRing.mAnimatedFocus));
+        const s32 startAnim = static_cast< s32 >(round_to_int(sRing.mAnimatedFocus));
         if (endAnim == startAnim && !sRing.mAnimating) {
             sRing.mAnimatedFocus = normalize_animated_focus(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
             return;

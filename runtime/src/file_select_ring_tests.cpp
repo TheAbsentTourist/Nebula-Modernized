@@ -15,6 +15,7 @@ using galaxy::file_select_ring::shortest_slot_delta;
 using galaxy::file_select_ring::slot_azimuth_rad;
 using galaxy::file_select_ring::animation_end_focus_animated;
 using galaxy::file_select_ring::normalize_animated_focus;
+using galaxy::file_select_ring::round_to_int;
 using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
 
@@ -79,12 +80,12 @@ void test_animation_end_focus_short_path() {
     const int count = 6;
     const float start0 = 0.0f;
     const int endTo5 = animation_end_focus_animated(start0, 5, count);
-    expect(endTo5 - static_cast<int>(std::lround(start0)) == -1, "0 toward 5 animates -1 step not +5");
+    expect(endTo5 - round_to_int(start0) == -1, "0 toward 5 animates -1 step not +5");
     expect(normalize_animated_focus(static_cast<float>(endTo5), count) == 5.0f, "resting after -1 is slot 5");
 
     const float start5 = 5.0f;
     const int endTo0 = animation_end_focus_animated(start5, 0, count);
-    expect(endTo0 - static_cast<int>(std::lround(start5)) == 1, "5 toward 0 animates +1 step not -5");
+    expect(endTo0 - round_to_int(start5) == 1, "5 toward 0 animates +1 step not -5");
     expect(normalize_animated_focus(static_cast<float>(endTo0), count) == 0.0f, "resting after +1 from 5 is slot 0");
 }
 
