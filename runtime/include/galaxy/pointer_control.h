@@ -86,6 +86,12 @@ struct PointerRestHideVisual {
     // `pointer_wanted`: the pointer would be on without rest-hide (see live_controls_engine). `rest_hidden`: after
     // PointerRestHide::update. When `active` is false (not a controller with rest-hide enabled), present snaps to 1.
     float step(float dt_seconds, bool active, bool pointer_wanted, bool rest_hidden) noexcept;
+
+private:
+    float fade_start_ = 1.0f;
+    float fade_target_ = 1.0f;
+    float fade_elapsed_ = 0.0f;
+    float fade_duration_ = 0.0f;
 };
 
 struct PointerRestHide {

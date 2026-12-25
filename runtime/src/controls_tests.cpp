@@ -938,20 +938,21 @@ void test_rest_hide_visual() {
     PointerRestHideVisual visual{};
     expect(approx(visual.step(0.0f, true, true, false), 1.0f), "zero dt leaves full strength");
     float p = 1.0f;
-    for (int i = 0; i < 30; ++i) {
-        p = visual.step(1.0f / 60.0f, true, true, true);
+    constexpr float kDt = 1.0f / 60.0f;
+    for (int i = 0; i < 8; ++i) {
+        p = visual.step(kDt, true, true, true);
     }
-    expect(p < 1.0f && p > 0.5f, "rest-hide drives a fade-out over a few frames");
-    for (int i = 0; i < 120; ++i) {
-        p = visual.step(1.0f / 60.0f, true, true, true);
+    expect(p < 1.0f && p > 0.0f, "rest-hide drives a fade-out over a few frames");
+    for (int i = 0; i < 8; ++i) {
+        p = visual.step(kDt, true, true, true);
     }
-    expect(p == 0.0f, "fade-out settles to zero");
-    p = visual.step(1.0f / 60.0f, true, true, false);
+    expect(p == 0.0f, "fade-out settles to zero at 250ms");
+    p = visual.step(kDt, true, true, false);
     expect(p > 0.0f, "pointer wanted again starts fade-in");
-    for (int i = 0; i < 12; ++i) {
-        p = visual.step(1.0f / 60.0f, true, true, false);
+    for (int i = 0; i < 5; ++i) {
+        p = visual.step(kDt, true, true, false);
     }
-    expect(approx(p, 1.0f, 0.01f), "fade-in reaches full strength quickly");
+    expect(p == 1.0f, "fade-in reaches full strength at 100ms");
     visual.step(0.016f, false, false, true);
     expect(approx(visual.present, 1.0f), "inactive rest-hide snaps to full strength");
 }

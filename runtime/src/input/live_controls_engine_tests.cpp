@@ -321,8 +321,10 @@ void controller_idle_rest_fades_visually() {
     check(result.pointer_rest_present < fading && result.pointer_rest_present > 0.0f,
           "rest-hide shrinks and fades the pointer after idle");
     pad.sample.axes[2] = 0.9f;
-    host.advance();
-    result = engine.sample(frame, host);
+    for (int i = 0; i < 8; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
     check(result.input.pointer_on && near(result.pointer_rest_present, 1.0f),
           "stick input restores the pointer and full strength");
 }

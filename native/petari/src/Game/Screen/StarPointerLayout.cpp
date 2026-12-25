@@ -476,6 +476,9 @@ void StarPointerLayout::exeOutScreen() {
 }
 
 void StarPointerLayout::hideAll() {
+    if (mPadChannel == PLAYER_1) {
+        NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
+    }
     hideBlur();
     mCommandStream->hide();
     if (mPadChannel == PLAYER_1) {
@@ -725,7 +728,7 @@ void StarPointerLayout::control() {
         setPosition();
         return;
     }
-    NebulaPointerRestPresent::clearVisual(mHandPointerPane, mStarPointerPane);
+    NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
 
     if (mPadChannel == PLAYER_2) {
         MR::startAnim(this, "Transparency", 1);

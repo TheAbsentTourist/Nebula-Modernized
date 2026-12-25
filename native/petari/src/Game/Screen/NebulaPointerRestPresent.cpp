@@ -2,9 +2,9 @@
 
 #include "Game/Screen/StarPointerLayout.hpp"
 #include "Game/System/NebulaHost.hpp"
+#include "Game/System/PlayerInputs.hpp"
 #include "Game/Ui/Pane.hpp"
-#include "Game/Util/LayoutUtil.hpp"
-#include "Game/Util/PlayerInputUtil.hpp"
+#include "Game/Util/StarPointerUtil.hpp"
 
 namespace {
 f32 presentScale() noexcept {
@@ -20,10 +20,11 @@ void setPanePresent(Ui::Pane* pPane, f32 present) {
         return;
     }
     pPane->SetAlpha(present);
-    pPane->mScreenScale = present;
-    if (present >= 1.0f) {
-        pPane->mScreenScale = 1.0f;
-    }
+    pPane->mScreenScale = present >= 1.0f ? 1.0f : present;
+}
+
+void resetPaneVisual(Ui::Pane* pPane) {
+    setPanePresent(pPane, 1.0f);
 }
 }  // namespace
 
@@ -34,34 +35,21 @@ bool layoutVisible(s32 padChannel) noexcept {
         return false;
     }
     const u32 milli = NebulaHost::option(NEBULA_OPTION_POINTER_REST_PRESENT_MILLI);
-    return milli > 0u && milli < 1000u && !MR::isPointerInScreen(padChannel);
+    return milli > 0u && milli < 1000u && !MR::isStarPointerInScreen(padChannel);
 }
 
-bool blocksImmediateHide() noexcept {
-    return layoutVisible(PLAYER_1);
-}
-
-void applyVisual(StarPointerLayout* pLayout, Ui::Pane* pHandPane, Ui::Pane* pStarPane) noexcept {
+void applyVisual(StarPointerLayout* /*pLayout*/, Ui::Pane* pHandPane, Ui::Pane* pStarPane) noexcept {
     const f32 present = presentScale();
-    if (present >= 1.0f) {
-        clearVisual(pHandPane, pStarPane);
-        return;
-    }
-    if (present <= 0.0f) {
-        clearVisual(pHandPane, pStarPane);
+    if (present >= 1.0f || present <= 0.0f) {
         return;
     }
     setPanePresent(pHandPane, present);
     setPanePresent(pStarPane, present);
-    if (pLayout != nullptr) {
-        Ui::Pane* const pRoot = MR::getRootPane(pLayout);
-        setPanePresent(pRoot, present);
-    }
 }
 
-void clearVisual(Ui::Pane* pHandPane, Ui::Pane* pStarPane) noexcept {
-    setPanePresent(pHandPane, 1.0f);
-    setPanePresent(pStarPane, 1.0f);
+void clearVisual(StarPointerLayout* /*pLayout*/, Ui::Pane* pHandPane, Ui::Pane* pStarPane) noexcept {
+    resetPaneVisual(pHandPane);
+    resetPaneVisual(pStarPane);
 }
 
 }  // namespace NebulaPointerRestPresent
