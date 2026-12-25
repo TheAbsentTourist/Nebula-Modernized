@@ -1090,6 +1090,7 @@ void FileSelector::exeMainMenu() {
             break;
         case NebulaMainMenu::Action::Quit:
             mQuitFromMainMenu = true;
+            mMainMenu->disappear();
             openQuitQuestion();
             break;
         case NebulaMainMenu::Action::Play:
@@ -1106,7 +1107,12 @@ bool FileSelector::updateMainMenuQuit() {
     if (!mQuitFromMainMenu) {
         return false;
     }
-    return updateQuitQuestionModal();
+    const bool fromMainMenu = mQuitFromMainMenu;
+    const bool holding = updateQuitQuestionModal();
+    if (!holding && fromMainMenu && mMainMenu != nullptr && !mMainMenu->isActive()) {
+        mMainMenu->appear(false);
+    }
+    return holding;
 }
 
 bool FileSelector::updateMainMenuSettings() {
@@ -1117,6 +1123,9 @@ bool FileSelector::updateMainMenuSettings() {
         return true;
     }
     mMainMenuSettingsFrames = -1;
+    if (mMainMenu != nullptr && mMainMenu->isActive()) {
+        mMainMenu->restoreFocus();
+    }
     return false;
 }
 

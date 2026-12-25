@@ -23,8 +23,9 @@ public:
     ~NebulaMainMenu();
 
     void init(FileSelector* pOwner);
-    void appear();
+    void appear(bool resetFocusToPlay = true);
     void disappear();
+    void restoreFocus();
     void kill();
     bool isActive() const;
     void update(FileSelector* pOwner);
