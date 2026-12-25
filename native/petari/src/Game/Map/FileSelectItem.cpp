@@ -4,6 +4,7 @@
 #include "Game/Map/FileSelectIconID.hpp"
 #include "Game/Map/FileSelectItemDelegator.hpp"
 #include "Game/Map/FileSelectModel.hpp"
+#include "Game/Map/NebulaFileSelectRing.hpp"
 #include "Game/NPC/MiiFaceParts.hpp"
 #include "Game/NPC/MiiFacePartsHolder.hpp"
 #include "Game/NPC/MiiFaceRecipe.hpp"
@@ -15,6 +16,7 @@
 #include "Game/Util/PlayerInputUtil.hpp"
 #include "Game/Util/LiveActorUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Util/MtxUtil.hpp"
 #include "Game/Util/NerveUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/ScreenUtil.hpp"
@@ -344,7 +346,12 @@ void FileSelectItem::control() {
     updateRotate();
 
     Pos3f mtx;
-    if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
+    if (NebulaFileSelectRing::isFarRingItemFacing() && mRotation.x == 0.0f && mRotation.z == 0.0f) {
+        NebulaFileSelectRing::buildFarRingItemMtx(mPosition, mtx);
+        if (mRotation.y != 0.0f) {
+            MR::rotateMtxLocalYDegree(mtx.toMtxPtr(), mRotation.y);
+        }
+    } else if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
         MR::makeMtxTransRotateY(mtx, this);
     } else {
         MR::makeMtxTR(mtx, this);

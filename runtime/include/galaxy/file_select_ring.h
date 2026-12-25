@@ -10,14 +10,23 @@ inline constexpr float kTwoPi = 2.0f * kPi;
 // Screen-bottom slot in the file-select ring (camera on +Z, ring in XZ).
 inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
 
+// Elevated far file-select camera and flat ring layout (single source for runtime tests and game code).
+inline constexpr float kRingPlaneRadius = 6900.0f;
+inline constexpr float kFarCameraEyeX = 0.0f;
+inline constexpr float kFarCameraEyeY = 9500.0f;
+inline constexpr float kFarCameraEyeZ = 16500.0f;
+inline constexpr float kFarCameraTargetX = 0.0f;
+inline constexpr float kFarCameraTargetY = 0.0f;
+inline constexpr float kFarCameraTargetZ = 0.0f;
+
 // Azimuth (radians) for a slot on an evenly spaced ring; `animated_focus` may be fractional while the ring spins.
-// Negative sweep: +1 slot index moves clockwise on +X (screen-right) from the bottom/front anchor at pi/2.
+// Positive sweep: +1 slot index steps counterclockwise on screen (toward -X) from the front anchor at pi/2.
 inline float slot_azimuth_rad(int slot_index, float animated_focus, int slot_count) noexcept {
     if (slot_count <= 0) {
         return kBottomSlotAzimuthRad;
     }
     const float index = static_cast<float>(slot_index) - animated_focus;
-    return kBottomSlotAzimuthRad - kTwoPi * index / static_cast<float>(slot_count);
+    return kBottomSlotAzimuthRad + kTwoPi * index / static_cast<float>(slot_count);
 }
 
 // Shortest signed slot delta in [-slot_count/2, slot_count/2] (positive = increasing slot index).
@@ -104,11 +113,11 @@ inline float slot_screen_x(float radius, float azimuth_rad) noexcept {
 
 // Pad/stick delta that moves focus to the planet visually to the right (+X on screen).
 inline int pad_delta_for_screen_right() noexcept {
-    return 1;
+    return -1;
 }
 
 inline int pad_delta_for_screen_left() noexcept {
-    return -1;
+    return 1;
 }
 
 // Smooth step in [0, 1] for ring rotation (quadratic ease in-out).

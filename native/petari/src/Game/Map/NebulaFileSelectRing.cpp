@@ -11,6 +11,7 @@
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Screen/LensFlare.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Util/MtxUtil.hpp"
 #include "Game/Util/ScreenUtil.hpp"
 #include <galaxy/file_select_ring.h>
 
@@ -24,7 +25,7 @@ namespace {
     using galaxy::file_select_ring::shortest_slot_delta;
     using galaxy::file_select_ring::slot_azimuth_rad;
 
-    const f32 cItemPosRadius = 5000.0f;
+    const f32 cItemPosRadius = galaxy::file_select_ring::kRingPlaneRadius;
     const f32 cStarHeight = 0.0f;
     const s32 cRotateAnimSteps = NebulaFrameClock::stepsOfSeconds(1) / 2;
 
@@ -38,6 +39,7 @@ namespace {
     };
 
     RingState sRing;
+    bool sFarRingItemFacing = false;
 
     void applyFlatRingPlacement(Vec3f& rPosition, f32 azimuthRad, f32 verticalOffset) {
         galaxy::file_select_ring::ring_plane_position(cItemPosRadius, azimuthRad, rPosition.x, rPosition.z);
@@ -125,6 +127,7 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
         sRing.mCenterStar = nullptr;
     }
     sRing = RingState();
+    sFarRingItemFacing = false;
 }
 
 void onAppear(FileSelector* pSelector) {
@@ -277,5 +280,24 @@ bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press,
 
 NebulaFileSelectCenterStar* centerStar(const FileSelector* /*pSelector*/) {
     return sRing.mCenterStar;
+}
+
+void setFarRingItemFacing(bool enabled) {
+    sFarRingItemFacing = enabled;
+}
+
+bool isFarRingItemFacing() {
+    return sFarRingItemFacing;
+}
+
+void buildFarRingItemMtx(const Vec3f& position, Pos3f& rMtx) {
+    Vec3f toCamera(
+        galaxy::file_select_ring::kFarCameraEyeX - position.x,
+        galaxy::file_select_ring::kFarCameraEyeY - position.y,
+        galaxy::file_select_ring::kFarCameraEyeZ - position.z);
+    MR::normalize(&toCamera);
+
+    const Vec3f worldUp(0.0f, 1.0f, 0.0f);
+    MR::makeMtxFrontUpPos(&rMtx, toCamera, worldUp, position);
 }
 };  // namespace NebulaFileSelectRing
