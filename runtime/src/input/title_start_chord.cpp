@@ -31,16 +31,15 @@ void refresh_from_devices(const bool use_keyboard, KeyboardMouseLevels keyboard_
     if (use_keyboard && keyboard_levels.key(VK_SPACE)) {
         chord |= galaxy::main_menu::kTitleChordSpace;
     }
-    for (const galaxy::host::controls::LivePad& pad : pads) {
-        if (!pad.sample.connected) {
+    for (const galaxy::host::controls::LivePad& live_pad : pads) {
+        if (!live_pad.sample.connected) {
             continue;
         }
-        using galaxy::input::pad;
-        const std::uint32_t buttons = pad.sample.buttons;
-        if ((buttons & pad::bit(pad::kLeftShoulderBit)) != 0u) {
+        const std::uint32_t buttons = live_pad.sample.buttons;
+        if ((buttons & galaxy::input::pad::bit(galaxy::input::pad::kLeftShoulderBit)) != 0u) {
             chord |= galaxy::main_menu::kTitleChordL1;
         }
-        if ((buttons & pad::bit(pad::kRightShoulderBit)) != 0u) {
+        if ((buttons & galaxy::input::pad::bit(galaxy::input::pad::kRightShoulderBit)) != 0u) {
             chord |= galaxy::main_menu::kTitleChordR1;
         }
     }

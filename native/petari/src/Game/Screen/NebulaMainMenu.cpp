@@ -3,11 +3,14 @@
 #include "Game/Map/FileSelector.hpp"
 #include "Game/Screen/NebulaMainMenuButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Screen/LayoutManager.hpp"
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/Screen/TitleSequenceProduct.hpp"
+#include "Game/Util/LayoutUtil.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/System/UserFile.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
+#include <Game/Ui/Layout.hpp>
 #include <Game/Ui/Pane.hpp>
 #include <galaxy/main_menu.h>
 #include <cstring>
@@ -99,7 +102,7 @@ void NebulaMainMenu::layoutAll() {
                               : nullptr;
     if (pLogoRoot != nullptr) {
         const f32 logoScale = 0.82f;
-        pLogoRoot->mScale.set(logoScale, logoScale, 1.0f);
+        pLogoRoot->mScale.set(logoScale, logoScale);
         const f32 logoHalf = pLogoRoot->mSize.height * logoScale * 0.5f;
         pLogoRoot->mTranslate.set(0.0f, playY + pillHeight * 0.5f + gapLogoToPlay + logoHalf, 0.0f);
     }

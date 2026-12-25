@@ -4,8 +4,9 @@
 #include "Game/Screen/ButtonPaneController.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/Screen/NebulaUi.hpp"
+#include "Game/Screen/LayoutManager.hpp"
+#include "Game/System/Arenas.hpp"
 #include "Game/System/NebulaArena.hpp"
-#include "Game/Util/Arenas.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include "Game/Util/SoundUtil.hpp"
@@ -13,6 +14,7 @@
 #include <Game/Ui/Picture.hpp>
 #include <Game/Ui/TextBox.hpp>
 #include <Game/Ui/TexMap.hpp>
+#include <cstring>
 #include <nebula_cooked_texture.h>
 #include "Game/System/LumaCore.hpp"
 
@@ -117,7 +119,8 @@ namespace {
     GitHubIconTexture sGitHubIcon;
 };  // namespace
 
-NebulaMainMenuButton::NebulaMainMenuButton(const char* pName, Kind kind) : LayoutActor(pName, true), mButton(nullptr), mKind(kind), mIsDecided(false) {
+NebulaMainMenuButton::NebulaMainMenuButton(const char* pName, Kind kind)
+    : LayoutActor(pName, true), mButton(nullptr), mGitHubMark(nullptr), mKind(kind), mIsDecided(false) {
     lumacore::setClass(this, lumacore::kClassId< NebulaMainMenuButton >);
 }
 
@@ -162,20 +165,25 @@ void NebulaMainMenuButton::layoutGitHubMark() {
     setPillMiddle(this, "PicCButton", "PicRButton", "PicLButton", 0.0f);
     setPillMiddle(this, "PicCFrame", "PicRFrame", "PicLFrame", 0.0f);
     setPillMiddle(this, "PicCShine", "PicRShine", "PicLShine", 0.0f);
-    if (Ui::Pane* pLeft = MR::getPane(this, "PicLButton")) {
-        pLeft->SetVisible(false);
-    }
-    if (Ui::Pane* pLeftCap = MR::getPane(this, "PicLFrame")) {
-        pLeftCap->SetVisible(false);
+    static const char* const cHide[] = {"PicCButton", "PicLButton", "PicCFrame", "PicLFrame", "PicCShine", "PicLShine"};
+    for (const char* pName : cHide) {
+        if (Ui::Pane* pPane = MR::getPane(this, pName)) {
+            pPane->SetVisible(false);
+        }
     }
     sGitHubIcon.ensure();
-    if (sGitHubIcon.mReady) {
-        MR::replacePaneTexture(this, "PicSButton", &sGitHubIcon.mMap, 0);
+    Ui::Pane* pSButton = MR::getPane(this, "SButton");
+    if (pSButton == nullptr || !sGitHubIcon.mReady) {
+        return;
     }
-    if (Ui::Pane* pIcon = MR::getPane(this, "PicSButton")) {
-        pIcon->SetVisible(true);
-        const f32 side = 28.0f;
-        pIcon->mSize.set(side, side);
+    if (mGitHubMark == nullptr) {
+        mGitHubMark = NebulaUi::makePicture(pSButton, "NsGitHubMark", &sGitHubIcon.mMap);
+    }
+    if (mGitHubMark != nullptr) {
+        const f32 side = 26.0f;
+        mGitHubMark->mSize.set(side, side);
+        mGitHubMark->mTranslate.set(0.0f, 0.0f, 0.0f);
+        mGitHubMark->SetVisible(true);
     }
 }
 
@@ -205,7 +213,7 @@ void NebulaMainMenuButton::layOutPill(f32 labelWidth, f32 scale) {
     if (pBound != nullptr) {
         pBound->mSize.width = pictureScale * (middle + cap * 2.0f);
     }
-    pStart->mScale.set(scale, scale, 1.0f);
+    pStart->mScale.set(scale, scale);
 }
 
 f32 NebulaMainMenuButton::pillHeight() const {

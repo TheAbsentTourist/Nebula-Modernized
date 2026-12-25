@@ -142,8 +142,8 @@ FileSelector::FileSelector(const char* pName)
       mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
-      mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted(), mMainMenu(),
-      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1)
+      mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mMainMenu(),
+      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mFocusWanted()
 {
     lumacore::setClass(this, lumacore::kClassId< FileSelector >);
 }

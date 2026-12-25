@@ -3,6 +3,9 @@
 #include "Game/Screen/LayoutActor.hpp"
 
 class ButtonPaneController;
+namespace Ui {
+    class Picture;
+}  // namespace Ui
 
 // Pill button for the main menu (Play / New Game, Settings, Quit, GitHub).
 class NebulaMainMenuButton : public LayoutActor {
@@ -39,6 +42,7 @@ private:
     void hideLabel();
 
     ButtonPaneController* mButton;
+    Ui::Picture* mGitHubMark;
     Kind mKind;
     bool mIsDecided;
 };
