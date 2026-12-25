@@ -1,5 +1,6 @@
 #include "galaxy/main_menu.h"
 
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -49,6 +50,42 @@ void test_menu_navigation() {
     expect(menu_neighbor(MenuButton::Play, -1) == MenuButton::Play, "up from play stays");
 }
 
+void test_vertical_layout_common() {
+    constexpr float kNominalPillHeight = 42.0f;
+    constexpr float kNominalLogoArtHeight = 198.0f;
+    constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
+
+    auto assert_layout = [&](const galaxy::main_menu::VerticalLayout& layout, float screen_half, const char* label) {
+        (void)label;
+        expect(layout.logo_bottom_y > layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay - 1e-3f,
+               "logo bottom clears play top");
+        expect(layout.logo_top_y <= screen_half - galaxy::main_menu::kLogoTopMargin + 1e-3f,
+               "logo top within top margin");
+        expect(layout.quit_bottom_y >= -screen_half + galaxy::main_menu::kQuitBottomMargin - 1e-3f,
+               "quit bottom within screen");
+        expect(layout.play_center_y < 10.0f + 1e-3f, "play lowered from the old fixed y=10 slot");
+    };
+
+    galaxy::main_menu::VerticalLayoutInput input16{};
+    input16.screen_half_height = kScreenHalf;
+    input16.pill_height = kNominalPillHeight;
+    input16.stack_gap = stack_gap;
+    input16.logo_art_height = kNominalLogoArtHeight;
+    const galaxy::main_menu::VerticalLayout layout16 = galaxy::main_menu::compute_vertical_layout(input16);
+    assert_layout(layout16, kScreenHalf, "16:9");
+
+    // 4:3: taller layout canvas (vertical_fit > 1) keeps the same gaps with more vertical room.
+    constexpr float kFourThreeVerticalFit = 16.0f / 9.0f / (4.0f / 3.0f);
+    galaxy::main_menu::VerticalLayoutInput input43 = input16;
+    input43.screen_half_height = kScreenHalf * kFourThreeVerticalFit;
+    const galaxy::main_menu::VerticalLayout layout43 = galaxy::main_menu::compute_vertical_layout(input43);
+    assert_layout(layout43, input43.screen_half_height, "4:3");
+    expect(layout43.logo_scale >= layout16.logo_scale - 1e-4f, "4:3 allows equal or larger logo scale");
+    expect(std::fabs(layout43.play_center_y - layout16.play_center_y) < 1e-3f,
+           "4:3 uses the same stack anchor; extra height goes to the logo");
+}
+
 }  // namespace
 
 int main() {
@@ -56,6 +93,7 @@ int main() {
         test_play_label();
         test_title_start();
         test_menu_navigation();
+        test_vertical_layout_common();
         test_report_issue_url();
         std::cout << "main_menu_tests ok\n";
         return 0;
