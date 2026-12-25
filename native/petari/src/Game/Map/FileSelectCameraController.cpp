@@ -9,12 +9,13 @@
 namespace {
     // const Vec cTitleTargetPos = {};
     // const Vec cTitlePos = {};
-    const Vec cFarTarget = {0.0f, 800.0f, 0.0f};
-    const Vec cFarPoint = {0.0f, 0.0f, 15000.0f};
+    // Elevated symmetric camera; ring planets stay at Y = 0.
+    const Vec cFarTarget = {0.0f, 0.0f, 0.0f};
+    const Vec cFarPoint = {0.0f, 8000.0f, 14500.0f};
     const Vec cNearTargetOffset = {0.0f, 1100.0f, 0.0f};
     const Vec cNearPointOffset = {0.0f, 0.0f, 4800.0f};
     const f32 cTitleFovy = 60.0f;
-    const f32 cFarFovy = 40.0f;
+    const f32 cFarFovy = 45.0f;
     const f32 cNearFovy = 50.0f;
 };  // namespace
 

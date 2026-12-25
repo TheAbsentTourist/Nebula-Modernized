@@ -19,12 +19,26 @@ public:
 
     [[nodiscard]] bool isLoaded() const { return mIsLoaded; }
 
+    void setTargetObservatoryStage(s32 stage);
+
     void exeWait();
 
 private:
+    void beginStageTransition(s32 toStage);
+    void stepStageTransition();
+    void updateLensFlareRadius(s32 stage, f32 revivalFrame);
+    void syncAstroBright();
+
     bool mIsLoaded;
     f32 mSpinRad;
+    f32 mBaseBoundingRadius;
     f32 mLensFlareRadius;
+    s32 mDisplayStage;
+    s32 mTargetStage;
+    s32 mTransitionFromStage;
+    s32 mTransitionToStage;
+    s32 mTransitionStageAnim;
+    s32 mTransitionStepsLeft;
     PartsModel* mBloomModel;
     NebulaFileSelectAstroBright* mAstroBright;
 };

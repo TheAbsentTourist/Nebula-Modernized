@@ -2,7 +2,9 @@
 
 #include "Game/Map/FileSelectItem.hpp"
 #include "Game/Map/FileSelector.hpp"
+#include "Game/Map/NebulaFileSelectAstroCoreVisual.hpp"
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
+#include "Game/System/UserFile.hpp"
 #include "Game/LiveActor/LiveActorGroup.hpp"
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
@@ -23,8 +25,7 @@ namespace {
     using galaxy::file_select_ring::slot_azimuth_rad;
 
     const f32 cItemPosRadius = 5000.0f;
-    const f32 cSlopeDegree = 20.0f;
-    const f32 cStarHeight = 1200.0f;
+    const f32 cStarHeight = 0.0f;
     const s32 cRotateAnimSteps = NebulaFrameClock::stepsOfSeconds(1) / 2;
 
     struct RingState {
@@ -38,43 +39,35 @@ namespace {
 
     RingState sRing;
 
-    class RotateMtx : public Pos3f {
-    public:
-        f32& ref(int x, int y) { return mMtx[x][y]; }
+    void applyFlatRingPlacement(Vec3f& rPosition, f32 azimuthRad, f32 verticalOffset) {
+        galaxy::file_select_ring::ring_plane_position(cItemPosRadius, azimuthRad, rPosition.x, rPosition.z);
+        rPosition.y = verticalOffset;
+    }
 
-        void makeRotate(const Vec3f& rAxis, f32 angle) {
-            zeroTrans();
-            Vec3f vec;
-            vec.normalize(rAxis);
-            const f32 s = MR::sin(angle);
-            const f32 c = MR::cos(angle);
-            const f32 negc = 1.0f - c;
-            const f32 x = vec.x;
-            const f32 y = vec.y;
-            const f32 z = vec.z;
-            const f32 xx = x * x;
-            const f32 yy = y * y;
-            const f32 zz = z * z;
-            ref(0, 0) = c + negc * xx;
-            ref(0, 1) = negc * x * y - s * z;
-            ref(0, 2) = negc * x * z + s * y;
-            ref(1, 0) = negc * x * y + s * z;
-            ref(1, 1) = c + negc * yy;
-            ref(1, 2) = negc * y * z - s * x;
-            ref(2, 0) = negc * x * z - s * y;
-            ref(2, 1) = negc * y * z + s * x;
-            ref(2, 2) = c + negc * zz;
+    FileSelectItem* itemAtSlot(FileSelector* pSelector, s32 slotIndex) {
+        if (pSelector->mItems == nullptr || slotIndex < 0 || slotIndex >= pSelector->mItems->getObjNum()) {
+            return nullptr;
         }
-    };
+        return static_cast< FileSelectItem* >(pSelector->mItems->getActor(slotIndex));
+    }
 
-    void applyTiltTransform(Vec3f& rPosition, f32 verticalOffset) {
-        Pos3f translationMtx;
-        translationMtx.makeTrans(0.0f, verticalOffset, 0.0f);
-        RotateMtx rotation;
-        rotation.makeRotate(Vec3f(1.0f, 0.0f, 0.0f), cSlopeDegree * MR::pi() / 180.0f);
-        Pos3f transform;
-        transform.concat(translationMtx, rotation);
-        transform.mult(rPosition, rPosition);
+    s32 astroStageForSlot(FileSelector* pSelector, s32 slotIndex) {
+        FileSelectItem* pItem = itemAtSlot(pSelector, slotIndex);
+        if (pItem == nullptr || pItem->isNew()) {
+            return 0;
+        }
+
+        const s32 fileIndex = pItem->mFileNo - 1;
+        if (fileIndex < 0 || fileIndex >= NebulaFileSelectRing::kSlotCount) {
+            return 0;
+        }
+
+        UserFile& rUserFile = pSelector->mUserFile[fileIndex];
+        if (!rUserFile.isCreated() || rUserFile.mGameDataHolder == nullptr) {
+            return 0;
+        }
+
+        return NebulaFileSelectAstroCoreVisual::openedDomeNumFromHolder(rUserFile.mGameDataHolder);
     }
 
     void beginFocusAnimation(s32 toSlot) {
@@ -100,13 +93,6 @@ namespace {
         sRing.mAnimatedFocus = normalize_animated_focus(static_cast< f32 >(slotIndex), NebulaFileSelectRing::kSlotCount);
         sRing.mAnimating = false;
         sRing.mAnimStepsLeft = 0;
-    }
-
-    FileSelectItem* itemAtSlot(FileSelector* pSelector, s32 slotIndex) {
-        if (pSelector->mItems == nullptr || slotIndex < 0 || slotIndex >= pSelector->mItems->getObjNum()) {
-            return nullptr;
-        }
-        return static_cast< FileSelectItem* >(pSelector->mItems->getActor(slotIndex));
     }
 
     FileSelectItem* itemForFocusKey(FileSelector* pSelector, const void* pKey) {
@@ -180,18 +166,25 @@ void layoutItemPositions(FileSelector* pSelector, f32 verticalOffset) {
         return;
     }
     syncCenterStarHeight(pSelector, verticalOffset);
+    syncCenterStarObservatoryStage(pSelector);
     for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
         if (pSelector->mSelectedItem != nullptr && pSelector->mSelectedItem == pSelector->mItems->getActor(i)) {
             continue;
         }
         const f32 azimuth = slot_azimuth_rad(i, sRing.mAnimatedFocus, kSlotCount);
-        f32 x = 0.0f;
-        f32 z = 0.0f;
-        ring_plane_position(cItemPosRadius, azimuth, x, z);
         Vec3f& rPosition = pSelector->mItemPositions[i];
-        rPosition.set(x, 0.0f, z);
-        ::applyTiltTransform(rPosition, verticalOffset);
+        ::applyFlatRingPlacement(rPosition, azimuth, verticalOffset);
     }
+}
+
+void syncCenterStarObservatoryStage(FileSelector* pSelector) {
+    if (sRing.mCenterStar == nullptr || !sRing.mCenterStar->isLoaded()) {
+        return;
+    }
+
+    const s32 focusSlot = focusSlotIndex(pSelector);
+    const s32 stage = ::astroStageForSlot(pSelector, focusSlot);
+    sRing.mCenterStar->setTargetObservatoryStage(stage);
 }
 
 s32 focusSlotIndex(const FileSelector* /*pSelector*/) {
@@ -263,7 +256,8 @@ bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press,
         }
     }
 
-    const s32 delta = press == NebulaMenuFocus::Direction_Right ? 1 : -1;
+    const s32 delta =
+        press == NebulaMenuFocus::Direction_Right ? galaxy::file_select_ring::pad_delta_for_screen_right() : galaxy::file_select_ring::pad_delta_for_screen_left();
     const s32 toSlot = galaxy::file_select_ring::wrap_slot(fromSlot, delta, kSlotCount);
     beginFocusAnimation(toSlot);
     FileSelectItem* pFocusItem = itemAtSlot(pSelector, toSlot);

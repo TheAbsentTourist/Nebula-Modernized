@@ -8,16 +8,22 @@ namespace {
 using galaxy::file_select_ring::kBottomSlotAzimuthRad;
 using galaxy::file_select_ring::kPi;
 using galaxy::file_select_ring::kTwoPi;
+using galaxy::file_select_ring::pad_delta_for_screen_left;
+using galaxy::file_select_ring::pad_delta_for_screen_right;
 using galaxy::file_select_ring::ring_plane_position;
 using galaxy::file_select_ring::rotation_ease;
 using galaxy::file_select_ring::shortest_angle_delta_rad;
 using galaxy::file_select_ring::shortest_slot_delta;
 using galaxy::file_select_ring::slot_azimuth_rad;
+using galaxy::file_select_ring::slot_radius_in_xz;
+using galaxy::file_select_ring::slot_screen_x;
 using galaxy::file_select_ring::animation_end_focus_animated;
 using galaxy::file_select_ring::normalize_animated_focus;
 using galaxy::file_select_ring::round_to_int;
 using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
+
+constexpr float kTestRingRadius = 5000.0f;
 
 void expect(bool condition, const char* message) {
     if (!condition) {
@@ -36,6 +42,23 @@ void test_focus_slot_at_bottom() {
     for (int focus = 0; focus < count; ++focus) {
         near(slot_azimuth_rad(focus, static_cast<float>(focus), count), kBottomSlotAzimuthRad, 0.001f,
              "focused slot sits at the bottom azimuth");
+    }
+}
+
+void test_flat_ring_is_true_circle() {
+    const int count = 6;
+    for (int slot = 0; slot < count; ++slot) {
+        const float az = slot_azimuth_rad(slot, 0.0f, count);
+        float x = 0.0f;
+        float z = 0.0f;
+        ring_plane_position(kTestRingRadius, az, x, z);
+        near(slot_radius_in_xz(x, z), kTestRingRadius, 1.0f, "every slot sits on the same XZ circle radius");
+    }
+
+    for (int slot = 0; slot < count; ++slot) {
+        const float az = slot_azimuth_rad(slot, 0.0f, count);
+        const float azNext = slot_azimuth_rad((slot + 1) % count, 0.0f, count);
+        near(shortest_angle_delta_rad(az, azNext), -kTwoPi / static_cast<float>(count), 0.001f, "adjacent slots are 60 degrees apart");
     }
 }
 
@@ -62,6 +85,22 @@ void test_ring_plane_position() {
     ring_plane_position(5000.0f, kBottomSlotAzimuthRad, x, z);
     near(x, 0.0f, 1.0f, "bottom slot is centred in X");
     near(z, 5000.0f, 1.0f, "bottom slot extends toward the camera");
+}
+
+void test_pad_direction_matches_screen_space() {
+    const int count = 6;
+    const int focus = 0;
+    const int rightSlot = wrap_slot(focus, pad_delta_for_screen_right(), count);
+    const int leftSlot = wrap_slot(focus, pad_delta_for_screen_left(), count);
+
+    const float focusX = slot_screen_x(kTestRingRadius, slot_azimuth_rad(focus, 0.0f, count));
+    const float rightX = slot_screen_x(kTestRingRadius, slot_azimuth_rad(rightSlot, 0.0f, count));
+    const float leftX = slot_screen_x(kTestRingRadius, slot_azimuth_rad(leftSlot, 0.0f, count));
+
+    expect(rightX > focusX, "pressing Right targets a planet on the screen-right side (+X)");
+    expect(leftX < focusX, "pressing Left targets a planet on the screen-left side (-X)");
+    expect(rightSlot == 1, "screen-right is slot index +1 with the negated sweep");
+    expect(leftSlot == 5, "screen-left is slot index -1 with the negated sweep");
 }
 
 void test_rotation_ease_endpoints() {
@@ -102,10 +141,12 @@ void test_animation_end_focus_mid_flight() {
 int main() {
     try {
         test_focus_slot_at_bottom();
+        test_flat_ring_is_true_circle();
         test_shortest_slot_delta();
         test_shortest_angle_delta();
         test_wrap_slot();
         test_ring_plane_position();
+        test_pad_direction_matches_screen_space();
         test_rotation_ease_endpoints();
         test_focus_slot_from_animated_negative_and_overflow();
         test_animation_end_focus_short_path();
