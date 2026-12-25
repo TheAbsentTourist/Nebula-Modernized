@@ -1,6 +1,7 @@
 #include "Game/Screen/FileSelectNumber.hpp"
 #include "Game/Screen/NebulaFileSelectNumberScale.hpp"
 #include "Game/LiveActor/Nerve.hpp"
+#include "Game/Ui/Pane.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/NerveUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
@@ -23,6 +24,10 @@ void FileSelectNumber::init(const TableIter& /*rIter*/) {
     initNerve(GET_NERVE_ANON(FileSelectNumberNrvWait));
 
     mSelectAnimCtrl = new FileSelectNumberSub::SelectAnimController(this);
+
+    if (Ui::Pane* pRoot = MR::getRootPane(this)) {
+        pRoot->mScale.set(NebulaFileSelectNumberScale::kFileSelectNumberScale, NebulaFileSelectNumberScale::kFileSelectNumberScale);
+    }
 }
 
 void FileSelectNumber::appear() {
@@ -76,8 +81,14 @@ void FileSelectNumber::control() {
 }
 
 void FileSelectNumber::calcAnim() {
+    // FileSelectItem::setTrans only writes mpRootPane->mTranslate (screenPos). FileNumber's layout animations
+    // (Appear, SelectIn, SelectOut) key child panes, not the root scale — set root scale idempotently here so
+    // CalculateMtx() inside LayoutActor::calcAnim() includes the 0.65× factor for this frame.
+    if (Ui::Pane* pRoot = MR::getRootPane(this)) {
+        pRoot->mScale.set(NebulaFileSelectNumberScale::kFileSelectNumberScale, NebulaFileSelectNumberScale::kFileSelectNumberScale);
+    }
+
     LayoutActor::calcAnim();
-    NebulaFileSelectNumberScale::applyBadgeScaleAfterAnim(this);
 }
 
 void FileSelectNumber::exeAppear() {
