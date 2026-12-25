@@ -90,13 +90,12 @@ namespace {
         {"MiiSelect", "MiiGroupB", FitSlide, NebulaFrameClock::cLayoutWidth},
         // Nebula's achievement pop-up (NebulaAchievementToast) in the bottom-right corner.
         {"NebulaAchievementToast", "InfoWindowCenter", FitRight | FitBottom},
-        // The file select's Quit and Settings (NebulaFileSelectButton): its Start button in the bottom-left
-        // and bottom-right corners, as the file select's own Start.
-        {"NebulaQuitButton", "StartButton", FitLeft | FitBottom},
-        {"NebulaQuitButton", "SButton", FitFlipSlide},
+        // File select Back and Settings (NebulaFileSelectButton): bottom-left and bottom-right corners.
+        {"NebulaBackButton", "StartButton", FitLeft | FitBottom},
+        {"NebulaBackButton", "SButton", FitFlipSlide},
         {"NebulaSettingsButton", "StartButton", FitRight | FitBottom},
         {"NebulaSettingsButton", "SButton", FitFlipSlide},
-        // Main menu (NebulaMainMenuButton): centred stack; GitHub alone in the bottom-right.
+        // Main menu GitHub: same bottom-right corner inset as file select Settings (layout applied in code).
         {"NebulaGitHubButton", "StartButton", FitRight | FitBottom},
         {"NebulaGitHubButton", "SButton", FitFlipSlide},
         {"P2Manual", "BG", FitWidth | FitHeight},

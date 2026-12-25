@@ -151,11 +151,15 @@ public:
     void exeManual();
     void createCornerButtons();
     void updateCornerButtons();
-    bool updateQuitQuestion();
+    bool updateBackToMainMenu();
     bool updateSettings();
     bool updateMainMenuQuit();
     bool updateMainMenuSettings();
     void offerFilesToMenuFocus();
+    void openQuitQuestion();
+    [[nodiscard]] bool isQuitQuestionShowing() const;
+    void hideFileInfoBanner();
+    bool updateQuitQuestionModal();
 
     FileSelectCameraController* mCameraController;
     FileSelectSky* mSky;
@@ -185,7 +189,7 @@ public:
     bool mIsMiiSelectStartFirst;
     s32 mBgmState;
     FileSelectEffect* mSelectEffect;
-    NebulaFileSelectButton* mQuitButton;      // top left
+    NebulaFileSelectButton* mCornerBackButton;
     NebulaFileSelectButton* mSettingsButton;  // top right
     SysInfoWindow* mQuitWindow;  // its own: the file select's window keeps its messages' text positions
     bool mIsAskingQuit;

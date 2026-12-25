@@ -143,7 +143,7 @@ FileSelector::FileSelector(const char* pName)
       mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
-      mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted()
+      mCornerBackButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted()
 {
     lumacore::setClass(this, lumacore::kClassId< FileSelector >);
 }
@@ -254,9 +254,11 @@ void FileSelector::control() {
     mPointCandidate = nullptr;
 
     const bool mainMenuVisible = mMainMenu != nullptr && mMainMenu->isActive();
-    if (mCameraController->isToOrAtFarPoint() && !mainMenuVisible) {
+    if (mCameraController->isToOrAtFarPoint()) {
         NebulaFileSelectRing::stepAnimation(this);
-        NebulaFileSelectRing::layoutItemPositions(this, 0.0f);
+        if (!mainMenuVisible) {
+            NebulaFileSelectRing::layoutItemPositions(this, 0.0f);
+        }
     }
 
     for (int i = 0; i < mItems->getObjNum(); i++) {
@@ -377,8 +379,8 @@ void FileSelector::createSysInfoWindow() {
 }
 
 void FileSelector::createCornerButtons() {
-    mQuitButton = new NebulaFileSelectButton("NebulaQuitButton", NebulaFileSelectButton::Role_Quit);
-    mQuitButton->initWithoutIter();
+    mCornerBackButton = new NebulaFileSelectButton("NebulaBackButton", NebulaFileSelectButton::Role_Back);
+    mCornerBackButton->initWithoutIter();
     mSettingsButton = new NebulaFileSelectButton("NebulaSettingsButton", NebulaFileSelectButton::Role_Settings);
     mSettingsButton->initWithoutIter();
 
@@ -387,10 +389,10 @@ void FileSelector::createCornerButtons() {
     mQuitWindow->setBackAnswersNo(true);
 }
 
-// Quit and Settings stay at the bottom corners while a file is being chosen (file info stays at the top).
+// Back and Settings stay at the bottom corners while a file is being chosen (file info stays at the top).
 void FileSelector::updateCornerButtons() {
     const bool isChoosing = isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect));
-    mQuitButton->setShown(isChoosing);
+    mCornerBackButton->setShown(isChoosing);
     mSettingsButton->setShown(isChoosing);
 }
 
@@ -398,7 +400,7 @@ void FileSelector::updateCornerButtons() {
 // 900 above the file). While the D-pad or stick holds the highlight, the file it is on stands for the one the pointer
 // would point at: it lights up as pointed, and A chooses it.
 void FileSelector::offerFilesToMenuFocus() {
-    NebulaFileSelectPad::offerCornerButtons(mQuitButton, mSettingsButton);
+    NebulaFileSelectPad::offerCornerButtons(mCornerBackButton, mSettingsButton);
     for (int i = 0; i < mItems->getObjNum(); i++) {
         FileSelectItem* pItem = static_cast< FileSelectItem* >(mItems->getActor(i));
         Vec2f screen;
@@ -409,8 +411,36 @@ void FileSelector::offerFilesToMenuFocus() {
     NebulaFileSelectPad::updateMenuFocus(this, isNerve(GET_NERVE(FileSelector, FileSelectorNrvFileSelect)));
 }
 
-// The quit question; true while it holds the file select.
-bool FileSelector::updateQuitQuestion() {
+void FileSelector::hideFileInfoBanner() {
+    if (mFileInfo != nullptr && !MR::isDead(mFileInfo)) {
+        mFileInfo->slideBack();
+        mFileInfo->disappear();
+    }
+}
+
+bool FileSelector::isQuitQuestionShowing() const {
+    if (mIsAskingQuit || mQuitFrames >= 0) {
+        return true;
+    }
+    return mQuitWindow != nullptr && !MR::isDead(mQuitWindow);
+}
+
+void FileSelector::openQuitQuestion() {
+    if (mIsAskingQuit) {
+        return;
+    }
+    mIsAskingQuit = true;
+    invalidateSelectAll();
+    clearPointing();
+    hideFileInfoBanner();
+    // "Please choose a file." is drawn over every layout: it goes while the question is up, as before the game's
+    // own questions.
+    MR::deactiveStarPointerGuidance();
+    mQuitWindow->appearYesNoWithText(NebulaFileSelectButton::getQuitQuestion());
+}
+
+// true while the quit question or its fade-out holds the scene.
+bool FileSelector::updateQuitQuestionModal() {
     if (mQuitFrames >= 0) {
         // The picture and sound fade as the cutscene skip's do; then the game's own way out, its screen already
         // black.
@@ -421,21 +451,11 @@ bool FileSelector::updateQuitQuestion() {
     }
 
     if (!mIsAskingQuit) {
-        if (!mQuitButton->isDecided()) {
-            return false;
-        }
-
-        mIsAskingQuit = true;
-        invalidateSelectAll();
-        clearPointing();
-        // "Please choose a file." is drawn over every layout: it goes while the question is up, as before the game's
-        // own questions.
-        MR::deactiveStarPointerGuidance();
-        mQuitWindow->appearYesNoWithText(NebulaFileSelectButton::getQuitQuestion());
-        return true;
+        return false;
     }
 
     if (!MR::isDead(mQuitWindow)) {
+        hideFileInfoBanner();
         return true;
     }
 
@@ -450,12 +470,20 @@ bool FileSelector::updateQuitQuestion() {
     }
 
     mIsAskingQuit = false;
-    mQuitButton->resume();
-    // A pad that chose Quit finds its highlight back on it.
-    mFocusWanted = NebulaMenuFocus::isActive() ? mQuitButton : nullptr;
-    validateSelectAll();
-    MR::activeStarPointerGuidance();
+    mQuitFromMainMenu = false;
     return false;
+}
+
+bool FileSelector::updateBackToMainMenu() {
+    if (!mCornerBackButton->isDecided()) {
+        return false;
+    }
+    mCornerBackButton->resume();
+    hideFileInfoBanner();
+    clearPointing();
+    mMainMenu->appear();
+    setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
+    return true;
 }
 
 // Settings: the settings menu opens over the file select, which waits under it (no frame of it runs while the menu is
@@ -555,6 +583,10 @@ bool FileSelector::isHiddenAllLayout() const {
 }
 
 void FileSelector::updateFileInfo() {
+    if (isQuitQuestionShowing()) {
+        hideFileInfoBanner();
+        return;
+    }
     if (mPointCandidate != nullptr) {
         if (mPointedItem != mPointCandidate) {
             if (mPointedItem != nullptr) {
@@ -647,7 +679,7 @@ void FileSelector::onPoint(FileSelectItem* pItem) {
         return;
     }
 
-    if (mQuitButton->isPointing() || mSettingsButton->isPointing()) {
+    if (mCornerBackButton->isPointing() || mSettingsButton->isPointing()) {
         return;
     }
 
@@ -1016,6 +1048,7 @@ void FileSelector::exeMainMenu() {
         MR::startStarPointerModeFileSelect(this);
         MR::resetCameraMan();
         MR::startStageBGM("MBGM_FILE_SELECT", false);
+        NebulaFileSelectRing::onAppear(this);
         mMainMenu->appear();
     }
 
@@ -1036,9 +1069,7 @@ void FileSelector::exeMainMenu() {
             break;
         case NebulaMainMenu::Action::Quit:
             mQuitFromMainMenu = true;
-            mIsAskingQuit = true;
-            MR::deactiveStarPointerGuidance();
-            mQuitWindow->appearYesNoWithText(NebulaFileSelectButton::getQuitQuestion());
+            openQuitQuestion();
             break;
         case NebulaMainMenu::Action::Play:
             mMainMenu->disappear();
@@ -1054,30 +1085,7 @@ bool FileSelector::updateMainMenuQuit() {
     if (!mQuitFromMainMenu) {
         return false;
     }
-    if (mQuitFrames >= 0) {
-        if (++mQuitFrames >= 2 && !MR::isSystemWipeActive()) {
-            GameSystemFunction::requestQuitGame(true);
-        }
-        return true;
-    }
-    if (!mIsAskingQuit) {
-        return false;
-    }
-    if (!MR::isDead(mQuitWindow)) {
-        return true;
-    }
-    if (mQuitWindow->isSelectedYes()) {
-        mQuitFrames = 0;
-        MR::closeSystemWipeFade();
-        AudSystem* pAudio = AudWrap::getSystem();
-        if (pAudio != nullptr) {
-            pAudio->fadeOutForQuit();
-        }
-        return true;
-    }
-    mIsAskingQuit = false;
-    mQuitFromMainMenu = false;
-    return false;
+    return updateQuitQuestionModal();
 }
 
 bool FileSelector::updateMainMenuSettings() {
@@ -1164,7 +1172,7 @@ void FileSelector::exeFileSelect() {
         appearAllIndex();
         MR::activeStarPointerGuidance();
     } else {
-        if (updateQuitQuestion() || updateSettings()) {
+        if (updateBackToMainMenu() || updateSettings()) {
             return;
         }
         NebulaFileSelectPad::handlePadShortcuts(this, true);

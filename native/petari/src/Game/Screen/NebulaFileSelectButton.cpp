@@ -22,15 +22,14 @@ namespace {
     // A button waits this long after its corner frees up: a pointer crossing between files does not flash it.
     const s32 cShowDelayFrames = 8;
 
-    // Each button's own layout name, for the canvas rules (LayoutAspect): Quit follows the left and bottom edges,
+    // Each button's own layout name, for the canvas rules (LayoutAspect): Back follows the left and bottom edges,
     // Settings the right and bottom.
-    const char cQuitLayoutName[] = "NebulaQuitButton";
+    const char cBackLayoutName[] = "NebulaBackButton";
     const char cSettingsLayoutName[] = "NebulaSettingsButton";
 
-    // The labels in the played language (NebulaText; the game's own Yes and No answer Quit's question).
-    const char16_t* getQuitLabel() {
+    const char16_t* getBackLabel() {
         static MR::GrowBuffer< char16_t > label;
-        NebulaUi::getText(label, "Quit");
+        NebulaUi::getText(label, "Back");
         return label.mItems;
     }
 
@@ -68,7 +67,7 @@ void NebulaFileSelectButton::init(const TableIter& /*rIter*/) {
     initLayoutManager("FileSelect", 1);
 
     LayoutManager* pManager = getLayoutManager();
-    const char* const pLayoutName = mRole == Role_Settings ? cSettingsLayoutName : cQuitLayoutName;
+    const char* const pLayoutName = mRole == Role_Settings ? cSettingsLayoutName : cBackLayoutName;
     const u32 size = static_cast< u32 >(strlen(pLayoutName)) + 1;
     delete[] pManager->mLayoutName;
     pManager->mLayoutName = new char[size];
@@ -202,13 +201,13 @@ void NebulaFileSelectButton::padDecide() {
 }
 
 void NebulaFileSelectButton::setLabelWithPadHint() {
-    const char16_t* pWords = mRole == Role_Settings ? getSettingsLabel() : getQuitLabel();
+    const char16_t* pWords = mRole == Role_Settings ? getSettingsLabel() : getBackLabel();
     if (pWords == nullptr || pWords[0] == 0) {
         MR::setTextBoxMessageRecursive(this, "StartButtonTxt", pWords);
         return;
     }
     TextRunBuffer label;
-    const char glyph = NebulaFileSelectPad::padHintGlyphForSettings(mRole == Role_Settings);
+    const char glyph = NebulaFileSelectPad::padHintGlyphForCorner(mRole == Role_Settings);
     label.addTag(MessageTagGroup_Picture, static_cast< u16 >(glyph - '0'), nullptr, 0);
     label.addCode(u' ');
     label.addUnits(pWords);
