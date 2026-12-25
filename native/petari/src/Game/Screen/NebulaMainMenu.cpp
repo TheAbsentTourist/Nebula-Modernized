@@ -60,7 +60,6 @@ NebulaMainMenu::~NebulaMainMenu() {
 void NebulaMainMenu::init(FileSelector* pOwner) {
     mOwner = pOwner;
     mLogo = new TitleSequenceProductSub::LogoLayout();
-    MR::connectToSceneLayout(mLogo);
     mLogo->kill();
     mPlay = new NebulaMainMenuButton("NebulaMainMenuPlay", NebulaMainMenuButton::Kind_Play);
     mPlay->initWithoutIter();
