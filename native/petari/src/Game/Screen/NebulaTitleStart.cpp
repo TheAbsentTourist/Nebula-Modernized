@@ -87,16 +87,7 @@ namespace {
                     if (shoulders) {
                         addShoulderTag(prompt, square != 0);
                     } else {
-                        const u16 key_code = NebulaIcons::keyCode(NEBULA_KEY_SPACE);
-                        if (key_code != 0u) {
-                            prompt->addCode(key_code);
-                        } else {
-                            prompt->addCode(u'S');
-                            prompt->addCode(u'P');
-                            prompt->addCode(u'A');
-                            prompt->addCode(u'C');
-                            prompt->addCode(u'E');
-                        }
+                        NebulaTitleStart::appendSpaceKeyIcon(prompt, NebulaIcons::keyCode(NEBULA_KEY_SPACE));
                     }
                     square++;
                 } else {
