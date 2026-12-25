@@ -217,7 +217,7 @@ void LensFlareLine::controlAnim() {
 
 LensFlareDirector::LensFlareDirector()
     : NameObj("レンズフレア管理"), mRing(), mGlow(), mLine(), mBrightObjCount(), mSightObj(-1), mNowCenter(0.0f, 0.0f), mSightTargets(), mDepthKey(),
-      mWithoutKey(), mWithKey() {
+      mWithoutKey(), mWithKey(), mAreaOverride(-1) {
     lumacore::setClass(this, lumacore::kClassId< LensFlareDirector >);
 }
 
@@ -250,6 +250,10 @@ void LensFlareDirector::pauseOff() {
 }
 
 s32 LensFlareDirector::checkArea() {
+    if (mAreaOverride >= 0) {
+        return mAreaOverride;
+    }
+
     s32 area = 0;
     AreaObj* pAreaObj = MR::getAreaObj("LensFlareArea", *MR::getPlayerPos());
 
@@ -423,11 +427,62 @@ namespace MR {
         }
 
         LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] == pBrightObj) {
+                return;
+            }
+        }
+
         if (pDirector->mBrightObjCount == static_cast< u32 >(pDirector->mBrightObjArray.size())) {
             pDirector->mBrightObjArray.grow();
         }
 
         pDirector->mBrightObjArray[pDirector->mBrightObjCount++] = pBrightObj;
+    }
+
+    void removeBrightObj(BrightObjBase* pBrightObj) {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] != pBrightObj) {
+                continue;
+            }
+
+            const u32 last = pDirector->mBrightObjCount - 1u;
+            pDirector->mBrightObjArray[i] = pDirector->mBrightObjArray[last];
+            pDirector->mBrightObjArray[last] = nullptr;
+            pDirector->mBrightObjCount--;
+
+            if (pDirector->mSightObj == static_cast< s32 >(i)) {
+                pDirector->mSightObj = -1;
+            } else if (pDirector->mSightObj == static_cast< s32 >(last)) {
+                pDirector->mSightObj = static_cast< s32 >(i);
+            }
+            return;
+        }
+    }
+
+    void setLensFlareAreaOverride(s32 areaMask) {
+        if (areaMask < 0) {
+            return;
+        }
+
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            MR::createSceneObj(SceneObj_LensFlareDirector);
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = areaMask;
+    }
+
+    void clearLensFlareAreaOverride() {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = -1;
     }
 
     void drawLensFlareSight() {

@@ -1,5 +1,6 @@
 #include "Game/Map/NebulaFileSelectCenterStar.hpp"
 
+#include "Game/Map/NebulaFileSelectAstroBright.hpp"
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/LiveActor/PartsModel.hpp"
 #include "Game/Util/FileUtil.hpp"
@@ -54,7 +55,7 @@ namespace {
 }  // namespace
 
 NebulaFileSelectCenterStar::NebulaFileSelectCenterStar(const char* pName)
-    : LiveActor(pName), mIsLoaded(false), mSpinRad(0.0f), mBloomModel(nullptr) {
+    : LiveActor(pName), mIsLoaded(false), mSpinRad(0.0f), mLensFlareRadius(0.0f), mBloomModel(nullptr), mAstroBright(nullptr) {
     lumacore::setClass(this, lumacore::kClassId< NebulaFileSelectCenterStar >);
 }
 
@@ -71,7 +72,8 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
 
     f32 clippingRadius = 0.0f;
     MR::calcModelBoundingRadius(&clippingRadius, this);
-    MR::setClippingTypeSphere(this, clippingRadius * cScale);
+    mLensFlareRadius = clippingRadius * cScale;
+    MR::setClippingTypeSphere(this, mLensFlareRadius);
     MR::setClippingFarMax(this);
     MR::invalidateClipping(this);
 
@@ -84,6 +86,8 @@ void NebulaFileSelectCenterStar::init(const TableIter& /*rIter*/) {
     }
 
     mIsLoaded = true;
+    mAstroBright = new NebulaFileSelectAstroBright();
+    mAstroBright->attach(this, mLensFlareRadius);
     MR::connectToSceneMapObjDecoration(this);
     initNerve(GET_NERVE_ANON(NebulaFileSelectCenterStarNrvWait));
 }
@@ -98,6 +102,11 @@ void NebulaFileSelectCenterStar::appear() {
 }
 
 void NebulaFileSelectCenterStar::kill() {
+    if (mAstroBright != nullptr) {
+        delete mAstroBright;
+        mAstroBright = nullptr;
+    }
+
     if (mBloomModel != nullptr) {
         mBloomModel->kill();
         mBloomModel = nullptr;
@@ -110,6 +119,11 @@ void NebulaFileSelectCenterStar::control() {
     if (!mIsLoaded) {
         return;
     }
+
+    if (mAstroBright != nullptr) {
+        mAstroBright->syncDrawState(mPosition, mLensFlareRadius);
+    }
+
     const f32 spinStep = cSpinSpeedDeg * MR::pi() / 180.0f;
     const f32 twoPi = 2.0f * MR::pi();
     mSpinRad = MR::repeat(mSpinRad + spinStep, 0.0f, twoPi);

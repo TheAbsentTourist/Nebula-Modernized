@@ -105,10 +105,15 @@ public:
     GameTexture* mDepthKey;  // the frame's depth for the sight pass
     GameTexture* mWithoutKey;  // the frame before the flare
     GameTexture* mWithKey;  // the frame with it
+    s32 mAreaOverride;  // when non-negative, checkArea uses this instead of LensFlareArea (-1 = normal)
 };
 
 namespace MR {
     void addBrightObj(BrightObjBase* pBrightObj);
+    void removeBrightObj(BrightObjBase* pBrightObj);
+    // When non-negative, LensFlareDirector::checkArea uses this mask instead of a LensFlareArea (file select AstroCore).
+    void setLensFlareAreaOverride(s32 areaMask);
+    void clearLensFlareAreaOverride();
     // After the scene, while its depth stands: the sight pass of the flare (LensFlareDirector::drawSight).
     void drawLensFlareSight();
     // Around the flare's models: the frame before them is kept, and they are mixed into it by the sight's share.
