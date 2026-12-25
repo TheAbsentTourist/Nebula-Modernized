@@ -52,7 +52,7 @@ namespace {
                 }
             }
         }
-        for (Ui::Pane* pChild : pPane->GetChildList()) {
+        for (const Ui::Pane* pChild : pPane->GetChildList()) {
             unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY);
         }
     }
