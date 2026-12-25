@@ -87,7 +87,7 @@ namespace {
                     if (shoulders) {
                         addShoulderTag(prompt, square != 0);
                     } else {
-                        appendSpaceKeyIcon(prompt, NebulaIcons::keyCode(NEBULA_KEY_SPACE));
+                        NebulaTitleStart::appendSpaceKeyIcon(prompt, NebulaIcons::keyCode(NEBULA_KEY_SPACE));
                     }
                     square++;
                 } else {
