@@ -1547,6 +1547,23 @@ void test_defaults_and_migration() {
                     {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
                "version-9 migration sets JumpBack to Escape");
     }
+    // Version 8 with JumpBack explicitly unset and B on LShift only (common live ini).
+    {
+        ControlsConfig v8 = default_controls_config();
+        v8.table(ControlScheme::Keyboard)[GameInput::JumpBack] = {};
+        v8.table(ControlScheme::Keyboard)[GameInput::B] = {};
+        v8.table(ControlScheme::Keyboard)[GameInput::B][0] =
+            InputSource{SourceKind::Key, static_cast<std::uint8_t>(VK_LSHIFT)};
+        expect(migrate_legacy_controls(v8, 8u) > 0u, "version-8 None JumpBack migrates to Escape");
+        expect(only(v8.table(ControlScheme::Keyboard)[GameInput::JumpBack],
+                    {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
+               "version-8 migration sets JumpBack to Escape");
+        const ButtonIconSpec menu = button_icon_spec(ButtonIconStyle::Keyboard,
+                                                     v8.table(ControlScheme::Keyboard), true);
+        expect(menu.glyphs[static_cast<std::size_t>(ButtonIcon::B)] == ButtonGlyph::Key &&
+                   menu.places[static_cast<std::size_t>(ButtonIcon::B)] == *key_icon(InputSource{SourceKind::Key, VK_ESCAPE}),
+               "menu B icon is Esc when B stays on LShift");
+    }
 }
 
 std::string bindings_text(ControlScheme scheme, GameInput target) {

@@ -614,17 +614,28 @@ void keyboard_menu_back_escape() {
     constexpr std::uint8_t kEscape = 0x1Bu;
     frame.keyboard_levels.set_key(kEscape, true);
     auto result = engine.sample(frame, host);
-    check(result.input.buttons.b, "Escape backs out of menus on keyboard");
+    check(result.input.buttons.b, "Menu + Escape -> buttons.b");
     frame.keyboard_levels.set_key(kEscape, false);
     frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
     host.advance();
     result = engine.sample(frame, host);
-    check(!result.input.buttons.b, "Shift no longer backs out of menus on keyboard");
+    check(!result.input.buttons.b, "Menu + LShift -> buttons.b false");
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), false);
+    frame.keyboard_levels.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Menu + right mouse (bound to B) -> buttons.b");
+    frame.keyboard_levels.mouse = 0;
     frame.context = PlayContext::Play;
+    frame.keyboard_levels.set_key(kEscape, true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.a && !result.input.buttons.b, "Play + Escape -> no jump and no back");
+    frame.keyboard_levels.set_key(kEscape, false);
     frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
     host.advance();
     result = engine.sample(frame, host);
-    check(result.input.buttons.b, "Shift still shoots Star Bits in play");
+    check(result.input.buttons.b, "Play + LShift -> buttons.b (Star Bits)");
 }
 
 int main() {
