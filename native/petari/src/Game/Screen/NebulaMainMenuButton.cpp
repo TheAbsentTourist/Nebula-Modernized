@@ -17,7 +17,7 @@
 #include <cstring>
 #include <nebula_cooked_texture.h>
 #include "Game/System/LumaCore.hpp"
-#include "Game/Screen/NebulaGitHubOctocat.inc"
+#include "NebulaGitHubOctocat.inc"
 
 namespace {
     const char cStackLayoutName[] = "NebulaMainMenuButton";
@@ -136,16 +136,13 @@ namespace {
             mRoom = room;
             nebula_texture_init(mRecord, kSide, kSide, 1u, NEBULA_TEXTURE_RGBA8, 0u);
             u8* pTexels = mRecord + NEBULA_TEXTURE_HEADER;
-            static const u8 kCharcoalR = 31u;
-            static const u8 kCharcoalG = 35u;
-            static const u8 kCharcoalB = 40u;
             for (u32 py = 0; py < kSide; py++) {
                 for (u32 px = 0; px < kSide; px++) {
                     const u8 alpha = kGitHubOctocatAlpha[py * kSide + px];
                     u8* pOut = pTexels + (py * kSide + px) * 4u;
-                    pOut[0] = kCharcoalR;
-                    pOut[1] = kCharcoalG;
-                    pOut[2] = kCharcoalB;
+                    pOut[0] = alpha;
+                    pOut[1] = alpha;
+                    pOut[2] = alpha;
                     pOut[3] = alpha;
                 }
             }
@@ -233,7 +230,7 @@ void NebulaMainMenuButton::layoutGitHubChrome(f32 diameter) {
         mCircleFace->SetVisible(true);
     }
     if (mGitHubMark != nullptr) {
-        const f32 mark = diameter * 0.46f;
+        const f32 mark = diameter * 0.64f;
         mGitHubMark->mSize = Ui::Size(mark, mark);
         mGitHubMark->mTranslate.set(0.0f, 0.0f, 0.0f);
         mGitHubMark->SetVisible(true);
@@ -279,10 +276,9 @@ f32 NebulaMainMenuButton::pillHeight() const {
     return pMiddle->mSize.height * pPicture->mScale.y * pStart->mScale.y;
 }
 
-f32 NebulaMainMenuButton::labelMiddleWidth(f32 scale) const {
-    Ui::Pane* pPicture = MR::getPane(this, "PicSButton");
+f32 NebulaMainMenuButton::labelMiddleWidth(f32 /*scale*/) const {
     Ui::Pane* pTextParent = MR::getPane(this, "StartButtonTxt");
-    if (pPicture == nullptr || pTextParent == nullptr) {
+    if (pTextParent == nullptr) {
         return 0.0f;
     }
     Ui::TextBox* pLabel = nullptr;
@@ -295,12 +291,8 @@ f32 NebulaMainMenuButton::labelMiddleWidth(f32 scale) const {
     if (pLabel == nullptr) {
         return 0.0f;
     }
-    const f32 pictureScale = pPicture->mScale.x * scale;
-    if (!(pictureScale > 0.0f)) {
-        return 0.0f;
-    }
     const Ui::Rect rect = pLabel->GetTextDrawRect();
-    return (rect.right - rect.left) / pictureScale;
+    return rect.right - rect.left;
 }
 
 void NebulaMainMenuButton::layOutStackAt(const Vec2f& rCentre, f32 uniformMiddleWidth, f32 scale) {
@@ -331,15 +323,15 @@ void NebulaMainMenuButton::layOutGitHubCorner(f32 diameter) {
     const f32 startX = pStart->mTranslate.x;
     const f32 startY = pStart->mTranslate.y;
     const f32 inset = pRoot->mSize.height * 0.5f + startY - height * 0.5f;
-    const f32 scale = diameter / 48.0f;
     layoutGitHubChrome(diameter);
     if (pBound != nullptr) {
         pBound->mSize.width = diameter;
+        pBound->mSize.height = diameter;
     }
-    pStart->mScale.set(scale, scale);
+    pStart->mScale.set(1.0f, 1.0f);
     pStart->mTranslate.y = -pRoot->mSize.height * 0.5f + inset + diameter * 0.5f;
     pStart->mTranslate.x = startX;
-    pButton->mTranslate.x = (pRoot->mSize.width * 0.5f - inset - startX) / scale;
+    pButton->mTranslate.x = pRoot->mSize.width * 0.5f - inset - startX;
 }
 
 void NebulaMainMenuButton::appearButton() {
