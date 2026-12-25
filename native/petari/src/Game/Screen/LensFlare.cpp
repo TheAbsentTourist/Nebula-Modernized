@@ -47,6 +47,9 @@ namespace {
     };
     SightDrawn sSight = {0u, 0u, false};
 
+    // Negative: use LensFlareArea; otherwise ring/glow/line flags (same as arg -1 → 0xFFFF).
+    s32 sAreaOverride = -1;
+
     bool isModelShown(const LensFlareModel* pModel) {
         return !MR::isDead(pModel) && !MR::isHiddenModel(pModel);
     }
@@ -250,6 +253,10 @@ void LensFlareDirector::pauseOff() {
 }
 
 s32 LensFlareDirector::checkArea() {
+    if (::sAreaOverride >= 0) {
+        return ::sAreaOverride;
+    }
+
     s32 area = 0;
     AreaObj* pAreaObj = MR::getAreaObj("LensFlareArea", *MR::getPlayerPos());
 
@@ -423,11 +430,50 @@ namespace MR {
         }
 
         LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] == pBrightObj) {
+                return;
+            }
+        }
+
         if (pDirector->mBrightObjCount == static_cast< u32 >(pDirector->mBrightObjArray.size())) {
             pDirector->mBrightObjArray.grow();
         }
 
         pDirector->mBrightObjArray[pDirector->mBrightObjCount++] = pBrightObj;
+    }
+
+    void removeBrightObj(BrightObjBase* pBrightObj) {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] != pBrightObj) {
+                continue;
+            }
+
+            const u32 last = pDirector->mBrightObjCount - 1u;
+            pDirector->mBrightObjArray[i] = pDirector->mBrightObjArray[last];
+            pDirector->mBrightObjArray[last] = nullptr;
+            pDirector->mBrightObjCount--;
+
+            if (pDirector->mSightObj == static_cast< s32 >(i)) {
+                pDirector->mSightObj = -1;
+            } else if (pDirector->mSightObj == static_cast< s32 >(last)) {
+                pDirector->mSightObj = static_cast< s32 >(i);
+            }
+            return;
+        }
+    }
+
+    void setLensFlareAreaOverride(s32 areaMask) {
+        ::sAreaOverride = areaMask;
+    }
+
+    void clearLensFlareAreaOverride() {
+        ::sAreaOverride = -1;
     }
 
     void drawLensFlareSight() {

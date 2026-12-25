@@ -7,7 +7,9 @@
 #include "Game/Screen/NebulaFileSelectButton.hpp"
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
+#include "Game/Screen/LensFlare.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Util/ScreenUtil.hpp"
 #include <galaxy/file_select_ring.h>
 
 namespace {
@@ -131,6 +133,7 @@ void createCenterStar(FileSelector* /*pSelector*/) {
 }
 
 void destroyCenterStar(FileSelector* /*pSelector*/) {
+    MR::clearLensFlareAreaOverride();
     if (sRing.mCenterStar != nullptr) {
         sRing.mCenterStar->kill();
         sRing.mCenterStar = nullptr;
@@ -145,6 +148,8 @@ void onAppear(FileSelector* pSelector) {
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
         sRing.mCenterStar->appear();
         syncCenterStarHeight(pSelector, 0.0f);
+        MR::setLensFlareAreaOverride(0xFFFF);
+        MR::pauseOffLensFlare();
     }
 }
 

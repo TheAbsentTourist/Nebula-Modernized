@@ -2,6 +2,7 @@
 
 #include "Game/LiveActor/LiveActor.hpp"
 
+class NebulaFileSelectAstroBright;
 class PartsModel;
 
 // Comet Observatory AstroCore at the centre of the file-select planet ring.
@@ -23,5 +24,7 @@ public:
 private:
     bool mIsLoaded;
     f32 mSpinRad;
+    f32 mLensFlareRadius;
     PartsModel* mBloomModel;
+    NebulaFileSelectAstroBright* mAstroBright;
 };
