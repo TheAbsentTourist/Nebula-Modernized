@@ -11,15 +11,16 @@ inline constexpr float kTwoPi = 2.0f * kPi;
 inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
 
 // Azimuth (radians) for a slot on an evenly spaced ring; `animated_focus` may be fractional while the ring spins.
+// Negative sweep: +1 slot index moves clockwise on +X (screen-right) from the bottom/front anchor at pi/2.
 inline float slot_azimuth_rad(int slot_index, float animated_focus, int slot_count) noexcept {
     if (slot_count <= 0) {
         return kBottomSlotAzimuthRad;
     }
     const float index = static_cast<float>(slot_index) - animated_focus;
-    return kBottomSlotAzimuthRad + kTwoPi * index / static_cast<float>(slot_count);
+    return kBottomSlotAzimuthRad - kTwoPi * index / static_cast<float>(slot_count);
 }
 
-// Shortest signed slot delta in [-slot_count/2, slot_count/2] (positive = one step to the right around the ring).
+// Shortest signed slot delta in [-slot_count/2, slot_count/2] (positive = increasing slot index).
 inline int shortest_slot_delta(int from_slot, int to_slot, int slot_count) noexcept {
     if (slot_count <= 0) {
         return 0;
@@ -83,10 +84,31 @@ inline float normalize_animated_focus(float animated_focus, int slot_count) noex
     return static_cast<float>(normalize_slot(round_to_int(animated_focus), slot_count));
 }
 
-// Plane position before the file-select scene tilt is applied.
+// Flat horizontal ring in the XZ plane (equal X/Z scale — a true circle, not an ellipse).
 inline void ring_plane_position(float radius, float azimuth_rad, float& x, float& z) noexcept {
     x = radius * std::cos(azimuth_rad);
     z = radius * std::sin(azimuth_rad);
+}
+
+inline float slot_radius_in_xz(float x, float z) noexcept {
+    return std::sqrt(x * x + z * z);
+}
+
+// World-space +X used for screen-left/right tests (camera sits on +Z with a slight +X offset in file select).
+inline float slot_screen_x(float radius, float azimuth_rad) noexcept {
+    float x = 0.0f;
+    float z = 0.0f;
+    ring_plane_position(radius, azimuth_rad, x, z);
+    return x;
+}
+
+// Pad/stick delta that moves focus to the planet visually to the right (+X on screen).
+inline int pad_delta_for_screen_right() noexcept {
+    return 1;
+}
+
+inline int pad_delta_for_screen_left() noexcept {
+    return -1;
 }
 
 // Smooth step in [0, 1] for ring rotation (quadratic ease in-out).

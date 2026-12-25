@@ -28,5 +28,6 @@ void snapFocusToItem(FileSelector* pSelector, const FileSelectItem* pItem);
 bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press, const void* pFocusBeforePress);
 
 void syncCenterStarHeight(FileSelector* pSelector, f32 verticalOffset);
+void syncCenterStarObservatoryStage(FileSelector* pSelector);
 NebulaFileSelectCenterStar* centerStar(const FileSelector* pSelector);
 };  // namespace NebulaFileSelectRing
