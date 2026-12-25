@@ -1,6 +1,6 @@
 #pragma once
 
-#include <revolution/types.h>
+#include <nebula_types.h>
 
 // Nebula-Modernized: file-select slot number circle badges (FileSelectNumber / layout FileNumber).
 namespace NebulaFileSelectNumberScale {
