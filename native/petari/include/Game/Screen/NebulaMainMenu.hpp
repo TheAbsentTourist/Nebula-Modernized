@@ -4,9 +4,7 @@
 
 class FileSelector;
 class NebulaMainMenuButton;
-namespace TitleSequenceProductSub {
-    class LogoLayout;
-}  // namespace TitleSequenceProductSub
+#include "Game/Screen/TitleSequenceProduct.hpp"
 
 namespace NebulaMainMenuDetail {
 // Main-menu title logo: reapplies measured placement after layout animation each frame.
