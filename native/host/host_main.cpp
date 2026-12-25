@@ -4255,6 +4255,12 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 150u;
 #endif
+    case NEBULA_OPTION_POINTER_REST_PRESENT_MILLI:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::host::live_pointer_rest_present_milli();
+#else
+        return 1000u;
+#endif
     default:
         return 0;
     }

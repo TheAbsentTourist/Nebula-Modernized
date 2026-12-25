@@ -76,6 +76,24 @@ inline constexpr float kDefaultPointerHideRadius = 0.12f;
 
 // One second: hide an idle controller pointer quickly while tremor stays inside the radius.
 inline constexpr float kDefaultPointerHideSeconds = 1.0f;
+// Idle rest-hide visual: alpha and scale follow `present` (0..1). Fades out over kPointerRestFadeOutSeconds once
+// rest-hide turns the pointer off; fades in over kPointerRestFadeInSeconds when it shows again.
+inline constexpr float kPointerRestFadeOutSeconds = 0.25f;
+inline constexpr float kPointerRestFadeInSeconds = 0.1f;
+
+struct PointerRestHideVisual {
+    float present = 1.0f;
+    // `pointer_wanted`: the pointer would be on without rest-hide (see live_controls_engine). `rest_hidden`: after
+    // PointerRestHide::update. When `active` is false (not a controller with rest-hide enabled), present snaps to 1.
+    float step(float dt_seconds, bool active, bool pointer_wanted, bool rest_hidden) noexcept;
+
+private:
+    float fade_start_ = 1.0f;
+    float fade_target_ = 1.0f;
+    float fade_elapsed_ = 0.0f;
+    float fade_duration_ = 0.0f;
+};
+
 struct PointerRestHide {
     bool hidden = false;
     bool anchored = false;

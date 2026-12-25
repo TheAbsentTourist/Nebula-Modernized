@@ -97,6 +97,54 @@ StickVector stick_pointer_velocity(StickVector stick, float speed) noexcept {
     return {stick.x * scale, stick.y * scale};
 }
 
+namespace {
+float ease_out_quad(float unit) noexcept {
+    unit = std::clamp(unit, 0.0f, 1.0f);
+    const float t = 1.0f - unit;
+    return 1.0f - t * t;
+}
+}  // namespace
+
+float PointerRestHideVisual::step(float dt_seconds, bool active, bool pointer_wanted,
+                                  bool rest_hidden) noexcept {
+    if (!active) {
+        present = 1.0f;
+        fade_start_ = 1.0f;
+        fade_target_ = 1.0f;
+        fade_elapsed_ = 0.0f;
+        fade_duration_ = 0.0f;
+        return present;
+    }
+    const float target = pointer_wanted && !rest_hidden ? 1.0f : 0.0f;
+    const float dt = std::isfinite(dt_seconds) ? std::clamp(dt_seconds, 0.0f, 0.05f) : 0.0f;
+    if (dt <= 0.0f) {
+        return present;
+    }
+    if (fade_target_ != target) {
+        fade_start_ = present;
+        fade_target_ = target;
+        fade_elapsed_ = 0.0f;
+        fade_duration_ =
+            target >= fade_start_ ? kPointerRestFadeInSeconds : kPointerRestFadeOutSeconds;
+    }
+    if (fade_duration_ <= 0.0f) {
+        present = fade_target_;
+        return present;
+    }
+    fade_elapsed_ += dt;
+    const float unit = std::min(1.0f, fade_elapsed_ / fade_duration_);
+    present = fade_start_ + (fade_target_ - fade_start_) * ease_out_quad(unit);
+    if (unit >= 1.0f) {
+        present = fade_target_;
+    }
+    if (present <= 0.0f) {
+        present = 0.0f;
+    } else if (present >= 1.0f) {
+        present = 1.0f;
+    }
+    return present;
+}
+
 bool PointerRestHide::update(float x, float y, std::uint64_t now_us, bool controller_owned,
                              bool reveal, bool latch, float hide_seconds, float radius) noexcept {
     if (!std::isfinite(x) || !std::isfinite(y)) {

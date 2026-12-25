@@ -9,6 +9,7 @@
 #include "Game/Screen/StarPointerCommandStream.hpp"
 #include "Game/Screen/StarPointerController.hpp"
 #include "Game/Screen/StarPointerDirector.hpp"
+#include "Game/Screen/NebulaPointerRestPresent.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/System/PlayerInputs.hpp"
 #include "Game/System/InputPointer.hpp"
@@ -475,6 +476,9 @@ void StarPointerLayout::exeOutScreen() {
 }
 
 void StarPointerLayout::hideAll() {
+    if (mPadChannel == PLAYER_1) {
+        NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
+    }
     hideBlur();
     mCommandStream->hide();
     if (mPadChannel == PLAYER_1) {
@@ -684,7 +688,7 @@ void StarPointerLayout::control() {
     }
 
     if (isNerve(GET_NERVE(StarPointerLayout, HostTypeNrvInvalidate)) || isNerve(GET_NERVE(StarPointerLayout, HostTypeNrvInvalidateWait))) {
-        if (MR::isStarPointerInScreen(mPadChannel)) {
+        if (MR::isStarPointerInScreen(mPadChannel) || NebulaPointerRestPresent::layoutVisible(mPadChannel)) {
             setNerve(GET_NERVE(StarPointerLayout, HostTypeNrvWait));
         } else {
             hideAll();
@@ -694,7 +698,7 @@ void StarPointerLayout::control() {
         return;
     }
 
-    if (!MR::isStarPointerInScreen(mPadChannel)) {
+    if (!MR::isStarPointerInScreen(mPadChannel) && !NebulaPointerRestPresent::layoutVisible(mPadChannel)) {
         StarPointerController* controller = StarPointerFunction::getStarPointerDirector()->getStarPointerController(mPadChannel);
         if (!isNerve(GET_NERVE(StarPointerLayout, HostTypeNrvOutScreen)) && !isNerve(GET_NERVE(StarPointerLayout, HostTypeNrvHide)) &&
             !isNerve(GET_NERVE(StarPointerLayout, HostTypeNrvHideImmediately))) {
@@ -719,6 +723,19 @@ void StarPointerLayout::control() {
         }
     }
 
+    if (NebulaPointerRestPresent::layoutVisible(mPadChannel)) {
+        NebulaPointerRestPresent::applyVisual(this, mHandPointerPane, mStarPointerPane);
+        setPosition();
+        return;
+    }
+
+    if (mPadChannel == PLAYER_1) {
+        if (NebulaPointerRestPresent::isFading(mPadChannel)) {
+            NebulaPointerRestPresent::applyVisual(this, mHandPointerPane, mStarPointerPane);
+        } else {
+            NebulaPointerRestPresent::clearVisual(this, mHandPointerPane, mStarPointerPane);
+        }
+    }
 
     if (mPadChannel == PLAYER_2) {
         MR::startAnim(this, "Transparency", 1);

@@ -190,6 +190,8 @@ struct WiiRemoteState {
 [[nodiscard]] galaxy::input::PointerSource live_pointer_owner() noexcept;
 // Whether orbit menu inject may force the Star Pointer cursor (matches live_controls pointer_on).
 [[nodiscard]] bool live_menu_pointer_cursor() noexcept;
+// Controller idle rest-hide draw strength (0..1000). 1000 when full strength or rest-hide is off.
+[[nodiscard]] std::uint32_t live_pointer_rest_present_milli() noexcept;
 [[nodiscard]] bool live_steam_touch_pointer() noexcept;
 // Player 2 (co-star mode), as of the last native_game_input: false while nobody plays it.
 [[nodiscard]] bool native_game_co_star(galaxy::input::PlayerInput* input) noexcept;

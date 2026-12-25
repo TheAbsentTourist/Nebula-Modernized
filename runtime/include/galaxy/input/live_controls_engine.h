@@ -129,6 +129,8 @@ struct LiveControlsResult {
     bool orbit_pad_mouse_left = false;
     // Steam trackpad touch cursor: pointer on from touch in play (orbit inject).
     bool steam_touch_pointer = false;
+    // Controller idle rest-hide visual (0..1), for the game draw while pointer_on may already be off.
+    float pointer_rest_present = 1.0f;
 };
 class LiveControlsEngine {
 public:
@@ -158,6 +160,7 @@ private:
     std::uint64_t s_pointer_clock_us = 0u;
     galaxy::input::RecenterHold s_recenter{};
     galaxy::input::PointerRestHide s_rest_hide{};
+    galaxy::input::PointerRestHideVisual s_rest_hide_visual{};
     galaxy::input::MouseRestHide s_mouse_rest_hide{};
     galaxy::input::tilt::Tilt s_tilt{};
     bool s_previous_shake = false;

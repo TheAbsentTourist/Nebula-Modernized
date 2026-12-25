@@ -96,6 +96,7 @@ static std::atomic<std::uint8_t> g_live_pointer_owner{
     static_cast<std::uint8_t>(galaxy::input::PointerSource::None)};
 static std::atomic<bool> g_live_menu_pointer_cursor{true};
 static std::atomic<bool> g_live_steam_touch_pointer{false};
+static std::atomic<std::uint32_t> g_live_pointer_rest_present_milli{1000u};
 
 // An armed capture holds the scheme as 1 + scheme in its low byte and the
 // device slot above it.
@@ -1314,6 +1315,9 @@ galaxy::input::PlayerInput build_live_input(
     g_live_pointer_owner.store(static_cast<std::uint8_t>(result.pointer_owner), std::memory_order_release);
     g_live_menu_pointer_cursor.store(result.menu_pointer_cursor, std::memory_order_release);
     g_live_steam_touch_pointer.store(result.steam_touch_pointer, std::memory_order_release);
+    const auto present_milli = static_cast<std::uint32_t>(
+        std::lround(std::clamp(result.pointer_rest_present, 0.0f, 1.0f) * 1000.0f));
+    g_live_pointer_rest_present_milli.store(present_milli, std::memory_order_release);
     hold_mouse_for_look(focused_window,
                         result.mouse_look && window_focused &&
                             !galaxy::render::native_settings_overlay_visible());
@@ -1370,6 +1374,10 @@ bool live_menu_pointer_cursor() noexcept {
 
 bool live_steam_touch_pointer() noexcept {
     return g_live_steam_touch_pointer.load(std::memory_order_acquire);
+}
+
+std::uint32_t live_pointer_rest_present_milli() noexcept {
+    return g_live_pointer_rest_present_milli.load(std::memory_order_acquire);
 }
 
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept {
