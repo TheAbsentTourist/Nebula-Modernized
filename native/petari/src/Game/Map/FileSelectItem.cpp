@@ -22,6 +22,7 @@
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Util/StarPointerUtil.hpp"
 #include "Game/System/LumaCore.hpp"
+#include <galaxy/file_select_ring.h>
 
 namespace {
     // The icon's size ease lasts half a second.
@@ -343,12 +344,17 @@ void FileSelectItem::control() {
     updatePointing();
     updateRotate();
 
+    const Vec3f cameraPosition = MR::getCamPos();
+    const f32 spinYaw = mRotation.y;
+    const galaxy::file_select_ring::ItemFaceCameraEulerDeg face = galaxy::file_select_ring::item_face_camera_euler_deg(
+        mPosition.x, mPosition.y, mPosition.z, cameraPosition.x, cameraPosition.y, cameraPosition.z, spinYaw);
+    mRotation.x = face.pitch_x_deg;
+    mRotation.y = face.yaw_y_deg;
+    mRotation.z = 0.0f;
+
     Pos3f mtx;
-    if (mRotation.x == 0.0f && mRotation.z == 0.0f) {
-        MR::makeMtxTransRotateY(mtx, this);
-    } else {
-        MR::makeMtxTR(mtx, this);
-    }
+    MR::makeMtxTR(mtx, this);
+    mRotation.y = spinYaw;
 
     Vec3f yDir;
     mtx.getYDir(yDir);

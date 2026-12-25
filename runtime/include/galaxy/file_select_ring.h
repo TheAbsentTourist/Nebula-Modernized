@@ -11,13 +11,13 @@ inline constexpr float kTwoPi = 2.0f * kPi;
 inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
 
 // Azimuth (radians) for a slot on an evenly spaced ring; `animated_focus` may be fractional while the ring spins.
-// Negative sweep: +1 slot index moves clockwise on +X (screen-right) from the bottom/front anchor at pi/2.
+// Positive sweep (clockwise from +Y): +1 slot index moves toward -X (screen-left) from the front anchor at pi/2.
 inline float slot_azimuth_rad(int slot_index, float animated_focus, int slot_count) noexcept {
     if (slot_count <= 0) {
         return kBottomSlotAzimuthRad;
     }
     const float index = static_cast<float>(slot_index) - animated_focus;
-    return kBottomSlotAzimuthRad - kTwoPi * index / static_cast<float>(slot_count);
+    return kBottomSlotAzimuthRad + kTwoPi * index / static_cast<float>(slot_count);
 }
 
 // Shortest signed slot delta in [-slot_count/2, slot_count/2] (positive = increasing slot index).
@@ -104,11 +104,34 @@ inline float slot_screen_x(float radius, float azimuth_rad) noexcept {
 
 // Pad/stick delta that moves focus to the planet visually to the right (+X on screen).
 inline int pad_delta_for_screen_right() noexcept {
-    return 1;
+    return -1;
 }
 
 inline int pad_delta_for_screen_left() noexcept {
-    return -1;
+    return 1;
+}
+
+inline constexpr float kRadToDeg = 180.0f / kPi;
+
+// Pitch (X) and yaw (Y) in degrees so a file-select item at world position faces the given camera eye.
+// `spin_yaw_deg` is additive user spin about the item's local up (pointer drag).
+struct ItemFaceCameraEulerDeg {
+    float pitch_x_deg = 0.0f;
+    float yaw_y_deg = 0.0f;
+};
+
+inline ItemFaceCameraEulerDeg item_face_camera_euler_deg(float item_x, float item_y, float item_z, float camera_x, float camera_y,
+                                                         float camera_z, float spin_yaw_deg = 0.0f) noexcept {
+    const float dx = camera_x - item_x;
+    const float dy = camera_y - item_y;
+    const float dz = camera_z - item_z;
+    const float horizontal = std::sqrt(dx * dx + dz * dz);
+    const float yaw_rad = std::atan2(dx, dz);
+    const float pitch_rad = -std::atan2(dy, horizontal > 1.0e-6f ? horizontal : 1.0e-6f);
+    ItemFaceCameraEulerDeg out;
+    out.pitch_x_deg = pitch_rad * kRadToDeg;
+    out.yaw_y_deg = yaw_rad * kRadToDeg + spin_yaw_deg;
+    return out;
 }
 
 // Smooth step in [0, 1] for ring rotation (quadratic ease in-out).
