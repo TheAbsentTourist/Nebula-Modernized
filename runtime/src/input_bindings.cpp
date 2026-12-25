@@ -343,6 +343,7 @@ BindingTable legacy_binding_table(ControlScheme scheme) {
     if (scheme == ControlScheme::Keyboard) {
         set(table, T::A, {key(keys::SPACE), key(keys::RETURN), mouse(MouseButton::Left)});
         set(table, T::B, {key(keys::LSHIFT), key(keys::RSHIFT), mouse(MouseButton::Right)});
+        set(table, T::JumpBack, {key(keys::ESCAPE)});
         set(table, T::One, {key('1'), key(keys::NUMPAD1)});
         set(table, T::Two, {key('2'), key(keys::NUMPAD2)});
         set(table, T::Plus, {key(keys::OEM_PLUS), key('P')});
@@ -578,6 +579,20 @@ unsigned migrate_legacy_controls(ControlsConfig& config, unsigned version) noexc
             current_tuning.pointer_hide_seconds != kVersion8PointerHideSeconds) {
             tuning.pointer_hide_seconds = current_tuning.pointer_hide_seconds;
             ++changed;
+        }
+        if (version < 10u && scheme == ControlScheme::Keyboard) {
+            TargetBindings& jump_back = config.tables[s].targets[static_cast<std::size_t>(GameInput::JumpBack)];
+            bool empty = true;
+            for (const InputSource& source : jump_back) {
+                if (!source.empty()) {
+                    empty = false;
+                    break;
+                }
+            }
+            if (empty) {
+                jump_back = current.targets[static_cast<std::size_t>(GameInput::JumpBack)];
+                ++changed;
+            }
         }
     }
     return changed;
@@ -1286,8 +1301,8 @@ namespace {
 
 // The keyboard's icons: each game button's input as the player reaches for it there (B's in menus JumpBack's first),
 // HOME's, and the Control Pad's four keys. A in menus and B everywhere show their first mouse button where they have one
-// (the pointer chooses in menus; B shoots Star Bits where the pointer aims: Space and the left click are both A, Shift
-// and the right click both B); every other icon, and A in play, its first key, else its first mouse button.
+// (the pointer chooses in menus; B shoots Star Bits where the pointer aims: Space and the left click are both A, Escape
+// backs out and the right click is still B); every other icon, and A in play, its first key, else its first mouse button.
 ButtonIconSpec keyboard_icon_spec(const BindingTable& table, bool menu) noexcept {
     ButtonIconSpec spec;
     spec.style = ButtonIconStyle::Keyboard;

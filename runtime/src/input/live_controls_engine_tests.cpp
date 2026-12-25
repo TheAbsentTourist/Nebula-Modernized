@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/input/key_codes.h"
 #include "galaxy/input/live_controls_engine.h"
 #include "galaxy/luma_input_service.h"
 #include "galaxy/runtime_settings.h"
@@ -601,11 +602,48 @@ void no_look_no_host_work() {
     for (int i = 0; i < 10; ++i) { host.advance(); (void)engine.sample(frame, host); }
     check(host.looks == 0, "with no look, the host's look motion is never asked");
 }
+
+void keyboard_menu_back_escape() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LiveControlsFrame frame{config};
+    frame.use_keyboard = true;
+    frame.window_focused = true;
+    frame.context = PlayContext::Menu;
+    constexpr std::uint8_t kEscape = 0x1Bu;
+    frame.keyboard_levels.set_key(kEscape, true);
+    auto result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Menu + Escape -> buttons.b");
+    frame.keyboard_levels.set_key(kEscape, false);
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.b, "Menu + LShift -> buttons.b false");
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), false);
+    frame.keyboard_levels.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Menu + right mouse (bound to B) -> buttons.b");
+    frame.keyboard_levels.mouse = 0;
+    frame.context = PlayContext::Play;
+    frame.keyboard_levels.set_key(kEscape, true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.a && !result.input.buttons.b, "Play + Escape -> no jump and no back");
+    frame.keyboard_levels.set_key(kEscape, false);
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Play + LShift -> buttons.b (Star Bits)");
+}
+
 int main() {
     try {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
         steam_trackpad_shoulder_buttons();
         no_look_no_host_work();
+        keyboard_menu_back_escape();
         file_select_stick_hides_after_idle();
         play_stick_hides_after_idle();
         controller_idle_rest_fades_visually();

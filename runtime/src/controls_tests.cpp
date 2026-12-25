@@ -264,8 +264,8 @@ void test_evaluation() {
 
     const KeyList keys = referenced_keys(config.table(ControlScheme::Keyboard));
     const KeyList positions = referenced_key_positions(config.table(ControlScheme::Keyboard));
-    expect(keys.count + positions.count == 32u && positions.count == 13u,
-           "default keyboard map keeps its 32 inputs across logical keys and physical positions");
+    expect(keys.count + positions.count == 33u && positions.count == 13u,
+           "default keyboard map keeps its 33 inputs across logical keys and physical positions");
 }
 
 void test_chord_and_capture() {
@@ -1538,6 +1538,32 @@ void test_defaults_and_migration() {
     expect(v2.table(ControlScheme::SwitchPro)[GameInput::Shake][0] == InputSource{SourceKind::Button, pad::kNorthBit} &&
                v2.table(ControlScheme::SwitchPro)[GameInput::Shake][1].empty(),
            "a changed version-2 binding stays");
+    // Version 9 keyboard: unset JumpBack picks up Escape for menu back.
+    {
+        ControlsConfig v9 = default_controls_config();
+        v9.table(ControlScheme::Keyboard)[GameInput::JumpBack] = {};
+        expect(migrate_legacy_controls(v9, 9u) > 0u, "version-9 keyboard picks up Escape for JumpBack");
+        expect(only(v9.table(ControlScheme::Keyboard)[GameInput::JumpBack],
+                    {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
+               "version-9 migration sets JumpBack to Escape");
+    }
+    // Version 8 with JumpBack explicitly unset and B on LShift only (common live ini).
+    {
+        ControlsConfig v8 = default_controls_config();
+        v8.table(ControlScheme::Keyboard)[GameInput::JumpBack] = {};
+        v8.table(ControlScheme::Keyboard)[GameInput::B] = {};
+        v8.table(ControlScheme::Keyboard)[GameInput::B][0] =
+            InputSource{SourceKind::Key, static_cast<std::uint8_t>(VK_LSHIFT)};
+        expect(migrate_legacy_controls(v8, 8u) > 0u, "version-8 None JumpBack migrates to Escape");
+        expect(only(v8.table(ControlScheme::Keyboard)[GameInput::JumpBack],
+                    {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
+               "version-8 migration sets JumpBack to Escape");
+        const ButtonIconSpec menu = button_icon_spec(ButtonIconStyle::Keyboard,
+                                                     v8.table(ControlScheme::Keyboard), true);
+        expect(menu.glyphs[static_cast<std::size_t>(ButtonIcon::B)] == ButtonGlyph::Key &&
+                   menu.places[static_cast<std::size_t>(ButtonIcon::B)] == *key_icon(InputSource{SourceKind::Key, VK_ESCAPE}),
+               "menu B icon is Esc when B stays on LShift");
+    }
 }
 
 std::string bindings_text(ControlScheme scheme, GameInput target) {
@@ -1915,7 +1941,11 @@ void test_keyboard_icons() {
            "the Control Pad is the arrows");
     const ButtonIconSpec menu = button_icon_spec(ButtonIconStyle::Keyboard, keyboard, true);
     expect(icon(menu, ButtonIcon::A) == Glyph{ButtonGlyph::Key, kKeyIconMouseLeft}, "in menus A is the left click");
-    expect(icon(menu, ButtonIcon::B) == Glyph{ButtonGlyph::Key, kKeyIconMouseLeft + 1u}, "and B the right click");
+    expect(icon(menu, ButtonIcon::B) == Glyph{ButtonGlyph::Key, *key(VK_ESCAPE)},
+           "in menus B is Escape (JumpBack), not Shift");
+    expect(keyboard[GameInput::JumpBack][0] == InputSource{SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)} &&
+               keyboard[GameInput::JumpBack][1].empty(),
+           "keyboard JumpBack defaults to Escape");
 
     BindingTable keys_only = keyboard;
     keys_only[GameInput::A] = {};

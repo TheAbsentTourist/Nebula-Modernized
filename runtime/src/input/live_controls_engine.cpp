@@ -355,11 +355,27 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     snapshot.buttons.one = held(GameInput::One) || script.buttons.one;
     snapshot.buttons.two = held(GameInput::Two) || script.buttons.two;
     snapshot.buttons.home = held(GameInput::Home) || script.buttons.home;
-    // B on the controllers: jump while Mario is under control, back in menus.
+    // B on the controllers: jump while Mario is under control, back in menus (pads only; keyboard Escape is menu back).
+    const bool pad_jump_back =
+        (pad_logic_all.pressed & galaxy::input::game_input_bit(GameInput::JumpBack)) != 0u;
+    const bool keyboard_jump_back =
+        use_keyboard &&
+        (keyboard_logic.pressed & galaxy::input::game_input_bit(GameInput::JumpBack)) != 0u;
     const galaxy::input::JumpBackLatch::Output jump_back =
-        s_jump_back.update(held(GameInput::JumpBack), play_context);
+        s_jump_back.update(pad_jump_back, play_context);
     snapshot.buttons.a = held(GameInput::A) || jump_back.a || script.buttons.a;
-    snapshot.buttons.b = held(GameInput::B) || jump_back.b || script.buttons.b;
+    const bool keyboard_menu =
+        use_keyboard && play_context == galaxy::input::PlayContext::Menu;
+    const bool pad_b = (pad_logic_all.pressed & galaxy::input::game_input_bit(GameInput::B)) != 0u;
+    const std::uint32_t keyboard_mouse_b_targets = galaxy::input::mouse_bound_targets(
+        keyboard_table, keyboard_levels.mouse);
+    const bool keyboard_mouse_b =
+        (keyboard_mouse_b_targets & galaxy::input::game_input_bit(GameInput::B)) != 0u;
+    if (keyboard_menu) {
+        snapshot.buttons.b = script.buttons.b || jump_back.b || pad_b || keyboard_jump_back || keyboard_mouse_b;
+    } else {
+        snapshot.buttons.b = script.buttons.b || held(GameInput::B) || jump_back.b;
+    }
 
     float stick_x = logic.stick_x;
     float stick_y = logic.stick_y;
