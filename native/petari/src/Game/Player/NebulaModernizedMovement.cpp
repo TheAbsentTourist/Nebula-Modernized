@@ -5,6 +5,7 @@
 #include "Game/Player/MarioState.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/Util/MathUtil.hpp"
+#include "Game/Util/MtxUtil.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -91,8 +92,10 @@ namespace {
             return;
         }
 
+        // MR::vecRotAxis copies rTo when rFrom and rTo are the same direction (diffAngle == 0),
+        // so a same-vector call never applies yaw. Rotate the front around the head instead.
         Vec3f rotated{};
-        MR::vecRotAxis(mario.mFrontVec, mario.mFrontVec, mario.mHeadVec, &rotated, radians);
+        MR::rotAxisVecRad(mario.mFrontVec, mario.mHeadVec, &rotated, radians);
         mario.setFrontVecKeepUp(rotated);
     }
 
@@ -166,6 +169,13 @@ void NebulaModernizedMovement::resetSnappierMovementKinematics(Mario& mario) {
     mario.mModernizedPivotFrame = 0u;
 }
 
+void NebulaModernizedMovement::resetStandstillPivot(Mario& mario) {
+    if (!mario.mModernizedPivotActive) {
+        return;
+    }
+    storePivotState(mario, galaxy_snappier::PivotState{});
+}
+
 bool NebulaModernizedMovement::snappierTurnActive(const Mario& mario) {
     if (!snappierMovement()) {
         return false;
@@ -187,8 +197,10 @@ bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& 
     }
 
     const float turnDeg = galaxy_snappier::kRadToDeg * turnAngleRad;
-    if (turnDeg < galaxy_snappier::kPivotEnterStickAngleDeg) {
-        storePivotState(mario, galaxy_snappier::PivotState{});
+    galaxy_snappier::PivotState pivot = loadPivotState(mario);
+    // Enter threshold starts a pivot. An already-active pivot keeps stepping until it finishes,
+    // including after yaw brings the remaining angle back under the enter threshold.
+    if (!pivot.active && turnDeg < galaxy_snappier::kPivotEnterStickAngleDeg) {
         return false;
     }
 
@@ -199,7 +211,6 @@ bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& 
     float signedAngleDeg =
         signedHorizontalAngleRad(frontOnShadow, moveDirOnShadow, *mario.getGravityVec()) * galaxy_snappier::kRadToDeg;
 
-    galaxy_snappier::PivotState pivot = loadPivotState(mario);
     signedAngleDeg = galaxy::modernized::stabilize_signed_near_pi_deg(
         signedAngleDeg, pivot.active ? pivot.latched_angle_diff_deg : 0.0f);
     if (!pivot.active) {
@@ -217,6 +228,10 @@ bool NebulaModernizedMovement::handleStandstillPivot(Mario& mario, const Vec3f& 
 bool NebulaModernizedMovement::tryApplySnappierGroundTurn(Mario& mario, const Vec3f& moveDirOnShadow, f32 stickRadius,
                                                           bool orbitSteer, bool keepFront) {
     (void)stickRadius;
+    if (mario.mModernizedPivotActive) {
+        resetStandstillPivot(mario);
+    }
+
     if (!snappierTurnActive(mario) || !mario.mMovementStates.onGround || orbitSteer) {
         mario.mModernizedRunningTurnSpeedDeg = 0.0f;
         return false;
