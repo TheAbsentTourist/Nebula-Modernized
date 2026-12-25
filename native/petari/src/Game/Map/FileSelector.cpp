@@ -139,11 +139,11 @@ namespace NrvFileSelector {
 
 FileSelector::FileSelector(const char* pName)
     : LiveActor(pName), mCameraController(), mSky(), mItems(), mOperationButton(), mBackButton(), mBrosButton(), mInfoMessage(), mSysInfoWindow(),
-      mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
+      mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMainMenu(),
+      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(), mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
-      mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mMainMenu(),
-      mQuitFromMainMenu(false), mMainMenuSettingsFrames(-1), mFocusWanted()
+      mQuitButton(), mSettingsButton(), mQuitWindow(), mIsAskingQuit(false), mQuitFrames(-1), mSettingsFrames(-1), mFocusWanted()
 {
     lumacore::setClass(this, lumacore::kClassId< FileSelector >);
 }

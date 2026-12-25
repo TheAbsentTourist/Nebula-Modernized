@@ -38,15 +38,6 @@ namespace {
     const f32 cVersionOpacity = 0.7f;
     const f32 cVersionFollow = 0.15f;
     const u32 cVersionRoom = 96;  // units its text box holds: "v<version> " and a mod's badge (ui 1.4, 64 at most)
-
-    // A prompt box the layout lacks (a mod's layout, or one that is not a text box) takes no room.
-    void growPromptRoom(LayoutActor* pLayout, const char* pPaneName, u32 length) {
-        Ui::TextBox* pTextBox = Ui::PaneCast< Ui::TextBox >(MR::getPane(pLayout, pPaneName));
-
-        if (pTextBox != nullptr) {
-            pTextBox->GrowTextRoom(length);
-        }
-    }
 };  // namespace
 
 namespace TitleSequenceProductSub {

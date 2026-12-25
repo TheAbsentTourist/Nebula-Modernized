@@ -148,7 +148,7 @@ void NebulaMainMenuButton::init(const TableIter& /*rIter*/) {
         layoutGitHubMark();
     }
     LayoutActor::appear();
-    mButton->kill();
+    mButton->forceToHide();
 }
 
 void NebulaMainMenuButton::hideLabel() {
