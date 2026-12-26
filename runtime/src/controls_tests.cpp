@@ -1328,6 +1328,10 @@ void test_menu_star_pointer_cursor() {
            "controller touchpad hides the menu pointer");
     expect(!menu_star_pointer_cursor_visible(PointerSource::Gyro, false), "controller gyro hides the menu pointer");
     expect(menu_star_pointer_cursor_visible(PointerSource::Gyro, true), "real Wii Remote gyro shows the menu pointer");
+    expect(star_pointer_mode_suppresses_drawn_pointer(kStarPointerModeTitle),
+           "title mode is pointer-hidden in the game");
+    expect(!star_pointer_mode_suppresses_drawn_pointer(kStarPointerModeFileSelect),
+           "file select draws the menu pointer");
 }
 
 void test_jump_back() {

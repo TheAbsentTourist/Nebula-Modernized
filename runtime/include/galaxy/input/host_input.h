@@ -199,6 +199,8 @@ struct WiiRemoteState {
     std::uint8_t tilt_section);
 // The live-controls pointer owner from the latest native_game_input sample.
 [[nodiscard]] galaxy::input::PointerSource live_pointer_owner() noexcept;
+// Star pointer mode from the latest native_game_input sample (-1 if unknown).
+[[nodiscard]] std::int32_t live_star_pointer_mode() noexcept;
 // Whether orbit menu inject may force the Star Pointer cursor (matches live_controls pointer_on).
 [[nodiscard]] bool live_menu_pointer_cursor() noexcept;
 // Controller idle rest-hide draw strength (0..1000). 1000 when full strength or rest-hide is off.

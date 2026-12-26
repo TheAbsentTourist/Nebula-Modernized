@@ -142,7 +142,13 @@ struct RecenterHold {
 // bubble, 24 base, 25 game. Menus are the modes of screens with a Back action
 // (0-9, 16, 17); everything else, and an unreadable mode, is play.
 inline constexpr std::uint32_t kStarPointerModeCount = 26;
+inline constexpr std::int32_t kStarPointerModeTitle = 4;
 inline constexpr std::int32_t kStarPointerModeFileSelect = 5;
+
+// Matches StarPointerOnOffController::cModeSetups mIsShown1P (Title and Boot hide the in-game pointer).
+[[nodiscard]] constexpr bool star_pointer_mode_suppresses_drawn_pointer(std::int32_t mode) noexcept {
+    return mode == kStarPointerModeTitle || mode == 3;
+}
 // A first-person look (LumaCore input 1.4 look_mode): each pointer source's motion as a view's turn, in radians, yaw
 // right and pitch up positive. A pointer unit is the pointer's (2: the picture's width).
 // - The stick and the pointer keys as fast as they move the pointer: at the default pointer speed (1.6 units a second)
