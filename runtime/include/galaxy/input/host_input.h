@@ -204,13 +204,13 @@ struct WiiRemoteState {
 // Controller idle rest-hide draw strength (0..1000). 1000 when full strength or rest-hide is off.
 [[nodiscard]] std::uint32_t live_pointer_rest_present_milli() noexcept;
 [[nodiscard]] bool live_steam_touch_pointer() noexcept;
-// Player 2 (co-star mode), as of the last native_game_input: false while nobody plays it.
-[[nodiscard]] bool native_game_co_star(galaxy::input::PlayerInput* input) noexcept;// Player 2 (co-star mode, input/co_star.h), as of the last native_game_input: who plays it, and its input while somebody
+// Player 2 (co-star mode, input/co_star.h), as of the last native_game_input: who plays it, and its input while somebody
 // does (`input` is left alone with Nobody).
 enum class PlayerTwo : std::uint8_t { Nobody, Controller, Mouse };
 [[nodiscard]] PlayerTwo native_game_co_star(galaxy::input::PlayerInput* input) noexcept;
 // Nobody plays player 2 from now: player 1 is a real Wii Remote, whose samples read no controls.
-void rest_native_game_co_star() noexcept;// The game's rumble strength (0-255) to the controller in use, held off in menus (the HOME Menu, pause, error). Renew it with every
+void rest_native_game_co_star() noexcept;
+// The game's rumble strength (0-255) to the controller in use, held off in menus (the HOME Menu, pause, error). Renew it with every
 // input sample: a motor whose state goes stale stops.
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept;
 
