@@ -660,7 +660,9 @@ struct NativeHidControllerState {
 
 // Runs the settings-overlay controller chord and navigation on one pad sample (live or replayed).
 // `buttons` is what the game sees; true means sticks and triggers must read neutral too.
-bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, bool keep_gameplay_motion) {bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, float right_y) {    const NativeSettingsVisibleProvider visible =
+bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, float right_y,
+                               bool keep_gameplay_motion) {
+    const NativeSettingsVisibleProvider visible =
         g_native_settings_visible.load(std::memory_order_acquire);
     if (visible == nullptr || g_native_settings_key_sink.load(std::memory_order_acquire) == nullptr) {
         return false;
@@ -668,11 +670,9 @@ bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stic
     static galaxy::input::NativeSettingsPadState s_state{};
     const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
     const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
-        s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer, keep_gameplay_motion);
-const galaxy::input::NativeSettingsPadStep step =
-        galaxy::input::native_settings_pad_step(
-            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), right_y);
-for (std::size_t i = 0; i < step.key_count; ++i) {
+        s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer, keep_gameplay_motion,
+        right_y);
+    for (std::size_t i = 0; i < step.key_count; ++i) {
         const std::uintptr_t key =
             step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u);
         // The game thread samples pads; handle overlay keys here so B is not lost behind PostMessage.
@@ -846,33 +846,22 @@ void attach_dsu_motion(std::span<LivePad> pads) {
     if (motion.tilt && motion.gravity_valid) {
         target.gravity_valid = true;
         target.gravity = motion.gravity;
+    }
 }
 
-bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) {
-    static std::uint16_t s_capture_hold = 0u;
-    static std::uint64_t s_right_stick_scroll_ms = 0u;
-    std::uint16_t word = 0u;
-    float stick_x = 0.0f;
-    float stick_y = 0.0f;
-    float right_stick_y = 0.0f;
-    for (const LivePad& pad : pads) {
-        if (!pad.sample.connected) {
-            continue;
-        }
-        word = static_cast<std::uint16_t>(
-            word | galaxy::input::settings_pad_buttons(pad.sample.scheme, pad.sample.buttons));
-        if (std::fabs(pad.sample.axes[0]) > std::fabs(stick_x)) stick_x = pad.sample.axes[0];
-        if (std::fabs(pad.sample.axes[1]) > std::fabs(stick_y)) stick_y = pad.sample.axes[1];
-        if (std::fabs(pad.sample.axes[3]) > std::fabs(right_stick_y)) right_stick_y = pad.sample.axes[3];// The menu's side of the pads (menu_pads.h): one step for every host.
+// The menu's side of the pads (menu_pads.h): one step for every host.
 galaxy::input::MenuPads g_menu_pads;  // the game thread's
 std::span<const galaxy::input::MenuPad> menu_pads_of(std::span<const LivePad> pads) {
     static std::vector<galaxy::input::MenuPad> s_pads;  // the game thread's, reused each frame
     s_pads.clear();
-        s_pads.push_back({pad.sample, pad.device_slot});    }
+    for (const LivePad& pad : pads) {
+        s_pads.push_back({pad.sample, pad.device_slot});
+    }
     return s_pads;
 }
 
 bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) {
+    static std::uint64_t s_right_stick_scroll_ms = 0u;
     // A capture's press stays away from the overlay's navigation until it is released, and while capturing the pads reach
     // neither overlay nor game.
     const bool waiting = capture_finished || g_binding_capture_armed.load(std::memory_order_acquire) != 0u;
@@ -891,7 +880,7 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
     if (galaxy::render::native_settings_overlay_visible() && !capture_finished &&
         g_binding_capture_armed.load(std::memory_order_acquire) == 0u) {
         const float wheel = galaxy::ui::settings_pad_scroll::right_stick_wheel_delta(
-            right_stick_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
+            all.right_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
         if (wheel != 0.0f) {
             galaxy::render::native_settings_pad_list_wheel(wheel);
             galaxy::render::host_window::pointer_wheel.fetch_add(static_cast<std::int32_t>(std::lround(wheel)),
@@ -900,25 +889,23 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
     } else {
         s_right_stick_scroll_ms = 0u;
     }
-    std::uint16_t game_word = word;
+    std::uint16_t game_word = all.buttons;
     const bool input_rec_gameplay =
         galaxy::preview_input_rec::running() && galaxy::preview_input_rec::gameplay_input_active();
     const bool keep_gameplay_motion =
         input_rec_gameplay && galaxy::render::native_settings_overlay_visible();
-    const bool neutral = route_native_settings_pad(game_word, stick_x, stick_y, keep_gameplay_motion) || hold_neutral;
-std::uint16_t game_word = all.buttons;
-    const bool neutral = route_native_settings_pad(game_word, all.stick_x, all.stick_y, all.right_y);
+    const bool neutral = route_native_settings_pad(game_word, all.stick_x, all.stick_y, all.right_y, keep_gameplay_motion);
     const galaxy::input::MenuPadHold hold = galaxy::input::menu_pad_hold(all, game_word, neutral);
-for (LivePad& pad : pads) {
+    for (LivePad& pad : pads) {
         if (!pad.sample.connected) {
             continue;
         }
-        const std::uint16_t own =
-            galaxy::input::settings_pad_buttons(pad.sample.scheme, pad.sample.buttons);
-        pad.sample.buttons = galaxy::input::unified_from_settings_pad(
-            pad.sample.scheme, static_cast<std::uint16_t>(own & game_word),
-            neutral ? 0u : pad.sample.buttons);
-        if (neutral) {
+        if (hold.neutral && !keep_gameplay_motion) {
+            const std::uint16_t own =
+                galaxy::input::settings_pad_buttons(pad.sample.scheme, pad.sample.buttons);
+            pad.sample.buttons = galaxy::input::unified_from_settings_pad(
+                pad.sample.scheme, static_cast<std::uint16_t>(own & ~hold.buttons),
+                hold.neutral ? 0u : pad.sample.buttons);
             galaxy::input::NativeSettingsOverlayMotion motion{};
             motion.axes = pad.sample.axes;
             motion.gyro_x = pad.gyro_x;
@@ -935,11 +922,14 @@ for (LivePad& pad : pads) {
             pad.touch_dy = motion.touch_dy;
             pad.shake_remote = motion.shake_remote;
             pad.shake_nunchuk = motion.shake_nunchuk;
-galaxy::input::hold_from_game(pad.sample, hold);
-        if (hold.neutral) {
-            pad.shake_remote = pad.shake_nunchuk = false;
-            pad.gyro_x = pad.gyro_y = 0.0f;
-            pad.touch_dx = pad.touch_dy = 0.0f;        }
+        } else {
+            galaxy::input::hold_from_game(pad.sample, hold);
+            if (hold.neutral) {
+                pad.shake_remote = pad.shake_nunchuk = false;
+                pad.gyro_x = pad.gyro_y = 0.0f;
+                pad.touch_dx = pad.touch_dy = 0.0f;
+            }
+        }
     }
     return hold.neutral;
 }
@@ -1323,8 +1313,8 @@ galaxy::input::PlayerInput build_live_input(
     // Observatory input-rec gameplay (position / pose / record): A, B and the D-pad control Mario — not the top bar.
     if (!galaxy::preview_input_rec::gameplay_input_active()) {
         (void)route_native_settings_pads(live_pads, capture_finished);
-    }    (void)route_native_settings_pads(live_pads, capture_finished);
-if (!controller_mode_polls) {
+    }
+    if (!controller_mode_polls) {
         for (LivePad& pad : live_pads) {
             pad = {};
         }

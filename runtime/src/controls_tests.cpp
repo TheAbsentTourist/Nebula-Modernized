@@ -1802,7 +1802,8 @@ struct MenuPlay {
         const MenuPadWord word = pads.word(wait.waiting(), now);
         if (word.connected) {
             const NativeSettingsPadStep step =
-                native_settings_pad_step(menu, word.buttons, word.stick_x, word.stick_y, true, ms, word.right_y);
+                native_settings_pad_step(menu, word.buttons, word.stick_x, word.stick_y, true, ms, false, false,
+                                         word.right_y);
             keys.insert(keys.end(), step.keys.begin(), step.keys.begin() + static_cast<std::ptrdiff_t>(step.key_count));
         }
         // The menu takes the press when it runs its queue, after the sample that brought it.

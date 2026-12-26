@@ -130,7 +130,9 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
     bool overlay_visible,
     std::uint64_t now_ms,
     bool unified_pointer = false,
-    bool keep_gameplay_motion = false) noexcept {    float right_stick_y = 0.0f) noexcept {    using namespace settings_pad;
+    bool keep_gameplay_motion = false,
+    float right_stick_y = 0.0f) noexcept {
+    using namespace settings_pad;
     NativeSettingsPadStep step{};
     const auto emit = [&step](std::uint8_t key, bool repeat = false) {
         if (step.key_count < step.keys.size()) {

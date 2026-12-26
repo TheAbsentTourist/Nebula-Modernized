@@ -72,7 +72,7 @@ int main() {
     // The stick, through the pad's step: one press, then repeats while held; nothing while the menu is closed.
     galaxy::input::NativeSettingsPadState state;
     const auto stick = [&state](float y, bool open, std::uint64_t ms) {
-        return galaxy::input::native_settings_pad_step(state, 0u, 0.0f, 0.0f, open, ms, y);
+        return galaxy::input::native_settings_pad_step(state, 0u, 0.0f, 0.0f, open, ms, false, false, y);
     };
     expect(stick(-1.0f, false, 0u).key_count == 0u, "the closed menu takes no stick");
     (void)stick(0.0f, true, 5u);

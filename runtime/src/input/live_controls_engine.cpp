@@ -286,10 +286,9 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 binding_sample.axes[3] = 0.0f;
             }
             galaxy::input::LogicalInput pad_logic = galaxy::input::evaluate_pad_bindings(
-                config.table(pad.sample.scheme), binding_sample, trigger_threshold, previous->pressed, sensor_pointing);
-config.table(pad.sample.scheme), pad.sample, galaxy::input::usable_trigger_threshold(tuning.trigger_threshold),
-                previous->pressed, gyro_pointing || touch_pointing);
-previous->pressed = pad_logic.pressed;
+                config.table(pad.sample.scheme), binding_sample,
+                galaxy::input::usable_trigger_threshold(tuning.trigger_threshold), previous->pressed, sensor_pointing);
+            previous->pressed = pad_logic.pressed;
             if (tuning.invert_pointer_y) pad_logic.pointer_y = -pad_logic.pointer_y;
             if (std::fabs(pad_logic.pointer_x) + std::fabs(pad_logic.pointer_y) >
                 std::fabs(pad_logic_all.pointer_x) + std::fabs(pad_logic_all.pointer_y)) {
