@@ -2,6 +2,7 @@
 #include "galaxy/nebula_first_boot_host.h"
 
 #include "galaxy/launch_args.h"
+#include "galaxy/mods.h"
 #include "galaxy/nebula_first_boot.h"
 #include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/render/host_window.h"
@@ -65,6 +66,7 @@ void configure(const std::filesystem::path& data_folder, const std::filesystem::
     s_data = data_folder;
     s_pak = game_pak;
     cutscene_upscale::set_game_pak(game_pak);
+    first_boot::cleanup_stale_first_boot_artifacts(data_folder, galaxy::mods::mods_folder());
     s_persisted = first_boot::load_persisted(s_data);
     ui::first_boot_menu::set_local_upscale(run_local_upscale);
     ui::first_boot_menu::set_cancel_upscale([]() noexcept { s_cancel_upscale.store(true, std::memory_order_release); });

@@ -3067,6 +3067,8 @@ void set_shipped_mods(std::set<std::string> ids) {
     g_shipped = std::move(ids);
 }
 
+std::set<std::string> shipped_mod_ids() { return shipped_ids(); }
+
 bool built_in(const ModInfo& mod) {
     if (!mod.luma || !mod.luma->library) return false;
     const std::lock_guard<std::mutex> lock(g_shipped_mutex);

@@ -282,6 +282,8 @@ struct Libraries {
 // The ids of the mods that come with the game (install_shipped_mods names them at start). A library among them is
 // part of the game: it is always on, loads only while a mod that is on needs it, and is not listed on the Mods page.
 void set_shipped_mods(std::set<std::string> ids);
+// Copy of the ids set_shipped_mods / install_shipped_mods recorded (empty until the start names shipped mods).
+[[nodiscard]] std::set<std::string> shipped_mod_ids();
 // Dev mode (docs/modding/how-tos/reloading-a-mod-while-playing.md 4): the mods `lumalink run` plays with --mod-dev, on Windows, Linux and
 // macOS; Android and iOS have none (the ids are not taken). A dev mod is its maker's own build: its code and every
 // permission it declares count as allowed without asking (nothing is saved), a crash in the last run leaves its code

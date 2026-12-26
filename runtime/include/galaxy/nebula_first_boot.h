@@ -43,4 +43,9 @@ struct Inputs {
 [[nodiscard]] Persisted load_persisted(const std::filesystem::path& data_folder);
 bool save_persisted(const std::filesystem::path& data_folder, const Persisted& state);
 
+[[nodiscard]] bool persisted_file_exists(const std::filesystem::path& data_folder) noexcept;
+// When `data/first_boot.ini` is missing, clears preview recordings, local cutscene upscale cache, non-shipped mods,
+// and the mods/.cooked tree. Never touches saves. No-op when the persisted file already exists or folders are empty.
+void cleanup_stale_first_boot_artifacts(const std::filesystem::path& data_folder, const std::filesystem::path& mods_folder) noexcept;
+
 }  // namespace galaxy::first_boot
