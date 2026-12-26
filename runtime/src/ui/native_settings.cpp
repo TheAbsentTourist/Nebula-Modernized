@@ -515,15 +515,12 @@ constexpr std::uint64_t kDisplayConfirmMs = 15000u;
 // pages. The edited device (keyboard and mouse or an attached controller) selects the scheme whose table the rows
 // show. A binding row waiting for an input is s_capture_target (kGameInputCount: none). Guarded by
 // s_native_settings_mutex.
-constexpr unsigned kControlsTab = 2u;
 constexpr unsigned kAudioTab = 3u;
 constexpr unsigned kAudioSpeakersRow = 7u;  // after the seven volumes
 constexpr unsigned kAudioProfileRow = 8u;   // the console's sound response or Nebula's own (RuntimeAudioSettings::profile)
 constexpr unsigned kAudioSpaceRow = 9u;
 constexpr unsigned kAudioHeadphonesRow = 10u;
 constexpr unsigned kAudioResetRow = 11u;  // the last
-constexpr unsigned kGeneralTab = 4u;
-constexpr unsigned kModsTab = 5u;
 galaxy::input::ControlsConfig& s_controls_draft = s_transaction.draft().controls;
 RuntimeInputMode& s_input_mode_draft = s_transaction.draft().runtime.input_mode;
 galaxy::input::ControlScheme s_controls_scheme = galaxy::input::ControlScheme::Keyboard;
@@ -1537,8 +1534,15 @@ void adjust_native_setting_unlogged(int delta) {
 
     if (tab == kControlsTab) {
         using galaxy::input::ControlScheme;
+        galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
+        const auto step_float = [delta](float value, float increment, float lo, float hi) {
+            const float steps = value / increment;
+            const float from =
+                delta > 0 ? std::floor(steps + 1e-3f) : delta < 0 ? std::ceil(steps - 1e-3f) : std::round(steps);
+            return std::clamp((from + static_cast<float>(delta)) * increment, lo, hi);
+        };
         const ControlsRowInfo info = controls_row(row);
-        if (ui::change_tuning(info.kind, s_controls_draft.tune(s_controls_scheme), controls_sensors(), delta) ||
+        if (ui::change_tuning(info.kind, tuning, controls_sensors(), delta) ||
             ui::change_touch(info.kind, touch_draft_settings(), delta)) {
             return;
         }

@@ -17,8 +17,15 @@
 namespace galaxy::ui {
 
 enum class ControlsRow {
+    Heading,  // a section title on the CONTROLS page; not a setting row
     InputMode,
     CoStar,  // runtime_settings co_star: the last of two or more controllers is a second player (input/co_star.h)
+    SteamTrackpadTouchCursor,
+    OrbitEnabled,
+    OrbitLookSpeed,
+    OrbitInvertYaw,
+    OrbitInvertPitch,
+    OrbitWallPull,
     Device,
     Binding,
     PointerSpeed,
