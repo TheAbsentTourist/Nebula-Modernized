@@ -7277,7 +7277,6 @@ namespace NebulaSettingsMenu {
 
 namespace {
     // Its measures and where its pieces go: NebulaRunPanel.hpp.
-    using NebulaRunPanel::cRowGap;
     using NebulaRunPanel::cRunKeyGap;
     using NebulaRunPanel::cRunPad;
     using NebulaRunPanel::cRunSmallSize;
@@ -7386,7 +7385,7 @@ public:
             MR::utf8ToText16(text.grow(0, utf8Room), pState->progress_readout);
             setText(mProgressReadout, text.c_str());
             mProgressReadout->SetVisible(true);
-            const f32 y = rBar.bottom() + cRowGap * 0.5f + cRunSmallSize * cCapHeight * 0.5f;
+            const f32 y = rBar.bottom() + NebulaRunPanel::cRowGap * 0.5f + cRunSmallSize * cCapHeight * 0.5f;
             mProgressReadout->mTranslate = Vec3f(0.0f, textCentre(y, cRunSmallSize), 0.0f);
         } else {
             mProgressReadout->SetVisible(false);
