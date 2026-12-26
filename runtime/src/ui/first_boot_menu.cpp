@@ -287,12 +287,17 @@ bool fill(render::NativeSettingsView& view) {
     view.footer = render::NativeSettingsFooter::None;
     view.footer_word.clear();
     const unsigned choices = popup_choice_count();
-    if (choices != 0u) {
-        view.status_text.clear();
-        view.progress = 0;
-    } else {
+    const bool busy_with_progress =
+        (st == first_boot::Stage::HdTextures &&
+         s_hd_phase.load(std::memory_order_acquire) == HdPhase::Importing) ||
+        (st == first_boot::Stage::Cutscenes &&
+         s_cutscene_phase.load(std::memory_order_acquire) == CutscenePhase::Upscaling);
+    if (busy_with_progress || choices == 0u) {
         view.progress = static_cast<int>(busy_progress_10000());
         view.status_text = status_copy();
+    } else {
+        view.status_text.clear();
+        view.progress = 0;
     }
     return true;
 }
