@@ -33,7 +33,11 @@ inline constexpr std::uint32_t kTitleChordR1 = 1u << 2;
 inline constexpr float kAuthoredScreenLines = 456.0f;
 inline constexpr float kLogoGapAbovePlay = 28.0f;
 inline constexpr float kLogoTopMargin = 18.0f;
-inline constexpr float kLogoPreferredScale = 0.82f;
+// Wii TitleLogo picture quads (PicLogo / PicLogoGalaxy) include transparent vertical
+// margin around the letter ink; measured GetDrawSize() height is taller than visible art.
+// 2560×1440 captures: visible SMG logo ~350 px tall vs ~546 px quad span (~64.1% ink).
+inline constexpr float kLogoTextureVisibleHeightShare = 350.0f / 546.0f;
+inline constexpr float kLogoPreferredScale = 1.48f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
 inline constexpr float kCopyrightBottomMargin = 16.0f;
@@ -176,26 +180,34 @@ inline float quit_bottom_limit(const VerticalLayoutInput& in, const VerticalLayo
     return -in.screen_half_height + kQuitBottomMargin;
 }
 
+[[nodiscard]] inline float logo_visible_art_height(float measured_quad_height) noexcept {
+    if (measured_quad_height <= 0.0f) {
+        return 0.0f;
+    }
+    return measured_quad_height * kLogoTextureVisibleHeightShare;
+}
+
 inline void place_logo_in_upper_band(VerticalLayout& out, const VerticalLayoutInput& in, float play_top, float max_logo_top) noexcept {
     float logo_scale = kLogoPreferredScale;
     const float upper_bottom = play_top + kLogoGapAbovePlay;
     const float available = max_logo_top - upper_bottom;
-    if (in.logo_art_height > 0.0f) {
+    const float visible_art_height = logo_visible_art_height(in.logo_art_height);
+    if (visible_art_height > 0.0f) {
         if (available > 0.0f) {
-            logo_scale = std::min(logo_scale, available / in.logo_art_height);
+            logo_scale = std::min(logo_scale, available / visible_art_height);
         } else {
             logo_scale = 0.1f;
         }
     }
-    const float logo_half = in.logo_art_height * logo_scale * 0.5f;
-    float logo_center = upper_bottom + logo_half;
-    if (in.logo_art_height > 0.0f && available > 0.0f && (logo_half * 2.0f) <= available) {
+    const float visible_half = visible_art_height * logo_scale * 0.5f;
+    float logo_center = upper_bottom + visible_half;
+    if (visible_art_height > 0.0f && available > 0.0f && (visible_half * 2.0f) <= available) {
         logo_center = (max_logo_top + upper_bottom) * 0.5f;
     }
     out.logo_scale = logo_scale;
     out.logo_center_y = logo_center;
-    out.logo_top_y = logo_center + logo_half;
-    out.logo_bottom_y = logo_center - logo_half;
+    out.logo_top_y = logo_center + visible_half;
+    out.logo_bottom_y = logo_center - visible_half;
 }
 
 [[nodiscard]] inline VerticalLayout compute_vertical_layout(VerticalLayoutInput in) noexcept {
