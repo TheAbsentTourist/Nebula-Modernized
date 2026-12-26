@@ -153,6 +153,7 @@ SETTING_RUNTIME(OrbitInvertX, orbit_camera.invert_x, "orbit.invert_x", Bool(), C
 SETTING_RUNTIME(OrbitInvertY, orbit_camera.invert_y, "orbit.invert_y", Bool(), Controls, OrbitInvertY, Now, "-yy", "Orbit invert pitch", "")
 SETTING_RUNTIME(OrbitCollision, orbit_camera.collision, "orbit.collision", Bool(), Controls, OrbitCollision, Now, "-yy", "Orbit wall pull", "")
 SETTING_RUNTIME(SteamTrackpadCursor, steam_controller.trackpad_touch_cursor, "steam.trackpad_touch_cursor", Bool(), Controls, SteamTrackpadCursor, Now, "-yy", "Right trackpad pointer; L1 and R1 fire Star Bits", "Steam Controller selected")
+SETTING_RUNTIME(CutsceneUpscale, modernized_cutscene.upscale, "cutscene_upscale", Named(cutscene_upscale::kCutsceneUpscaleNames), General, CutsceneUpscale, Now, "-yy", "Cutscene upscale", "")
 SETTING_RUNTIME(MovementHipDropJump, modernized_movement.hip_drop_jump, "movement.hip_drop_jump", Bool(), General, MovementHipDropJump, Now, "-yy", "Ground-pound jump boost", "")
 SETTING_RUNTIME(MovementQuickTurnaround, modernized_movement.quick_turnaround, "movement.quick_turnaround", Bool(), General, MovementQuickTurnaround, Now, "-yy", "Quick turnaround", "")
 SETTING_RUNTIME(MovementCoyoteTime, modernized_movement.coyote_time, "movement.coyote_time", Bool(), General, MovementCoyoteTime, Now, "-yy", "Coyote time", "")

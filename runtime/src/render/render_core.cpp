@@ -33,6 +33,7 @@
 #include "galaxy/render/present_clock.h"
 #include "galaxy/portable.h"
 #include "galaxy/render/render_core.h"
+#include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/ui/settings_model.h"
 #include "render/core/frame_plan.h"
 #include "render/core/compose_plan.h"
@@ -2654,8 +2655,11 @@ void RenderCore::begin_walk_frame(ListEntry& entry) {
         const double present_seconds = picture_moment_qpc_ > 0 ? static_cast<double>(picture_moment_qpc_) /
                                                                       static_cast<double>(galaxy::qpc_frequency())
                                                                 : -1.0;
-        texture_store_.set_movie_override(render_movie_frame_, movie_playback_.frame(render_movie_frame_, present_seconds,
-                                                                                    renderer_.display_refresh_hz()));
+        MovieFrame movie_scratch{};
+        const MovieFrame* decoded =
+            movie_playback_.frame(render_movie_frame_, present_seconds, renderer_.display_refresh_hz());
+        const MovieFrame* movie = cutscene_upscale::prepare_draw_frame(decoded, movie_scratch);
+        texture_store_.set_movie_override(render_movie_frame_, movie);
         // Once after its first 60 frames as well: a process ends without stopping this thread, and a test's fixed
         // steps play a movie in less wall time than the first four seconds.
         if (++movie_walks_ == 60u || due) {

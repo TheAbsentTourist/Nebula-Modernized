@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/settings_general_page.h"
+#include "galaxy/ui/first_boot_menu.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -305,6 +306,29 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
         rows.push_back(settings_subheading("QUALITY OF LIFE"));
+        static constexpr const char* kCutsceneUpscale[] = {"OFF", "SHADER SHARPEN", "LOCAL 2X"};
+        const CutsceneUpscale cutscene_mode = draft_runtime.modernized_cutscene.upscale;
+        rows.push_back({"CUTSCENE UPSCALE",
+                        kCutsceneUpscale[std::min<std::size_t>(static_cast<std::size_t>(cutscene_mode), 2u)],
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            const unsigned now = static_cast<unsigned>(draft_runtime.modernized_cutscene.upscale);
+                            draft_runtime.modernized_cutscene.upscale = static_cast<CutsceneUpscale>(
+                                settings_step(now, static_cast<unsigned>(std::size(kCutsceneUpscale)), delta));
+                        },
+                        "PRE-RENDERED CUTSCENES FROM MOVIEDATA"});
+        rows.push_back(button_row("RUN LOCAL CUTSCENE UPSCALE", {"RUN"},
+                                  [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RunCutsceneLocalUpscale); },
+                                  "WRITES UPSCALED COPIES INTO THE DATA FOLDER"));
+        rows.push_back(button_row("CLEAR CUTSCENE CACHE", {"CLEAR"},
+                                  [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::ClearCutsceneCache); },
+                                  "REMOVES LOCALLY UPSCALED CUTSCENE FILES"));
+        rows.push_back(button_row("HD TEXTURE PACK PAGE", {"OPEN"},
+                                  [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::OpenHdTexturePackPage); },
+                                  "OPENS THE RECOMMENDED DOLPHIN-FORMAT PACK IN YOUR BROWSER"));
+        rows.push_back(button_row("IMPORT HD TEXTURE PACK", {"CHOOSE"},
+                                  [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::ImportHdTexturePack); },
+                                  "ZIP ARCHIVE OR FOLDER"));
         rows.push_back(button_row("RECORD SETTING PREVIEWS", {"RECORD"},
                                   [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RecordPreviews); },
                                   "CAPTURE LOCAL ON VS OFF CLIPS FOR THE SETTINGS INSPECTOR"));

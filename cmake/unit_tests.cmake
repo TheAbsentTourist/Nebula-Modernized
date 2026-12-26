@@ -80,6 +80,9 @@ target_include_directories(galaxy_save_format_tests PRIVATE "${galaxy_root}/nati
 galaxy_test(galaxy_silhouette_near_tests SOURCES ${rt}/silhouette_near_tests.cpp)
 target_include_directories(galaxy_silhouette_near_tests PRIVATE "${galaxy_root}/native/petari/include")
 galaxy_test(galaxy_launch_args_tests SOURCES ${rt}/launch_args_tests.cpp)
+galaxy_test(galaxy_nebula_first_boot_tests SOURCES ${rt}/nebula_first_boot_tests.cpp ${rt}/nebula_first_boot.cpp LIBS galaxy_atomic_file)
+galaxy_test(galaxy_first_boot_settings_locked_tests SOURCES ${rt}/ui/first_boot_settings_locked_tests.cpp LIBS galaxy_render)
+galaxy_test(galaxy_nebula_cutscene_upscale_tests SOURCES ${rt}/nebula_cutscene_upscale_tests.cpp)
 # The host's reading of the game's message text (native/host/message_text.h, header only): a tag skipped by its length,
 # never past the text's end (P-275).
 galaxy_test(galaxy_message_text_tests SOURCES "${galaxy_root}/native/host/message_text_tests.cpp")

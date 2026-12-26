@@ -91,6 +91,7 @@ orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	OrbitInvertX	no
 orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	OrbitInvertY	now	-	y	y	-	Orbit invert pitch
 orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit wall pull
 steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	SteamTrackpadCursor	now	-	y	y	Steam Controller selected	Right trackpad pointer; L1 and R1 fire Star Bits
+cutscene_upscale	runtime	modernized_cutscene.upscale	enum	off|shader|local	off	General	CutsceneUpscale	now	-	y	y	-	Cutscene upscale
 movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	MovementHipDropJump	now	-	y	y	-	Ground-pound jump boost
 movement.quick_turnaround	runtime	modernized_movement.quick_turnaround	bool	0|1	1	General	MovementQuickTurnaround	now	-	y	y	-	Quick turnaround
 movement.coyote_time	runtime	modernized_movement.coyote_time	bool	0|1	1	General	MovementCoyoteTime	now	-	y	y	-	Coyote time

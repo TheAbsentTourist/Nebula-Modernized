@@ -1,5 +1,6 @@
 #include "galaxy/portable.h"
 #include "galaxy/runtime_settings.h"
+#include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/render/colour_assist.h"
 #include "galaxy/atomic_file.h"
 #include "galaxy/benchmark.h"

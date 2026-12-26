@@ -7,6 +7,7 @@
 #include "Game/System/GameFrame.hpp"
 #include "Game/Util/DrawUtil.hpp"
 #include "Game/Util/LayoutUtil.hpp"
+#include "Game/Screen/NebulaFirstBoot.hpp"
 #include "Game/Screen/NebulaLauncher.hpp"
 #include "Game/Screen/NebulaPrepare.hpp"
 
@@ -88,7 +89,7 @@ void BootScene::exeWaitPreparation() {
         NebulaLauncher::open();
     }
     NebulaLauncher::update();
-    if (!NebulaPrepare::isHolding() && !NebulaLauncher::isHolding()) {
+    if (!NebulaPrepare::isHolding() && !NebulaLauncher::isHolding() && !NebulaFirstBoot::isHolding()) {
         setNerve(GET_NERVE_ANON(BootSceneDeactive));
     }
 }
