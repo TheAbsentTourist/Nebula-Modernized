@@ -1289,6 +1289,12 @@ int64_t steady_ms() {
 constexpr auto kBootPeriod = std::chrono::microseconds(2000);
 constexpr uint32_t kBootFrames = 600;
 std::atomic<bool> gBootFast{true};
+// While their files cook at the start: the phase NEBULA_OPTION_PREPARATION reports, and where the cooker says how far it is.
+std::atomic<uint32_t> gModsPreparing{0u};
+#if defined(NEBULA_HOST_RENDERER)
+bool gPipelinesPrepared = false;
+#endif
+fs::path gModsProgressFile;
 
 // The start is over at the first scene's first frame: a crash from then on is one in play (mod_crash.h), and the mods
 // whose code ran at this start leave the list of those whose code crashed at their last start. Game thread.
@@ -4428,13 +4434,6 @@ uint32_t svc_display_extent(void*) {
     return 0;
 #endif
 }
-
-// While their files cook at the start: the phase NEBULA_OPTION_PREPARATION reports, and where the cooker says how far it is.
-std::atomic<uint32_t> gModsPreparing{0u};
-#if defined(NEBULA_HOST_RENDERER)
-bool gPipelinesPrepared = false;
-#endif
-fs::path gModsProgressFile;
 
 #if defined(NEBULA_HOST_RENDERER)
 // NEBULA_OPTION_SCENE_TEXTURES: a loaded scene waits for the texture packs' replacements of the textures it made. They are

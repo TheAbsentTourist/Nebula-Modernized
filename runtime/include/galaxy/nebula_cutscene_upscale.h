@@ -36,7 +36,7 @@ void set_game_pak(const std::filesystem::path& pak_path) noexcept;
     return "off";
 }
 
-[[nodiscard]] Mode mode_from_key(std::string_view text) noexcept {
+[[nodiscard]] inline Mode mode_from_key(std::string_view text) noexcept {
     if (text == "shader") return Mode::Shader;
     if (text == "local") return Mode::Local;
     return Mode::Off;
