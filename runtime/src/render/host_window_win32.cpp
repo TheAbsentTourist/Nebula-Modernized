@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 // The game's Win32 window on both renderers (host_window_win32.h): the window procedure, the pointer, and what the
 // settings menu asks of its platform (host_window.h).
@@ -51,6 +52,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <memory>
 #include <bit>
 #include <condition_variable>
 #include <functional>
@@ -77,8 +79,8 @@ namespace galaxy::render {
 
 namespace host_window {
 
-UINT backbuffer_width = 1280;
-UINT backbuffer_height = 720;
+SharedDimension backbuffer_width{1280u};
+SharedDimension backbuffer_height{720u};
 std::atomic<std::uintptr_t> settings_window{0};
 std::atomic<bool> borderless_active{false};
 std::atomic<std::uintptr_t> pointer_hwnd{0};
@@ -514,12 +516,23 @@ AppliedDisplay s_applied_display;
 // The window is windowed with a client of `width` x `height` on `monitor` now.
 bool window_already_at(HWND window, const MonitorInfo& monitor, unsigned width, unsigned height) {
     RECT client{};
+    RECT outer{};
+    RECT inside{};
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
+    // Wholly on that monitor too: a display change that left part of the window off its monitor places it again.
     return !borderless_active.load(std::memory_order_acquire) && GetClientRect(window, &client) &&
            static_cast<unsigned>(client.right) == width && static_cast<unsigned>(client.bottom) == height &&
            GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info) &&
-           _wcsicmp(info.szDevice, monitor.device.c_str()) == 0;
+           _wcsicmp(info.szDevice, monitor.device.c_str()) == 0 && GetWindowRect(window, &outer) &&
+           IntersectRect(&inside, &outer, &info.rcWork) && EqualRect(&inside, &outer);
+}
+
+// Borderless and covering exactly that monitor's bounds as they are now.
+bool borderless_already_at(HWND window, const MonitorInfo& monitor) {
+    RECT outer{};
+    return borderless_active.load(std::memory_order_acquire) && GetWindowRect(window, &outer) &&
+           EqualRect(&outer, &monitor.bounds);
 }
 }  // namespace
 
@@ -551,10 +564,12 @@ bool reconcile_display_state(HWND window) {
         applied.window_width = cfg.window_width;
         applied.window_height = cfg.window_height;
     };
-    // The player's own drag: the window is where and as large as the settings now say. Placing it again would centre it
-    // on the monitor (P-111).
-    if (!changed && applied.valid && applied.mode == mode && mode == kDisplayWindowed &&
-        window_already_at(window, *monitor, cfg.window_width, cfg.window_height)) {
+    // The player's own drag, or a display change elsewhere (another monitor added, removed or set to another mode): the
+    // window is where and as large as the settings say, on its own monitor. Placing it again would centre it on the
+    // monitor (P-111, PW8: every WM_DISPLAYCHANGE moved the windowed game back to the middle).
+    if (applied.valid && applied.mode == mode &&
+        (mode == kDisplayWindowed ? window_already_at(window, *monitor, cfg.window_width, cfg.window_height)
+                                  : borderless_already_at(window, *monitor))) {
         record();
         return false;
     }
@@ -568,12 +583,18 @@ bool reconcile_display_state(HWND window) {
         placement.rect = monitor->bounds;
         placement.borderless = true;
     }
+    // The placement belongs to the message (PW9): the window's thread frees it as it applies it. One that did not answer
+    // in 2 s still applies it when it does, so the placement outlives this call (it lay on this thread's stack before,
+    // read after the call had returned). Not sent at all (the window gone), it is freed here.
+    auto owned = std::make_unique<WindowPlacement>(placement);
     DWORD_PTR result = 0u;
-    if (SendMessageTimeoutW(window, kPlaceWindowMessage, 0u, reinterpret_cast<LPARAM>(&placement), SMTO_NORMAL, 2000u,
+    if (SendMessageTimeoutW(window, kPlaceWindowMessage, 0u, reinterpret_cast<LPARAM>(owned.get()), SMTO_NORMAL, 2000u,
                             &result) == 0) {
+        if (GetLastError() == ERROR_TIMEOUT) (void)owned.release();  // the window's thread frees it when it gets to it
         std::cerr << "[Renderer] display change: the window did not respond\n";
         return false;
     }
+    (void)owned.release();  // applied and freed by the window's thread
     record();
     std::cout << "[Renderer] display " << (mode == kDisplayWindowed ? "windowed" : "borderless") << ' '
               << narrow_utf8(monitor->device) << '\n';
@@ -851,6 +872,14 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
 }
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_GETMINMAXINFO && hidden_window_mode_enabled()) {
+        // A window nobody sees is as large as its test asks: Windows holds a framed one to about the desktop's size, so a
+        // 3840x2160 picture on a 3840x2160 desktop lost its frame's 41 rows.
+        const LRESULT held = DefWindowProcW(hwnd, msg, wp, lp);
+        auto* const sizes = reinterpret_cast<MINMAXINFO*>(lp);
+        sizes->ptMaxTrackSize = {std::numeric_limits<SHORT>::max(), std::numeric_limits<SHORT>::max()};
+        return held;
+    }
     if (msg == WM_NCDESTROY) {
         (void)RemovePropW(hwnd, kInstanceProperty);
     }
@@ -949,7 +978,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == kPlaceWindowMessage) {
-        const auto* placement = reinterpret_cast<const WindowPlacement*>(lp);
+        // The sender gave the placement to the message (reconcile_display_state): freed here.
+        const std::unique_ptr<const WindowPlacement> placement(reinterpret_cast<const WindowPlacement*>(lp));
         if (placement != nullptr) {
             // Keep the window's visibility (hidden test windows stay hidden).
             const LONG_PTR visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE;
@@ -1108,10 +1138,13 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 ? MapVirtualKeyA((static_cast<UINT>(lp) >> 16u) & 0xffu, MAPVK_VSC_TO_VK_EX) : 0u;
             handled_key = galaxy::input::normalize_native_window_key(raw, shift, (static_cast<UINT>(lp) & (1u << 24u)) != 0u);
         }
-        if (native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0)) {
+        static galaxy::input::MenuTakenKeys s_menu_keys;
+        const bool taken = native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        const bool menus = s_menu_keys.keeps(static_cast<std::uint32_t>(wp), was_down, taken);
+        if (taken) {
             return 0;
         }
-        if (!galaxy::host::native_keyboard_capture_active()) {
+        if (!menus && !galaxy::host::native_keyboard_capture_active()) {
             const UINT key = static_cast<UINT>(wp);
             const UINT mapped_shift = key == VK_SHIFT
                 ? MapVirtualKeyA(
@@ -1264,8 +1297,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == WM_ACTIVATEAPP) {
-        // The 1 ms timer only while in front: it costs a laptop's battery for every program.
-        galaxy::host::hold_high_resolution_timer(wp != FALSE || galaxy::launch_args().no_focus);
+        // The 1 ms timer is the host loop's (PW4, PW11): held while the game is in sight, in front or not.
         // What the game does without focus is the host's to decide (runtime_settings focus_loss): it is woken to look.
         s_background.store(wp == FALSE, std::memory_order_relaxed);
         // Focus lost or regained: whether the system composes the window may change (G2.3.5 point 5 (b)).
@@ -1312,6 +1344,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == WM_KILLFOCUS) {
+        native_settings_focus_lost();
         galaxy::host::clear_native_window_key_presses();
         s_pointer_focused.store(false, std::memory_order_relaxed);
         invalidate_pointer_focus_once();
@@ -1805,10 +1838,10 @@ void pick_files(FilePick kind, std::function<void(galaxy::PickedFiles)> done) {
                 options &= ~static_cast<DWORD>(FOS_ALLOWMULTISELECT);
                 options |= FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST;
             } else {
-                const std::wstring kind_name = said("Mods and texture packs (luma, zip, 7z, rar, tar)");
+                const std::wstring kind_name = said("Mods and texture packs (luma, zip, 7z, rar)");
                 const std::wstring all = said("All files");
                 const COMDLG_FILTERSPEC filters[] = {
-                    {kind_name.c_str(), L"*.luma;*.lumas;*.zip;*.7z;*.rar;*.tar;*.tgz;*.gz;*.txz;*.xz;*.tbz2;*.bz2;*.tzst;*.zst"},
+                    {kind_name.c_str(), L"*.luma;*.lumas;*.zip;*.7z;*.rar"},
                     {all.c_str(), L"*.*"}};
                 dialog->SetFileTypes(2u, filters);
                 dialog->SetTitle(said("Import mods").c_str());
@@ -1908,6 +1941,9 @@ UpscalerCaps upscaler_caps() noexcept {
 #else
     caps.xess = xess_library::available();
     caps.dlss = streamline::dlss_supported();
+#if defined(NEBULA_RT_HOST)
+    caps.dlss_rr = streamline::dlss_rr_supported();
+#endif
     caps.frame_generation = streamline::frame_generation_supported();
     caps.frame_generation_dynamic = streamline::frame_generation_dynamic();
     caps.frame_generation_max = streamline::frame_generation_max();
@@ -1924,19 +1960,18 @@ unsigned dlss_min_width(unsigned quality, unsigned width, unsigned height) noexc
     return dlss_min_render_width(quality, width, height);
 }
 
+// Each feature's pinned files (vendor_download.h): the interposer alone is no DLSS, and DLSS alone no Ray
+// Reconstruction (an older folder: only what it lacks is offered).
 bool dlss_files_present() {
-    const std::wstring interposer = streamline::default_directory() + L"\\sl.interposer.dll";
-    return GetFileAttributesW(interposer.c_str()) != INVALID_FILE_ATTRIBUTES;
+    return vendor_download::installed(vendor_download::Feature::DlssUpscaling, streamline::default_directory());
+}
+
+bool dlss_rr_files_present() {
+    return vendor_download::installed(vendor_download::Feature::DlssRayReconstruction, streamline::default_directory());
 }
 
 bool frame_generation_files_present() {
-    const std::wstring directory = streamline::default_directory();
-    for (const wchar_t* name : {L"sl.dlss_g.dll", L"nvngx_dlssg.dll", L"sl.reflex.dll", L"sl.pcl.dll"}) {
-        if (GetFileAttributesW((directory + L"\\" + name).c_str()) == INVALID_FILE_ATTRIBUTES) {
-            return false;
-        }
-    }
-    return true;
+    return vendor_download::installed(vendor_download::Feature::DlssFrameGeneration, streamline::default_directory());
 }
 
 bool xess_files_present() {
@@ -1958,6 +1993,16 @@ unsigned vendor_megabytes(unsigned upscaler) {
     return 0u;
 #else
     return vendor_download::download_megabytes(vendor_package(upscaler));
+#endif
+}
+
+unsigned vendor_missing_megabytes(unsigned upscaler) {
+#if defined(NEBULA_GPU_D3D11)
+    (void)upscaler;
+    return 0u;
+#else
+    const std::wstring directory = upscaler == 4u ? xess_library::directory() : streamline::default_directory();
+    return vendor_download::missing_megabytes(vendor_package(upscaler), directory);
 #endif
 }
 

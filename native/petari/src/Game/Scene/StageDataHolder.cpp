@@ -16,8 +16,13 @@
 #include "Game/Util/StringUtil.hpp"
 #include "Game/System/AssetFolder.hpp"
 #include "Game/System/LumaCore.hpp"
+#include "Game/Render/FrameList.hpp"
 
 namespace {
+    // The zones handed to the frame list when the scenario is chosen (Frame::setZones copies them): here, not on the
+    // stack of initAfterScenarioSelected, whose frame it would take past the game's limit.
+    NebulaZoneLayers sZoneLayers[NEBULA_ZONES_MOST];
+
     // One per bit of a layer mask. Common and LayerA to LayerP are the disc's (the console walks those 17); LayerQ to
     // LayerAE are for mods' stages, whose scenarios may set a mask bit past 16. A folder the zone's archive does not
     // have holds no table, so a disc stage reads exactly the console's set.
@@ -132,6 +137,10 @@ void StageDataHolder::initAfterScenarioSelected() {
 
     if (!mZoneID) {
         initPlacementInfoOrderedScenario();
+        // The zones and their layers this scenario placed, for what was cooked per zone and layer (RB-28).
+        u32 count = 0;
+        addZoneLayers(sZoneLayers, &count);
+        Frame::setZones(sZoneLayers, count, static_cast< u32 >(curScenarioNo > 0 ? curScenarioNo : 0));
     }
 
     initAllLayerJmpInfo(&mPlacementObjs, "/jmp/Placement", "/jmp/MapParts");
@@ -416,6 +425,11 @@ bool StageDataHolder::findStageArchiveResource(const char* pName, AssetFolder::R
 
 void StageDataHolder::initPlacementMario() {
     TableIter iter = makeCurrentMarioTableIter();
+    // A hidden scenario (a star found inside another one) can have no layer and so no start; only a mod or a test asks for it.
+    if (!iter.isValid()) {
+        NEBULA_PANIC("the stage %s has no start %d in scenario %d", mStageName, static_cast< int >(MR::getCurrentMarioStartIdInfo().mId),
+                     static_cast< int >(MR::getCurrentScenarioNo()));
+    }
     MR::setCurrentPlacementZoneId(MR::getPlacedZoneId(iter));
     const char* objName = "";
     MR::getObjectName(&objName, iter);
@@ -688,6 +702,29 @@ void StageDataHolder::createLocalStageDataHolder(const MR::AssignableArray< Tabl
                 mStageDataHolderCount++;
             }
         }
+    }
+}
+
+void StageDataHolder::addZoneLayers(NebulaZoneLayers* pOut, u32* pCount) const {
+    if (*pCount < NEBULA_ZONES_MOST) {
+        NebulaZoneLayers& rZone = pOut[(*pCount)++];
+        u32 hash = 2166136261u;
+        for (const char* p = mStageName; *p != '\0'; p++) {
+            const u8 c = static_cast< u8 >(*p);
+            hash = (hash ^ static_cast< u32 >(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c)) * 16777619u;
+        }
+        rZone.zone_hash = hash;
+        rZone.layers = mCommonLayerMask | mScenarioLayerMask;
+        rZone.zone_id = mZoneID;
+        rZone.reserved = 0;
+        for (u32 r = 0; r < 3; r++) {
+            for (u32 c = 0; c < 4; c++) {
+                rZone.placement[r][c] = mPlacementMtx.mMtx[r][c];
+            }
+        }
+    }
+    for (s32 i = 0; i < mStageDataHolderCount; i++) {
+        mStageDataArray[i]->addZoneLayers(pOut, pCount);
     }
 }
 

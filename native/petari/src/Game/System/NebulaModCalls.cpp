@@ -32,6 +32,7 @@ namespace {
     // A star given and not yet won: 0 none, 1 a Power Star, 2 a Grand Star.
     s32 sPendingStar = 0;
     s32 sPendingStarId = 0;
+    char sPendingStage[64];  // the galaxy it was asked in: in another one it is dropped
     // Grand Star n is the first star of its galaxy (SpecialStarGrand1-7 derive from these).
     const char* const kGrandStarGalaxies[] = {"HeavensDoorGalaxy",    "TriLegLv1Galaxy",      "KoopaBattleVs1Galaxy",
                                               "KoopaJrShipLv1Galaxy", "KoopaBattleVs2Galaxy", "FloaterOtaKingGalaxy",
@@ -49,6 +50,10 @@ namespace NebulaModCalls {
     void update(bool inPlay) {
         // What PowerStar::exeStageClearDemo does when the player takes a star, once the opening camera and starter
         // (which end in play and would replace the get demo) are over.
+        if (sPendingStar != 0 && (!inGalaxy() || !MR::isEqualString(sPendingStage, MR::getCurrentStageName()))) {
+            nebula_log("mods: a star asked for in %s is dropped: the galaxy changed before play\n", sPendingStage);
+            sPendingStar = 0;
+        }
         if (sPendingStar != 0 && inPlay) {
             MR::sendStageResultSequenceParam(sPendingStarId);
             if (sPendingStar == 2) {
@@ -86,6 +91,7 @@ extern "C" int32_t nebula_mod_give_star(const char* pGalaxy, int32_t star, int32
     }
     sPendingStar = grand != 0 ? 2 : 1;
     sPendingStarId = star;
+    nebula_snprintf(sPendingStage, sizeof(sPendingStage), "%s", MR::getCurrentStageName());
     return 1;
 }
 
@@ -103,9 +109,8 @@ extern "C" int32_t nebula_mod_set_player_character(int32_t luigi) {
     if (pHolder == nullptr) {
         return 0;
     }
-    // The file played is user 1's Mario or Luigi file; the stage built next reads it.
+    // The played file's Mario or Luigi file (its number stays: the next save goes where the game is saved); the stage built next reads it.
     pHolder->mIsMario = luigi == 0;
-    pHolder->mUser = 1;
     return 1;
 }
 

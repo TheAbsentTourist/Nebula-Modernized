@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 // Where crash dumps and reports go (galaxy/crash_folder.h): --crash-dumps, else the data folder's `crashes` for a player's program
 // (the Linux SDL host too: it took the working directory, ~/crashes for a start from the menu), else the working directory's.
@@ -21,7 +22,7 @@ int main() {
     using galaxy::crash::crash_folder_for;
     using std::filesystem::path;
     bool ok = true;
-    const path data = "/home/player/.local/share/Nebula";
+    const path data = "/home/player/.local/share/Nebula";  // release-check: allow
     ok &= expect(crash_folder_for({}, data, true) == data / "crashes",
                  "a player's program with no --crash-dumps: the data folder's crashes, not the working directory's");
     ok &= expect(crash_folder_for("/tmp/run", data, true) == path("/tmp/run"), "--crash-dumps comes first");

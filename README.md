@@ -20,11 +20,9 @@ This fork is **not affiliated with main Nebula** ([keepvaibin/nebula](https://gi
 
 ## Changes from upstream
 
-Modified starting December 23, 2026 from upstream `keepvaibin/nebula` (base commit `31cc4f364`), per GNU GPL v3.0
-Section 5(a):
+Merged upstream Nebula **v2.0.0** (`f326d6add`, December 2026). Modified per GNU GPL v3.0 Section 5(a):
 
-- In progress: native C++ orbit camera and modernized mouse/controller camera controls, replacing the earlier
-  `.luma` orbit camera prototype.
+- Native C++ orbit camera and modernized mouse/controller camera controls, plus optional Odyssey-style movement tweaks.
 - Executable names, save folders, and settings paths are still shared with upstream Nebula (`Nebula.exe`,
   `%LOCALAPPDATA%\Nebula\saves`) unless changed later.
 - GitHub Actions and signed auto-updates are not configured for this fork; builds are compiled locally from source.
@@ -37,14 +35,16 @@ Nebula 1 was a static recompilation of the original executable for Windows. Nebu
 audio, loading, UI, particles, input and saves) with native ones while keeping the original gameplay, physics and
 60 Hz game logic intact.
 
-- **Renderers (Windows PC):** Direct3D 12, Direct3D 11 and Vulkan in one install (Windows 7 SP1–11).
-- **Regions and languages:** North America (RMGE01), Europe (RMGP01) and Japan (RMGJ01) discs, with Nebula's menus
-  translated into all 14 of the game's languages.
-- **Graphics:** Draw-list renderer with 10-bit color blending, stencil shadows, precompiled shader pipelines, arbitrary
-  aspect ratios, HDR, MSAA/SMAA/FXAA/DLAA, SSAO/GTAO, dynamic resolution, curved surface smoothing, Dolphin-format
-  texture packs and replacement movies (MP4, MKV, WebM).
-- **Upscaling and frame rate:** DLSS, FSR 1, FSR 3, XeSS, SGSR 2, plus native frame interpolation for high
-  refresh-rate displays, DLSS/FSR Frame Generation and NVIDIA Reflex on supported Windows GPUs.
+- **Windows PC (this fork):** Direct3D 12, Direct3D 11 and Vulkan in one install (Windows 7 SP1–11). Upstream v2.0.0
+  also ships Linux, macOS, Android, and experimental iOS builds; see [keepvaibin/nebula](https://github.com/keepvaibin/nebula).
+- **Regions and languages:** North America (RMGE01), Europe (RMGP01) and Japan (RMGJ01) discs, with Nebula's menus in
+  the game's language; Korea (RMGK01) is experimental upstream.
+- **Graphics:** Three looks — Original, Enhanced, and Ray Traced (on Direct3D 12 or Vulkan with inline ray queries;
+  LOW–ULTRA presets; DLSS Ray Reconstruction or NVIDIA NRD denoiser downloaded once). 3D water, draw-list renderer,
+  10-bit blending, stencil shadows, HDR, MSAA/SMAA/DLAA, SSAO/GTAO, dynamic resolution, curved surface smoothing,
+  Dolphin-format texture packs and replacement movies (MP4, MKV, WebM).
+- **Upscaling and frame rate:** DLSS, FSR 1, FSR 3, XeSS, SGSR 2, plus native frame interpolation, DLSS/FSR Frame
+  Generation and NVIDIA Reflex on supported Windows GPUs.
 - **Audio and text:** Native floating-point mixer at your device's sample rate with per-category volume controls (music,
   voices, cutscenes, ambience) and crisp signed-distance-field fonts.
 - **Mods and setup:** No compiling during install — Nebula Setup imports your disc once into a `game.pak`, supports
@@ -78,11 +78,17 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
 
 ## Requirements
 
-- Super Mario Galaxy (revision 0) as a disc image (ISO, RVZ, WIA, WBFS, CISO, GCZ) or extracted folder:
-  North America (RMGE01), Europe (RMGP01) or Japan (RMGJ01)
+- Super Mario Galaxy (revision 0) as a disc image (ISO, RVZ, WIA, WBFS, CISO, GCZ) or extracted folder: North America
+  (RMGE01), Europe (RMGP01) or Japan (RMGJ01). Korea (RMGK01, revision 0 or 1) is experimental: not yet tested on a real
+  disc.
 - Windows 7 SP1 or later, 64-bit (Direct3D 12 needs Windows 10); a CPU with SSE4.2; 4 GB of RAM; a GPU with Direct3D 12 or
   Direct3D 11
-
+- Linux on x86-64 with glibc 2.39 or later (for example Ubuntu 24.04 or Fedora 40) and a Vulkan 1.1 driver
+- macOS 12 or later, on Apple silicon or Intel
+- Android 8 or later, 64-bit ARM, with Vulkan 1.1. Tested on Qualcomm Adreno graphics; Arm Mali graphics (for example
+  Mali-G57 and Mali-G720) are experimental, and the game can stop during the opening there (issues 82 and 83).
+- Not tested: AMD graphics cards, the Steam Deck, Windows 7, Intel Macs, ray tracing on Intel Arc, and HDR,
+  controllers, gyro and sound by hand on a Linux desktop.
 ## Install
 
 - Run `Nebula-Setup.exe`, choose your game and select **Install**. Start Nebula from the Start menu.
@@ -100,8 +106,8 @@ the settings in the game.
 ## Saves
 
 Each release of the game keeps its save as `<code>/Nebula.sav` in the saves folder (`RMGE` North America, `RMGP`
-Europe, `RMGJ` Japan). The saves folder is `%LOCALAPPDATA%\Nebula\saves`.
-
+Europe, `RMGJ` Japan). The saves folder is `%LOCALAPPDATA%\Nebula\saves`.Europe, `RMGJ` Japan, `RMGK` Korea). On Windows the saves folder is `%LOCALAPPDATA%\Nebula\saves`; on Linux,
+`~/.local/share/Nebula/saves`.
 To import or export saves, open **Settings > GENERAL > SAVES**. **Import saves** reads a `.zip` exported by Nebula, a
 `Nebula.sav`, a `GameData.bin` from Dolphin, a Wii or the Nintendo Switch release, or a Wii SD card save
 (`data.bin`). Choose **Replace** to confirm; Nebula moves the save it replaces to a dated backup folder beside the
@@ -112,14 +118,16 @@ To import a Dolphin save, right-click Super Mario Galaxy in Dolphin, choose **Op
 
 ## Languages
 
-Each disc plays in its own languages. Nebula's menus use the game's language and are available in all 14 of the
-game's languages.
+Each disc plays in its own languages, and Nebula's menus use the game's language. The North American, European and
+Japanese discs hold ten language versions between them (English, French and Spanish each in a North American and a
+European version).
 
 | Disc | Languages |
 |---|---|
 | North America (RMGE01) | English, French, Spanish |
 | Europe (RMGP01) | English, French, German, Spanish, Italian, Dutch |
 | Japan (RMGJ01) | Japanese |
+| Korea (RMGK01) | Korean (experimental: not yet tested on a real disc) |
 
 ## Mods
 
@@ -147,7 +155,7 @@ cargo build --release --locked -p nebula-import
 .\target\release\nebula-import.exe import D:\Games\SMG.rvz --output D:\nebula\content
 ```
 
-`identify` must report RMGE01, RMGP01 or RMGJ01. An extracted game folder also works. The content folder then holds
+`identify` must report RMGE01, RMGP01, RMGJ01 or RMGK01. An extracted game folder also works. The content folder then holds
 `game.pak`.
 
 ### Build the host
@@ -218,10 +226,15 @@ Report problems with this fork on the
 `keepvaibin/nebula`. If the game closes unexpectedly, attach the crash report from `%LOCALAPPDATA%\Nebula\crashes`.
 
 ## License
-
 Nebula-Modernized and upstream Nebula are licensed under the GNU General Public License v3.0 only
 ([LICENSE](LICENSE)). Third-party code and its licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+If Nebula closes unexpectedly,
+attach the crash report: [where it is on each system](docs/using-nebula/error-codes.md#about-error-codes).
+Nebula is Copyright (C) 2026 keepvaibin and licensed under the GNU General Public License v3.0 only
+([LICENSE](LICENSE)). It is open source, closed contribution: forks must keep the attribution [NOTICE](NOTICE) asks
+for, and pull requests are not accepted at this time ([CONTRIBUTING.md](CONTRIBUTING.md)). Third-party code and its
+licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 This fork builds on [Nebula](https://github.com/keepvaibin/nebula) (keepvaibin), the Petari decompilation
 (SMGCommunity), Aurora, Dusklight, SMAA, AMD FidelityFX, NVIDIA Streamline and the `nod` disc library.
 
