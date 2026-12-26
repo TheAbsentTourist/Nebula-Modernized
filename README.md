@@ -19,14 +19,9 @@ If you want the unmodified, accurate port or official prebuilt releases, use
 This fork is **not affiliated with main Nebula** ([keepvaibin/nebula](https://github.com/keepvaibin/nebula)) and is not affiliated with or endorsed by keepvaibin, laihco, SMGCommunity, or Nintendo.
 
 ## Changes from upstream
-
-Merged upstream Nebula **v2.0.0** (`f326d6add`, December 2026). Modified per GNU GPL v3.0 Section 5(a):
-
-- Native C++ orbit camera and modernized mouse/controller camera controls, plus optional Odyssey-style movement tweaks.
-- Executable names, save folders, and settings paths are still shared with upstream Nebula (`Nebula.exe`,
-  `%LOCALAPPDATA%\Nebula\saves`) unless changed later.
-- GitHub Actions and signed auto-updates are not configured for this fork; builds are compiled locally from source.
-- Player support and documentation target **Windows PC** only; non-PC install guides were removed from this fork's docs.
+- Modernized smooth camera controls.
+- Modernized movement physics. (optional)
+- Modernized Main Menu, File Select, and Settings Menus.
 
 ## What's in Nebula 2
 
