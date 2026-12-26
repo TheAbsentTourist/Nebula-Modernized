@@ -18,7 +18,7 @@ If you want the unmodified, accurate port or official prebuilt releases, use
 
 This fork is **not affiliated with main Nebula** ([keepvaibin/nebula](https://github.com/keepvaibin/nebula)) and is not affiliated with or endorsed by keepvaibin, laihco, SMGCommunity, or Nintendo.
 
-## Changes from upstream
+## Changes from [Nebula](https://github.com/keepvaibin/nebula)
 - Modernized smooth camera controls.
 - Modernized movement physics. (optional)
 - Modernized Main Menu, File Select, and Settings Menus.
