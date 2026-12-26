@@ -1075,6 +1075,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
     runtime/src/nebula_cutscene_upscale_gpu.cpp
+    "${galaxy_cutscene_upscale_cs_header}"
     runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
@@ -1155,7 +1156,7 @@ runtime/src/render/host_window_win32.cpp
         runtime/src/render/vk/surface_win32.cpp)
     target_include_directories(galaxy_render_vk PUBLIC runtime/include)
     target_include_directories(galaxy_render_vk PUBLIC runtime/src)
-    target_include_directories(galaxy_render_vk PRIVATE "${galaxy_utility_spirv_dir}")
+    target_include_directories(galaxy_render_vk PRIVATE "${galaxy_utility_spirv_dir}" "${galaxy_post_dir}")
     target_include_directories(galaxy_render_vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/smaa"
         "${CMAKE_CURRENT_SOURCE_DIR}/native/include")
     target_compile_features(galaxy_render_vk PUBLIC cxx_std_20)
@@ -1249,6 +1250,7 @@ if(NEBULA_D3D11)
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
     runtime/src/nebula_cutscene_upscale_gpu.cpp
+    "${galaxy_cutscene_upscale_cs_header}"
     runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp

@@ -30,8 +30,8 @@ void lanczos3_weights6(float f, out float w0[6]) {
         w0[k] = lanczos3((float)k - 2.0 - f);
         sum += w0[k];
     }
-    [unroll] for (int k = 0; k < 6; ++k) {
-        w0[k] /= sum;
+    [unroll] for (int n = 0; n < 6; ++n) {
+        w0[n] /= sum;
     }
 }
 

@@ -11,6 +11,7 @@
 
 #if defined(_WIN32)
 #include "galaxy/windows_api.h"
+#include "galaxy/windows_later.h"
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -191,7 +192,7 @@ bool Backend::upscale_rgb(const UpscaleRgbRequest& request) noexcept {
     win_->context->Unmap(win_->constants.Get(), 0);
 
     ID3D11ShaderResourceView* srvs[] = {y_srv.Get(), cb_srv.Get(), cr_srv.Get()};
-  win_->context->CSSetShader(win_->shader.Get(), nullptr, 0);
+    win_->context->CSSetShader(win_->shader.Get(), nullptr, 0);
     win_->context->CSSetConstantBuffers(0, 1, win_->constants.GetAddressOf());
     win_->context->CSSetShaderResources(0, 3, srvs);
     win_->context->CSSetUnorderedAccessViews(0, 1, out_uav.GetAddressOf(), nullptr);

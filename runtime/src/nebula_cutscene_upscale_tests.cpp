@@ -1,5 +1,6 @@
 #include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/nebula_cutscene_upscale_policy.h"
+#include "galaxy/render/movie_playback.h"
 #include "galaxy/render/movie_upscale.h"
 
 #include <atomic>
@@ -83,7 +84,7 @@ int main() {
     std::vector<float> y_plane(source.width * source.height, 0.25f);
     std::vector<float> cb_plane(((source.width + 1u) / 2u) * ((source.height + 1u) / 2u), 0.5f);
     std::vector<float> cr_plane(cb_plane.size(), 0.5f);
-  y_plane[source.width * source.height / 2u + source.width / 2u] = 1.0f;
+    y_plane[source.width * source.height / 2u + source.width / 2u] = 1.0f;
     int max_diff = 0;
     for (std::uint32_t row = 0; row < constants.output_size[1]; ++row) {
         for (std::uint32_t col = 0; col < constants.output_size[0]; ++col) {

@@ -99,7 +99,9 @@ galaxy_test(galaxy_nebula_cutscene_upscale_tests
     LIBS galaxy_asset_store galaxy_picture_codecs galaxy_runtime_settings nebula_archive galaxy_atomic_file)
 target_include_directories(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_root}/crates/nebula-import/include")
 if(WIN32)
-    target_link_libraries(galaxy_nebula_cutscene_upscale_tests PRIVATE mfplat mfreadwrite mfuuid d3d11)
+    target_sources(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_cutscene_upscale_cs_header}")
+    target_include_directories(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_post_dir}")
+    target_link_libraries(galaxy_nebula_cutscene_upscale_tests PRIVATE mfplat mfreadwrite mfuuid d3d11 dxgi)
 endif()
 # The host's reading of the game's message text (native/host/message_text.h, header only): a tag skipped by its length,
 # never past the text's end (P-275).
