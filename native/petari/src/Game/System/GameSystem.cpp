@@ -48,7 +48,9 @@
 #include "Game/Screen/NebulaMenuFocus.hpp"
 #include "Game/Screen/NebulaPrepare.hpp"
 #include "Game/Screen/NebulaSettingsMenu.hpp"
+#include "Game/Screen/NebulaDeviceSign.hpp"
 #include "Game/Screen/NebulaFrameCounter.hpp"
+#include "Game/Screen/NebulaPadBattery.hpp"
 #include "Game/Screen/NebulaIcons.hpp"
 #include "Game/Camera/NebulaOrbitCamera.hpp"
 #include "Game/System/NebulaCutsceneSkip.hpp"
@@ -231,6 +233,7 @@ void GameSystem::drawFrame() {
     } else if (paths == 2) {
         Frame::setPaths(RenderPath::defaultNew() | newGroups);
     }
+    Frame::worldSteps(luma::time::worldSteps());
     draw();
     GameFrame::end();
 }
@@ -269,8 +272,11 @@ void GameSystem::draw() {
     SingletonHolder< GameSystemRestartProcess >::get()->drawHoldCover();
     NebulaBenchmarkPanel::draw();
     NebulaFrameCounter::draw();
+    NebulaPadBattery::draw();
     // The mods' present point: every frame shown, over the game's screens and under Nebula's settings menu.
     luma::draw::point(LUMA_DRAW_PRESENT);
+    // Which mod hears or sees the player: over everything a mod draws (M-16).
+    NebulaDeviceSign::draw();
     if (isSettingsShown) {
         drawOwn(Own_Settings);
         NebulaSettingsMenu::draw();
@@ -341,7 +347,8 @@ void GameSystem::updateSceneController() {
     // The cutscene skip's question and its fade out, and the settings menu, hold the scene still as the HOME Menu does
     // (a movie resumes in step after them).
     const bool isSkipPrompt = NebulaCutsceneSkip::isFreezingScene();
-    const bool isSettingsMenu = NebulaSettingsMenu::isFreezingScene();
+    // But not while a save import waits for the start's save read, which the held scene would never make (SI1).
+    const bool isSettingsMenu = NebulaSettingsMenu::isFreezingScene() && !NebulaSaveImport::waitsForSaveRead();
     if (isSkipPrompt || isSettingsMenu) {
         isSceneUpdate = false;
     }
@@ -368,7 +375,7 @@ void GameSystem::updateSceneController() {
             mSystemWipeHolder->movement();
         }
 
-        luma::time::beginStep();  // the world step counted, the mods' step handlers
+        luma::time::beginStep(mSceneController->isFirstUpdateSceneNerveNormal());  // the world step counted, the mods' step handlers
         mSceneController->updateScene();
     }
     else if (isSkipPrompt && !isSettingsMenu && mSystemWipeHolder != nullptr) {

@@ -383,9 +383,6 @@ SettingPreviewTarget setting_preview_target(const SettingsPagePreviewContext& ct
         if (label == "10-BIT OUTPUT") {
             return by_key("ten_bit_output", r.ten_bit_output ? "on" : "off");
         }
-        if (label == "HUD RESOLUTION") {
-            return by_key("hud_output_resolution", r.hud_output_resolution ? "on" : "off");
-        }
     }
     if (ctx.tab == kControlsTab && ctx.runtime != nullptr) {
         if (ctx.controls_row_kind == kControlsInputMode) {

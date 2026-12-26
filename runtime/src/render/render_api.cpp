@@ -41,6 +41,10 @@ bool finish_pictures(std::uint32_t limit_ms) {
     return backend().finish_pictures(std::chrono::milliseconds(limit_ms));
 }
 
+bool save_pipelines_at_exit(std::uint32_t limit_ms) {
+    return backend().save_pipelines_at_exit(std::chrono::milliseconds(limit_ms));
+}
+
 void set_frame_end_presents(bool enabled) noexcept {
     backend().set_frame_end_presents(enabled);
 }
@@ -60,6 +64,10 @@ PipelineProgress pipeline_progress() noexcept {
 
 void set_pipelines_hurried(bool hurried) noexcept {
     backend().set_pipelines_hurried(hurried);
+}
+
+void set_start_prepared() noexcept {
+    backend().set_start_prepared();
 }
 
 void drain_pipelines() noexcept {
@@ -98,10 +106,6 @@ void set_window_hidden(bool hidden) noexcept {
     backend().set_window_hidden(hidden);
 }
 
-void set_window_background(bool background) noexcept {
-    backend().set_window_background(background);
-}
-
 bool window_occluded() noexcept {
     return backend().window_occluded();
 }
@@ -128,6 +132,18 @@ bool video_memory(std::uint64_t& usage, std::uint64_t& budget) noexcept {
 
 VideoMemorySnapshot cached_video_memory() noexcept {
     return cached_video_memory_snapshot();
+}
+
+unsigned running_scene_samples() noexcept {
+    return backend().running_scene_samples();
+}
+
+const char* running_denoiser() noexcept {
+    return backend().running_denoiser();
+}
+
+unsigned running_temporal_upscaler() noexcept {
+    return backend().running_temporal_upscaler();
 }
 
 std::uint64_t pictures_made() noexcept {

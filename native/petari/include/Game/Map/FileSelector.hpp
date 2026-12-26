@@ -69,6 +69,7 @@ public:
     void createMiiConfirmIcon();
     void createManual();
     void createSelectEffect();
+    void takeMiiFont();
     void appearAllItems();
     void disappearAllItems();
     void disappearAllLayout();

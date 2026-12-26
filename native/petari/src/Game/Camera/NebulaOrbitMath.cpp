@@ -1,5 +1,7 @@
 #include "Game/Camera/NebulaOrbitMath.hpp"
 
+#include <algorithm>
+
 namespace NebulaOrbit {
 namespace {
 
@@ -21,7 +23,7 @@ Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback) {
 
 f32 acosOf(f32 x) {
     const f32 c = FloatUtil::clamp(x, -1.0f, 1.0f);
-    return Angle::atan2Radian(NebulaSqrt(maxOf(0.0f, 1.0f - c * c)), c);
+    return Angle::atan2Radian(NebulaSqrt(std::max(0.0f, 1.0f - c * c)), c);
 }
 
 Vec3f projectOnPlane(const Vec3f& v, const Vec3f& normal_unit) {
@@ -160,7 +162,7 @@ bool severePull(f32 want, f32 clear) {
 }
 
 f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
-    const f32 time = maxOf(0.0001f, smooth_time);
+    const f32 time = std::max(0.0001f, smooth_time);
     const f32 omega = 2.0f / time;
     const f32 dt = kCamStepDt;
     const f32 x = omega * dt;
@@ -212,7 +214,7 @@ GravityTracker stepGravityTracker(const GravityTracker& now, const Vec3f& raw_in
     const f32 angle = acosOf(align);
     const Vec3f error = axis * angle;
 
-    const f32 time = maxOf(0.0001f, kGravitySmoothTime);
+    const f32 time = std::max(0.0001f, kGravitySmoothTime);
     const f32 omega_n = 2.0f / time;
     Vec3f omega = finiteVec(now.omega) ? now.omega : Vec3f{};
     omega = omega - from * omega.dot(from);

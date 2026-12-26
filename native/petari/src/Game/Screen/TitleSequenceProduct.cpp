@@ -180,7 +180,7 @@ void TitleSequenceProduct::exeBgmPrepare() {
         MR::startStageBGM("STM_TITLE", true);
     }
 
-    if (MR::isPreparedStageBgm()) {
+    if (MR::isPreparedStageBgm() || MR::isStageBgmGone()) {
         setNerve(GET_NERVE_ANON(TitleSequenceProductLogoFadein));
     }
 }

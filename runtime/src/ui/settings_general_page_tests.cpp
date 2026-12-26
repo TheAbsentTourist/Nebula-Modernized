@@ -24,9 +24,17 @@ ClipTarget movement_clip_target(const std::string_view setting_key, const bool s
 }  // namespace galaxy::ui::preview_recorder
 
 namespace {
+// A language's column, as a system in France would have it.
+std::string_view column_of(std::string_view language) {
+    for (const galaxy::TextLanguage& own : galaxy::kTextLanguages) {
+        if (language == own.name) return own.column;
+    }
+    return "EuFrench";
+}
 class Host final : public galaxy::ui::GeneralPageHost {
 public:
     bool empty_languages = false;
+    galaxy::GameLanguage saved_language;
     bool focus_offered = false;
     bool discord_offered = true;
     bool saves = false;
@@ -45,15 +53,23 @@ public:
     mutable std::string erase_confirm_key;
     mutable bool erase_committed = false;
     mutable bool erase_cancelled = false;
+    bool of_mod = false;
+    std::vector<std::string_view> drawn;  // the columns the disc's fonts draw; empty: all
     galaxy::ui::GeneralPageState query(const galaxy::RuntimeSettings& settings) const override {
         galaxy::ui::GeneralPageState state;
+        state.drawn_columns = drawn;
         state.auto_icons = galaxy::ButtonIcons::Keyboard;
-        state.display_language = settings.language.empty() ? galaxy::GameLanguage("English") : settings.language;
-        if (!empty_languages) state.languages = {"English", "French", "Portuguese"};
+        state.column = settings.language.empty() ? std::string_view("EuFrench") : column_of(settings.language);
+        state.saved_language = saved_language;
+        state.saved_column = saved_language.empty() ? std::string_view("EuFrench") : column_of(saved_language);
+        state.language_help = "Story and dialogue: English.";
+        state.story_auto = "Auto (English)";
+        if (!empty_languages) state.story_languages = {"English", "French", "Portuguese"};
         state.mii_count = 150;
         state.focus_loss_offered = focus_offered;
         state.discord_offered = discord_offered;
         state.saves_offered = saves;
+        state.saves_of_mod = of_mod;
         state.saves_step = step;
         state.saves_replace = replace;
         state.saves_import_status = status;
@@ -118,22 +134,23 @@ int main() {
         row(rows, "TEXT SPEED").change(render, 1);
         check(runtime.text_speed == 2, "text speed action");
         row(rows, "LANGUAGE").change(render, 1);
-        check(runtime.language == "French", "language advances among offered languages");
-        row(rows, "LANGUAGE").change(render, 1);
+        check(runtime.language == "FrenchCanada", "language advances among offered languages");
+        for (int step = 0; runtime.language != "Portuguese" && step < 16; ++step) row(rows, "LANGUAGE").change(render, 1);
         check(runtime.language == "Portuguese", "a language content adds is offered after the game's (P-234)");
         check(row(rows, "CIRCLE MOVEMENT TO SPIN").value == "ON", "circle-to-spin defaults on");
         row(rows, "CIRCLE MOVEMENT TO SPIN").change(render, 1);
         check(runtime.modernized_movement.spin_circle == false, "circle-to-spin toggles off");
         check(galaxy::ui::game_language_name("Portuguese") == "PORTUGUESE" && galaxy::ui::game_language_name("German") == "DEUTSCH",
               "an added language shows its name; the game's own their own names");
-        row(rows, "LANGUAGE").change(render, -1);
-        row(rows, "LANGUAGE").change(render, -1);
+        while (!runtime.language.empty()) row(rows, "LANGUAGE").change(render, -1);
         check(runtime.language.empty(), "language restores saved auto");
         host.empty_languages = true;
-        row(rows, "LANGUAGE").change(render, 1);
-        check(runtime.language.empty(), "empty language snapshot is ignored");
+        rows = galaxy::ui::general_page(runtime, runtime, host);
+        check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "no story languages known: Auto alone");
+        host.empty_languages = false;
+        rows = galaxy::ui::general_page(runtime, runtime, host);
         row(rows, "DISCORD STATUS").change(render, 1);
-        check(!runtime.discord_status, "status action");
+        check(runtime.discord_status, "status action");
         check(!has_subheading(rows, "MOVEMENT"), "movement toggles sit directly under modernized controls");
         check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
         check(row(rows, "STAR BIT PICKUP RADIUS").value == "150%", "star bit pickup radius default");
@@ -141,6 +158,78 @@ int main() {
         check(runtime.modernized_movement.star_bit_pickup_radius_percent == 175u, "star bit pickup radius steps");
         row(rows, "COYOTE TIME").change(render, 1);
         check(!runtime.modernized_movement.coyote_time, "modernization toggle");
+        {
+            runtime.language.clear();
+            host.saved_language.clear();
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            // All 14, each by its own name, whatever the disc has. The row stops at both ends, as every row does.
+            const auto shown_now = [&] {
+                rows = galaxy::ui::general_page(runtime, runtime, host);
+                const auto& language = row(rows, "LANGUAGE");
+                check((language.names & 6u) == 6u && language.help == "Story and dialogue: English.", "the name and the help as they are");
+                return language.value;
+            };
+            check(shown_now() == "Fran\xC3\xA7" "ais (France)", "Auto starts from the system's");
+            for (std::size_t i = 0; i < std::size(galaxy::kTextLanguages); ++i) row(rows, "LANGUAGE").change(render, -1);
+            check(shown_now() == "English (US)" && runtime.language == "EnglishUs", "the first, and no step before it");
+            std::vector<std::string> shown{shown_now()};
+            for (std::size_t i = 1; i < std::size(galaxy::kTextLanguages); ++i) {
+                row(rows, "LANGUAGE").change(render, 1);
+                shown.push_back(shown_now());
+                check(std::count(shown.begin(), shown.end(), shown.back()) == 1, "each language once");
+            }
+            check(shown.size() == 14u, "all 14");
+            check(std::find(shown.begin(), shown.end(), "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4") != shown.end(), "Korean, which no disc here has");
+            for (std::size_t i = 0; i < std::size(galaxy::kTextLanguages); ++i) row(rows, "LANGUAGE").change(render, -1);
+            check(runtime.language == "EnglishUs", "stepping back from the end reaches the first");
+            row(rows, "LANGUAGE").change(render, 1);
+            check(runtime.language == "EnglishUk", "the row steps forward from the first");
+            host.saved_language = runtime.language = "FrenchFrance";
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            check(runtime.language == "FrenchFrance", "a saved language comes back by its own name");
+            host.saved_language.clear();
+            runtime.language.clear();
+        }
+        {
+            runtime.language.clear();
+            host.saved_language.clear();
+            host.drawn.clear();
+            // A disc whose fonts draw no Hangul and too few Han characters (every release here: Latin, kana and the kanji
+            // Nebula's Japanese uses): the row offers the eleven it draws, never a language whose text would be '?'.
+            host.drawn = {"UsEnglish", "EuEnglish", "EuGerman", "EuFrench", "UsFrench", "EuSpanish", "UsSpanish", "EuItalian",
+                          "EuDutch", "UsPortuguese", "JpJapanese"};
+            runtime.language = "EnglishUs";
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            std::vector<std::string> shown;
+            constexpr std::size_t kDrawnLanguages = 11u;
+            for (std::size_t i = 0; i < kDrawnLanguages; ++i) {
+                shown.push_back(row(rows, "LANGUAGE").value);
+                if (i + 1 < kDrawnLanguages) row(rows, "LANGUAGE").change(render, 1);
+            }
+            check(shown.size() == kDrawnLanguages, "only drawn columns are offered");
+            check(std::find(shown.begin(), shown.end(), "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4") == shown.end(),
+                  "Korean is not offered where no font draws it");
+            host.drawn.clear();
+            check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "the story's language: Auto says which");
+            row(rows, "STORY LANGUAGE").change(render, 1);
+            check(runtime.story_language == "English", "then the languages the data has");
+            row(rows, "STORY LANGUAGE").change(render, 2);
+            check(runtime.story_language == "Portuguese", "a language content adds is offered after the game's (P-234)");
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            check(row(rows, "STORY LANGUAGE").value == std::string(galaxy::language_shown("Portuguese")), "by its own name");
+            check(runtime.story_language == "Portuguese", "the last, and no step past it");
+            row(rows, "STORY LANGUAGE").change(render, -3);
+            check(runtime.story_language.empty(), "and back to Auto");
+            check(galaxy::ui::game_language_name("Portuguese") == "PORTUGUESE" && galaxy::ui::game_language_name("German") == "DEUTSCH",
+                  "an added language shows its name; the game's own their own names");
+            runtime.story_language = "Russian";
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "one this data lacks plays as Auto and says so");
+            host.empty_languages = true;
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "no language known: Auto alone");
+            host.empty_languages = false;
+        }
         host.discord_offered = false;
         rows = galaxy::ui::general_page(runtime, runtime, host);
         check(std::none_of(rows.begin(), rows.end(), [](const auto& r) { return r.label == "DISCORD STATUS"; }),
@@ -184,6 +273,14 @@ int main() {
         check(host.action == static_cast<int>(galaxy::ui::GeneralPageAction::ExportSaves), "export saves action");
         row(rows, "SAVES FOLDER").press(render, 0);
         check(host.action == static_cast<int>(galaxy::ui::GeneralPageAction::OpenSaveFolder), "saves folder action");
+        // A mod that keeps its own saves (row 793): the rows say whose save they act on.
+        host.of_mod = true;
+        rows = galaxy::ui::general_page(runtime, runtime, host);
+        for (const char* label : {"IMPORT SAVES", "EXPORT SAVES"}) {
+            check(row(rows, label).help.find(". THIS IS THE SAVE OF THE MOD IN PLAY. YOUR MAIN SAVE IS NOT TOUCHED") != std::string::npos,
+                  "the save rows name the mod's save");
+        }
+        host.of_mod = false;
         host.status = "THIS SAVE IS DAMAGED";
         rows = galaxy::ui::general_page(runtime, runtime, host);
         check(row(rows, "IMPORT SAVES").help == "THIS SAVE IS DAMAGED", "an import's result is the row's help");
