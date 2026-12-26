@@ -392,6 +392,24 @@ int main() {
         passed &= expect(galaxy::get_sound_settings().audio == galaxy::get_runtime_settings().audio,
                          "the sound thread's copy is the settings'");
     }
+    {
+        galaxy::RuntimeSettings changed = galaxy::get_runtime_settings();
+        changed.orbit_camera.look_scale = 1.25f;
+        changed.modernized_movement.star_bit_pickup_radius_percent = 175u;
+        changed.access.screen_shake = 42u;
+        galaxy::set_runtime_settings(changed);
+        const galaxy::RuntimeScalarSettings scalar = galaxy::get_runtime_scalar_settings();
+        const galaxy::RuntimeSettings full = galaxy::get_runtime_settings();
+        passed &= expect(scalar.orbit_camera.look_scale == 1.25f &&
+                             scalar.modernized_movement.star_bit_pickup_radius_percent == 175u &&
+                             scalar.access.screen_shake == 42u,
+                         "scalar snapshot holds published orbit, movement and access fields");
+        passed &= expect(scalar.text_speed == full.text_speed && scalar.menu_text_size == full.menu_text_size &&
+                             scalar.show_fps == full.show_fps && scalar.orbit_camera == full.orbit_camera &&
+                             scalar.modernized_movement == full.modernized_movement && scalar.hud == full.hud &&
+                             scalar.access == full.access,
+                         "scalar snapshot matches the locked settings' scalar fields");
+    }
     write_text(settings_path, "audio_master_gain=1\n");
     galaxy::load_runtime_settings_from_file();
     {
