@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace galaxy::render {
 
@@ -133,6 +134,27 @@ struct MovieSource {
 [[nodiscard]] std::array<float, 4> movie_reference_pixel(const MovieUpscaleConstants& constants, const float* y_plane,
                                                          const float* cb_plane, const float* cr_plane, std::uint32_t x,
                                                          std::uint32_t y) noexcept;
+
+// Precomputed separable Lanczos-3 taps for one axis (centre indices and six normalised weights per output texel).
+struct LanczosAxisWeights {
+    std::vector<int> base_index;
+    std::vector<std::array<float, 6>> weights;
+};
+[[nodiscard]] LanczosAxisWeights build_lanczos_axis_weights(std::uint32_t output_size, std::uint32_t source_size,
+                                                            float siting) noexcept;
+[[nodiscard]] float sample_plane_lanczos3_axis(const float* plane, std::uint32_t width, std::uint32_t height,
+                                               const LanczosAxisWeights& horizontal, const LanczosAxisWeights& vertical,
+                                               std::uint32_t x, std::uint32_t y, bool anti_ringing) noexcept;
+struct MovieLanczosTables {
+    LanczosAxisWeights y_horizontal;
+    LanczosAxisWeights y_vertical;
+    LanczosAxisWeights chroma_horizontal;
+    LanczosAxisWeights chroma_vertical;
+};
+[[nodiscard]] MovieLanczosTables build_movie_lanczos_tables(const MovieUpscaleConstants& constants) noexcept;
+// Colour path only: upsampled Y/Cb/Cr codes in 0..1, as movie_reference_pixel after Lanczos-3.
+[[nodiscard]] std::array<float, 4> movie_reference_color(const MovieUpscaleConstants& constants, float yv, float cb,
+                                                         float cr, std::uint32_t x, std::uint32_t y) noexcept;
 
 // ---- MV3-MV5 ----
 

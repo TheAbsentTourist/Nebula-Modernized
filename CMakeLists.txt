@@ -437,6 +437,14 @@ foreach(galaxy_bloom_pass down_cs:DownCS:cs_5_0 box_cs:BoxCS:cs_5_0 blur_cs:Blur
     list(APPEND galaxy_bloom_headers "${galaxy_bloom_header}")
 endforeach()
 
+set(galaxy_cutscene_upscale_hlsl "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/render/cutscene_upscale_cs.hlsl")
+set(galaxy_cutscene_upscale_cs_header "${galaxy_post_dir}/cutscene_upscale_cs.h")
+add_custom_command(OUTPUT "${galaxy_cutscene_upscale_cs_header}"
+    COMMAND "${GALAXY_FXC}" /nologo /T cs_5_0 /E UpscaleRgbCS /O3 /Ges /Vn g_cutscene_upscale_cs
+            /Fh "${galaxy_cutscene_upscale_cs_header}" "${galaxy_cutscene_upscale_hlsl}"
+    DEPENDS "${galaxy_cutscene_upscale_hlsl}"
+    VERBATIM)
+
 # dxc (the Windows SDK's), for the shaders compiled at build.
 find_program(GALAXY_DXC dxc
     HINTS "$ENV{WindowsSdkVerBinPath}x64" "$ENV{WindowsSdkBinPath}x64"
@@ -501,6 +509,8 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_gpu.cpp
+    "${galaxy_cutscene_upscale_cs_header}"
     runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
@@ -1064,6 +1074,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_gpu.cpp
     runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
@@ -1237,6 +1248,7 @@ if(NEBULA_D3D11)
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_gpu.cpp
     runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp

@@ -73,6 +73,8 @@ void run_local_job_async(const JobCallbacks& callbacks);
 [[nodiscard]] inline bool shader_upscale_active(Mode mode) noexcept { return mode == Mode::Shader; }
 void set_mode(Mode mode) noexcept;
 void clear_cache(const std::filesystem::path& cache_dir);
+// Deletes only `*.nmov.tmp` in the cache (cancel path); completed `.nmov` files stay.
+void remove_in_progress_tmps(const std::filesystem::path& cache_dir);
 
 // Real-time sharpen on the movie planes before upload (Mode::Shader).
 [[nodiscard]] const galaxy::render::MovieFrame* prepare_draw_frame(const galaxy::render::MovieFrame* frame,
@@ -84,6 +86,8 @@ namespace test {
 // Exposes upscale_movie_nmov for cancellation tests.
 [[nodiscard]] bool upscale_cooked_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out,
                                        const std::atomic<bool>& cancel);
+[[nodiscard]] bool cached_upscale_matches_source(const std::filesystem::path& path, std::uint32_t src_width,
+                                                 std::uint32_t src_height, std::uint32_t src_frames);
 }  // namespace test
 
 }  // namespace galaxy::cutscene_upscale

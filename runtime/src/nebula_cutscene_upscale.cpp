@@ -2,6 +2,8 @@
 #include "galaxy/nebula_cutscene_upscale.h"
 
 #include "galaxy/asset_store.h"
+#include "galaxy/nebula_cutscene_upscale_gpu.h"
+#include "galaxy/nebula_cutscene_upscale_policy.h"
 #include "galaxy/platform_paths.h"
 #include "galaxy/movie_video.h"
 #include "galaxy/path_text.h"
@@ -12,12 +14,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cctype>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -97,8 +103,45 @@ bool encode_jpeg_rgb(const std::vector<std::uint8_t>& rgb, std::uint32_t width, 
     return true;
 }
 
+void fill_rgb_cpu(const render::MovieUpscaleConstants& constants, const render::MovieLanczosTables& tables,
+                  const std::vector<float>& y_plane, const std::vector<float>& cb_plane, const std::vector<float>& cr_plane,
+                  std::uint32_t out_w, std::uint32_t out_h, std::vector<std::uint8_t>& rgb, const bool anti) {
+    rgb.resize(static_cast<std::size_t>(out_w) * out_h * 3u);
+    for (std::uint32_t row = 0; row < out_h; ++row) {
+        for (std::uint32_t col = 0; col < out_w; ++col) {
+            const float yv = render::sample_plane_lanczos3_axis(y_plane.data(), constants.luma_size[0], constants.luma_size[1],
+                                                                tables.y_horizontal, tables.y_vertical, col, row, anti);
+            const float cb = render::sample_plane_lanczos3_axis(cb_plane.data(), constants.chroma_size[0], constants.chroma_size[1],
+                                                                tables.chroma_horizontal, tables.chroma_vertical, col, row, anti);
+            const float cr = render::sample_plane_lanczos3_axis(cr_plane.data(), constants.chroma_size[0], constants.chroma_size[1],
+                                                                tables.chroma_horizontal, tables.chroma_vertical, col, row, anti);
+            const auto pixel = render::movie_reference_color(constants, yv, cb, cr, col, row);
+            const std::size_t at = (static_cast<std::size_t>(row) * out_w + col) * 3u;
+            rgb[at] = static_cast<std::uint8_t>(std::clamp(pixel[0] * 255.0f, 0.0f, 255.0f));
+            rgb[at + 1] = static_cast<std::uint8_t>(std::clamp(pixel[1] * 255.0f, 0.0f, 255.0f));
+            rgb[at + 2] = static_cast<std::uint8_t>(std::clamp(pixel[2] * 255.0f, 0.0f, 255.0f));
+        }
+    }
+}
+
+struct FrameJob {
+    std::vector<std::uint8_t> jpeg;
+    const std::uint8_t* audio = nullptr;
+    std::uint32_t audio_len = 0;
+    bool ok = false;
+    bool ready = false;
+};
+
+[[nodiscard]] unsigned worker_threads() noexcept {
+    unsigned count = std::thread::hardware_concurrency();
+    if (count > 2u) {
+        count -= 1u;
+    }
+    return std::max(1u, count);
+}
+
 bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out, const std::atomic<bool>& cancel,
-                        const std::function<void()>& on_frame = {}) {
+                        local_gpu::Backend* gpu, const std::function<void()>& on_frame = {}) {
     const render::CookedMovieIndex index = render::index_cooked_movie(data, size);
     if (index.empty() || index.codec != render::CookedMovieCodec::Jpeg || index.hdr10) {
         return false;
@@ -111,54 +154,137 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
     const std::uint32_t chroma_h = (index.height + 1u) / 2u;
     const render::MovieUpscaleConstants constants =
         render::make_movie_constants(source, out_w, out_h, render::MovieOutput::Sdr8, render::kHdrReferenceWhite, 0u, true);
+    const render::MovieLanczosTables tables = render::build_movie_lanczos_tables(constants);
+    const bool anti = constants.anti_ringing != 0u;
+    const bool use_gpu = gpu != nullptr && gpu->active();
 
-    std::vector<float> y_plane(static_cast<std::size_t>(index.width) * index.height);
-    std::vector<float> cb_plane(static_cast<std::size_t>(chroma_w) * chroma_h);
-    std::vector<float> cr_plane(cb_plane.size());
+    std::vector<FrameJob> results(index.frames);
+    std::atomic<std::uint32_t> next_job{0u};
+    std::mutex jobs_mutex;
+    std::condition_variable progress_cv;
+    const unsigned threads = worker_threads();
+    std::vector<std::thread> workers;
+    workers.reserve(threads);
 
-    for (std::uint32_t f = 0; f < index.frames; ++f) {
-        if (cancel.load(std::memory_order_relaxed)) {
-            return false;
-        }
-        const NebulaMovieFrame entry = index.frame(f);
-        const std::uint8_t* video = data + entry.at;
-        std::vector<std::uint8_t> y(static_cast<std::size_t>(index.width) * index.height);
-        std::vector<std::uint8_t> u(cb_plane.size());
-        std::vector<std::uint8_t> v(cb_plane.size());
-        if (movie::decode_video({video, entry.video}, static_cast<std::uint16_t>(index.width),
-                                static_cast<std::uint16_t>(index.height), y, u, v) != 0) {
-            return false;
-        }
-        for (std::size_t i = 0; i < y.size(); ++i) y_plane[i] = y[i] / 255.0f;
-        for (std::size_t i = 0; i < u.size(); ++i) {
-            cb_plane[i] = u[i] / 255.0f;
-            cr_plane[i] = v[i] / 255.0f;
-        }
-        std::vector<std::uint8_t> rgb(static_cast<std::size_t>(out_w) * out_h * 3u);
-        for (std::uint32_t row = 0; row < out_h; ++row) {
-            if ((row & 7u) == 0u && cancel.load(std::memory_order_relaxed)) {
-                return false;
+    const auto worker = [&]() {
+        for (;;) {
+            if (cancel.load(std::memory_order_relaxed)) {
+                return;
             }
-            for (std::uint32_t col = 0; col < out_w; ++col) {
-                const auto pixel = render::movie_reference_pixel(constants, y_plane.data(), cb_plane.data(), cr_plane.data(), col, row);
-                const std::size_t at = (static_cast<std::size_t>(row) * out_w + col) * 3u;
-                rgb[at] = static_cast<std::uint8_t>(std::clamp(pixel[0] * 255.0f, 0.0f, 255.0f));
-                rgb[at + 1] = static_cast<std::uint8_t>(std::clamp(pixel[1] * 255.0f, 0.0f, 255.0f));
-                rgb[at + 2] = static_cast<std::uint8_t>(std::clamp(pixel[2] * 255.0f, 0.0f, 255.0f));
+            const std::uint32_t f = next_job.fetch_add(1u, std::memory_order_relaxed);
+            if (f >= index.frames) {
+                return;
             }
+            const NebulaMovieFrame entry = index.frame(f);
+            const std::uint8_t* video = data + entry.at;
+            std::vector<std::uint8_t> y(static_cast<std::size_t>(index.width) * index.height);
+            std::vector<std::uint8_t> u(static_cast<std::size_t>(chroma_w) * chroma_h);
+            std::vector<std::uint8_t> v(u.size());
+            FrameJob job;
+            if (movie::decode_video({video, entry.video}, static_cast<std::uint16_t>(index.width),
+                                    static_cast<std::uint16_t>(index.height), y, u, v) != 0) {
+                {
+                    const std::lock_guard<std::mutex> lock(jobs_mutex);
+                    results[f].ok = false;
+                    results[f].ready = true;
+                }
+                progress_cv.notify_all();
+                continue;
+            }
+            std::vector<std::uint8_t> rgb;
+            if (use_gpu) {
+                local_gpu::UpscaleRgbRequest request{};
+                request.y_plane = y.data();
+                request.u_plane = u.data();
+                request.v_plane = v.data();
+                request.width = index.width;
+                request.height = index.height;
+                request.out_width = out_w;
+                request.out_height = out_h;
+                request.rgb_out = &rgb;
+                if (!gpu->upscale_rgb(request)) {
+                    std::vector<float> y_plane(y.size());
+                    std::vector<float> cb_plane(u.size());
+                    std::vector<float> cr_plane(v.size());
+                    for (std::size_t i = 0; i < y.size(); ++i) y_plane[i] = y[i] / 255.0f;
+                    for (std::size_t i = 0; i < u.size(); ++i) {
+                        cb_plane[i] = u[i] / 255.0f;
+                        cr_plane[i] = v[i] / 255.0f;
+                    }
+                    fill_rgb_cpu(constants, tables, y_plane, cb_plane, cr_plane, out_w, out_h, rgb, anti);
+                }
+            } else {
+                std::vector<float> y_plane(y.size());
+                std::vector<float> cb_plane(u.size());
+                std::vector<float> cr_plane(v.size());
+                for (std::size_t i = 0; i < y.size(); ++i) y_plane[i] = y[i] / 255.0f;
+                for (std::size_t i = 0; i < u.size(); ++i) {
+                    cb_plane[i] = u[i] / 255.0f;
+                    cr_plane[i] = v[i] / 255.0f;
+                }
+                fill_rgb_cpu(constants, tables, y_plane, cb_plane, cr_plane, out_w, out_h, rgb, anti);
+            }
+            if (cancel.load(std::memory_order_relaxed)) {
+                return;
+            }
+            job.ok = encode_jpeg_rgb(rgb, out_w, out_h, job.jpeg);
+            job.audio = entry.audio != 0u ? data + entry.at + entry.video : nullptr;
+            job.audio_len = entry.audio;
+            {
+                const std::lock_guard<std::mutex> lock(jobs_mutex);
+                results[f].jpeg = std::move(job.jpeg);
+                results[f].audio = job.audio;
+                results[f].audio_len = job.audio_len;
+                results[f].ok = job.ok;
+                results[f].ready = true;
+            }
+            progress_cv.notify_all();
+        }
+    };
+
+    for (unsigned t = 0; t < threads; ++t) {
+        workers.emplace_back(worker);
+    }
+
+    std::uint32_t written_frames = 0;
+    while (written_frames < index.frames) {
+        if (cancel.load(std::memory_order_relaxed)) {
+            break;
+        }
+        {
+            std::unique_lock<std::mutex> lock(jobs_mutex);
+            progress_cv.wait_for(lock, std::chrono::milliseconds(20), [&] {
+                return results[written_frames].ready || cancel.load(std::memory_order_relaxed);
+            });
+        }
+        if (!results[written_frames].ready) {
+            if (cancel.load(std::memory_order_relaxed)) {
+                break;
+            }
+            continue;
         }
         if (cancel.load(std::memory_order_relaxed)) {
+            break;
+        }
+        if (!results[written_frames].ok) {
             return false;
         }
-        std::vector<std::uint8_t> jpeg;
-        if (!encode_jpeg_rgb(rgb, out_w, out_h, jpeg)) {
+        const FrameJob& job = results[written_frames];
+        if (!writer.append_frame(job.jpeg.data(), job.jpeg.size(), job.audio, job.audio_len, 1u)) {
             return false;
         }
-        const std::uint8_t* audio = entry.audio != 0u ? data + entry.at + entry.video : nullptr;
-        if (!writer.append_frame(jpeg.data(), jpeg.size(), audio, entry.audio, 1u)) {  // audio bytes per track
-            return false;
+        ++written_frames;
+        if (on_frame) {
+            on_frame();
         }
-        if (on_frame) on_frame();
+    }
+    for (std::thread& thread : workers) {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+    if (cancel.load(std::memory_order_relaxed) || written_frames != index.frames) {
+        return false;
     }
     out = writer.finish(index.frame_rate, out_w, out_h, 1u, 0u);
     return true;
@@ -184,6 +310,59 @@ std::string stem_from_store_path(std::string_view path) {
     lower.reserve(name.size());
     for (char c : name) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     return lower;
+}
+
+std::vector<std::uint8_t> read_whole_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return {};
+    }
+    file.seekg(0, std::ios::end);
+    const std::streamsize size = file.tellg();
+    if (size <= 0) {
+        return {};
+    }
+    file.seekg(0, std::ios::beg);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    file.read(reinterpret_cast<char*>(bytes.data()), size);
+    if (!file) {
+        return {};
+    }
+    return bytes;
+}
+
+bool cached_movie_matches(const std::filesystem::path& path, const render::CookedMovieIndex& source) {
+    const std::vector<std::uint8_t> bytes = read_whole_file(path);
+    if (bytes.empty()) {
+        return false;
+    }
+    const render::CookedMovieIndex cached = render::index_cooked_movie(bytes.data(), bytes.size());
+    if (cached.empty() || cached.codec != render::CookedMovieCodec::Jpeg || cached.hdr10) {
+        return false;
+    }
+    if (cached.frames != source.frames || cached.width != source.width * kScale || cached.height != source.height * kScale) {
+        return false;
+    }
+    return true;
+}
+
+void remove_tmp_files_in_cache(const std::filesystem::path& cache_dir) {
+    std::error_code error;
+    if (!std::filesystem::is_directory(cache_dir, error)) {
+        return;
+    }
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(cache_dir, error)) {
+        if (error) {
+            return;
+        }
+        if (!entry.is_regular_file(error) || error) {
+            continue;
+        }
+        const std::string name = entry.path().filename().string();
+        if (name.size() > 4u && name.compare(name.size() - 4u, 4u, ".tmp") == 0) {
+            std::filesystem::remove(entry.path(), error);
+        }
+    }
 }
 
 }  // namespace
@@ -265,10 +444,15 @@ void clear_cache(const std::filesystem::path& cache_dir) {
     std::filesystem::remove_all(cache_dir, error);
 }
 
+void remove_in_progress_tmps(const std::filesystem::path& cache_dir) {
+    remove_tmp_files_in_cache(cache_dir);
+}
+
 void run_local_job(const std::filesystem::path& pak_path, const std::filesystem::path& cache_dir, const std::atomic<bool>& cancel,
                    const JobCallbacks& callbacks) {
     const auto finish = [&](const bool cancelled) {
         if (cancelled) {
+            remove_tmp_files_in_cache(cache_dir);
             if (callbacks.cancelled) callbacks.cancelled();
         } else if (callbacks.done) {
             callbacks.done();
@@ -290,6 +474,7 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         std::string name;
         std::vector<std::uint8_t> bytes;
         std::uint32_t frames = 0;
+        render::CookedMovieIndex source{};
     };
     std::vector<MovieWork> works;
     works.reserve(movie_folder->children);
@@ -305,40 +490,62 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         const render::CookedMovieIndex index = render::index_cooked_movie(bytes.data(), bytes.size());
         if (index.empty()) continue;
         total_frames += index.frames;
-        works.push_back(MovieWork{std::string(name), std::move(bytes), index.frames});
+        MovieWork work{std::string(name), std::move(bytes), index.frames, {}};
+        work.source = render::index_cooked_movie(work.bytes.data(), work.bytes.size());
+        works.push_back(std::move(work));
     }
-    bool cancelled = false;
+
+    local_gpu::Backend gpu;
+    const bool gpu_ok = gpu.open();
+    const unsigned threads = worker_threads();
+    std::fprintf(stderr, "[cutscene_upscale] backend=%s threads=%u movies=%zu frames=%llu\n",
+                 gpu_ok ? gpu.adapter_name().c_str() : "cpu", threads, works.size(),
+                 static_cast<unsigned long long>(total_frames));
+
     std::uint64_t done_frames = 0;
+    bool cancelled = false;
+    const auto started = std::chrono::steady_clock::now();
     auto report = [&](const MovieWork& work) {
         if (!callbacks.progress || total_frames == 0u) return;
-        callbacks.progress(JobProgress{work.name, static_cast<std::uint32_t>(done_frames), static_cast<std::uint32_t>(total_frames)});
+        callbacks.progress(
+            JobProgress{work.name, static_cast<std::uint32_t>(done_frames), static_cast<std::uint32_t>(total_frames)});
     };
+
     for (const MovieWork& work : works) {
         if (cancel.load(std::memory_order_relaxed)) {
             cancelled = true;
             break;
         }
+        const std::filesystem::path out = cache_dir / (stem_from_store_path(work.name) + ".nmov");
+        if (cached_movie_matches(out, work.source)) {
+            done_frames += work.frames;
+            std::fprintf(stderr, "[cutscene_upscale] skip %s (%u frames)\n", out.filename().string().c_str(), work.frames);
+            report(work);
+            continue;
+        }
         report(work);
+        const std::filesystem::path tmp = out.string() + ".tmp";
+        remove_path(tmp);
         std::vector<std::uint8_t> upscaled;
         const auto on_frame = [&]() {
             ++done_frames;
             report(work);
         };
-        if (!upscale_movie_nmov(work.bytes.data(), work.bytes.size(), upscaled, cancel, on_frame)) {
+        if (!upscale_movie_nmov(work.bytes.data(), work.bytes.size(), upscaled, cancel, gpu_ok ? &gpu : nullptr, on_frame)) {
             if (cancel.load(std::memory_order_relaxed)) {
                 cancelled = true;
+                remove_path(tmp);
                 break;
             }
             if (callbacks.error) callbacks.error(work.name);
+            remove_path(tmp);
             continue;
         }
         if (cancel.load(std::memory_order_relaxed)) {
+            remove_path(tmp);
             cancelled = true;
             break;
         }
-        const std::filesystem::path out = cache_dir / (stem_from_store_path(work.name) + ".nmov");
-        const std::filesystem::path tmp = out.string() + ".tmp";
-        remove_path(tmp);
         if (!write_file(tmp, upscaled)) {
             if (callbacks.error) callbacks.error(work.name);
             remove_path(tmp);
@@ -356,7 +563,11 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
             if (callbacks.error) callbacks.error(work.name);
             continue;
         }
+        const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::fprintf(stderr, "[cutscene_upscale] done %s (%u frames, %.1fs elapsed)\n", out.filename().string().c_str(),
+                     work.frames, elapsed);
     }
+    gpu.close();
     finish(cancelled);
 }
 
@@ -408,7 +619,16 @@ std::vector<std::uint8_t> cooked_jpeg_nmov(const std::uint32_t frames) {
 
 bool upscale_cooked_nmov(const std::uint8_t* data, const std::uint64_t size, std::vector<std::uint8_t>& out,
                          const std::atomic<bool>& cancel) {
-    return upscale_movie_nmov(data, size, out, cancel, {});
+    return upscale_movie_nmov(data, size, out, cancel, nullptr, {});
+}
+
+bool cached_upscale_matches_source(const std::filesystem::path& path, const std::uint32_t src_width,
+                                   const std::uint32_t src_height, const std::uint32_t src_frames) {
+    render::CookedMovieIndex source{};
+    source.width = src_width;
+    source.height = src_height;
+    source.frames = src_frames;
+    return cached_movie_matches(path, source);
 }
 
 }  // namespace test

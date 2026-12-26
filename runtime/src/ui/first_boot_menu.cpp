@@ -129,7 +129,7 @@ void notify_local_done() noexcept {
 void notify_local_cancelled() noexcept {
     s_upscaling.store(false, std::memory_order_release);
     cutscene_upscale::set_mode(cutscene_upscale::Mode::Off);
-    cutscene_upscale::clear_cache(cutscene_upscale::cache_folder(galaxy::nebula_data_directory()));
+    cutscene_upscale::remove_in_progress_tmps(cutscene_upscale::cache_folder(galaxy::nebula_data_directory()));
     after_cutscene_step();
 }
 

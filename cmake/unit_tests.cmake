@@ -93,8 +93,9 @@ if(NOT TARGET galaxy_picture_codecs)
     galaxy_runtime_lib_options(nebula_webpdec)
 endif()
 galaxy_test(galaxy_nebula_cutscene_upscale_tests
-    SOURCES ${rt}/nebula_cutscene_upscale_tests.cpp ${rt}/nebula_cutscene_upscale.cpp ${rt}/nebula_cutscene_upscale_settings.cpp
-            ${rt}/crash_report.cpp ${rt}/movie_video.cpp ${render_src}/movie_playback.cpp ${render_src}/movie_upscale.cpp
+    SOURCES ${rt}/nebula_cutscene_upscale_tests.cpp ${rt}/nebula_cutscene_upscale.cpp ${rt}/nebula_cutscene_upscale_gpu.cpp
+            ${rt}/nebula_cutscene_upscale_settings.cpp ${rt}/crash_report.cpp ${rt}/movie_video.cpp
+            ${render_src}/movie_playback.cpp ${render_src}/movie_upscale.cpp
     LIBS galaxy_asset_store galaxy_picture_codecs galaxy_runtime_settings nebula_archive galaxy_atomic_file)
 target_include_directories(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_root}/crates/nebula-import/include")
 if(WIN32)
