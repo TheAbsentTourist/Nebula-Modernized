@@ -137,6 +137,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/nebula_first_boot.cpp
     ${rt}/nebula_first_boot_host.cpp
     ${rt}/nebula_cutscene_upscale.cpp
+    ${rt}/nebula_cutscene_upscale_settings.cpp
     ${rt}/ui/preview_input_recorder_menu.cpp
     ${rt}/preview_recorder_run.cpp
     ${rt}/preview_input_rec_run.cpp

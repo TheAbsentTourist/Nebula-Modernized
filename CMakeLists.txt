@@ -499,6 +499,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
     runtime/src/preview_input_rec_run.cpp
@@ -1061,6 +1062,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
     runtime/src/preview_input_rec_run.cpp
@@ -1233,6 +1235,7 @@ if(NEBULA_D3D11)
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
+    runtime/src/nebula_cutscene_upscale_settings.cpp
     runtime/src/ui/preview_input_recorder_menu.cpp
     runtime/src/preview_recorder_run.cpp
     runtime/src/preview_input_rec_run.cpp

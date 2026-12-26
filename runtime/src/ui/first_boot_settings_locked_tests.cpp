@@ -59,6 +59,24 @@ int main() {
     ok &= expect(view.locked != 0, "still locked after CloseUnseen");
     ok &= expect(view.open, "still open after CloseUnseen");
 
+    galaxy::ui::first_boot_menu::test_enter_hd_importing();
+    galaxy::ui::first_boot_menu::test_publish_progress(2500u);
+    view = galaxy::render::native_settings_view();
+    ok &= expect(view.status_number == (NEBULA_FIRST_BOOT_HD_BUSY | (2500 << NEBULA_FIRST_BOOT_PROGRESS_SHIFT)),
+                 "HD importing encodes live progress in status_number");
+    ok &= expect(view.progress == 2500, "HD importing publishes progress into native_settings_view");
+
+    galaxy::ui::first_boot_menu::test_publish_progress(1000u);
+    view = galaxy::render::native_settings_view();
+    ok &= expect(view.progress == 2500, "HD importing progress never moves backwards");
+
+    galaxy::ui::first_boot_menu::test_enter_cutscene_upscaling();
+    galaxy::ui::first_boot_menu::test_publish_progress(4000u);
+    view = galaxy::render::native_settings_view();
+    ok &= expect(view.status_number == (NEBULA_FIRST_BOOT_CUTSCENE_BUSY | (4000 << NEBULA_FIRST_BOOT_PROGRESS_SHIFT)),
+                 "cutscene upscale encodes live progress in status_number");
+    ok &= expect(view.progress == 4000, "cutscene upscale publishes progress into native_settings_view");
+
     bool cancel_called = false;
     galaxy::ui::first_boot_menu::set_cancel_upscale([]() noexcept { cancel_called = true; });
     galaxy::ui::first_boot_menu::set_local_upscale([] {});

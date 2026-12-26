@@ -360,7 +360,7 @@ enum class NativeSettingsStatus : unsigned {
                           // Close)
     PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
     InputRecording,      // debug input script recording HUD (`status_text`, `status_number` phase); Record/Save and Cancel
-    FirstBoot,           // first-boot setup popup (`status_number` phase, `status_text` while working); no settings tabs or footer
+    FirstBoot,           // first-boot setup popup (`status_number` phase and busy progress, `progress` 0..10000); no tabs or footer
 };
 
 [[nodiscard]] inline constexpr bool native_settings_status_shows_inspector(const NativeSettingsStatus status) noexcept {
@@ -410,6 +410,7 @@ struct NativeSettingsView {
     bool help_as_is = false;  // the help is already in the played language (a mod's refusal): not translated
     NativeSettingsStatus status = NativeSettingsStatus::Help;
     int status_number = 0;
+    int progress = 0;  // 0..10000 for modal progress bars (first-boot import/upscale); 0 when none
     std::string status_text;
     std::string long_text;
     std::shared_ptr<const NativeSettingsPicture> picture;

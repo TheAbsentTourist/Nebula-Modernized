@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "galaxy/mods.h"
 #include "galaxy/nebula_first_boot.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/test_temp.h"
 #include "galaxy/ui/first_boot_menu.h"
 #include "galaxy/virtual_keys.h"
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 
 namespace {
 
@@ -19,6 +22,64 @@ bool expect(bool condition, const char* message) {
 }
 
 Persisted fresh() { return Persisted{}; }
+
+void write_text(const std::filesystem::path& path, std::string_view body) {
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    std::ofstream out(path);
+    out.write(body.data(), static_cast<std::streamsize>(body.size()));
+}
+
+void write_simple_mod(const std::filesystem::path& mods, std::string_view id, bool library) {
+    const std::filesystem::path folder = mods / std::filesystem::path(id);
+    std::string manifest = std::string(R"({"format":"1.0","id":")") + std::string(id) +
+                           R"(","name":"n","version":"1.0.0","game":{"id":"RMG"},)";
+    if (library) manifest += R"("library":true,)";
+    manifest += R"("layers":[{"name":"base"}]})";
+    write_text(folder / "luma.json", manifest);
+    write_text(folder / "layers" / "base" / "assets" / "a.png", id);
+}
+
+bool cleanup_fixture_test() {
+    bool ok = true;
+    const std::filesystem::path root = galaxy::test_temp_path("nebula_first_boot_cleanup");
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    const std::filesystem::path data = root / "data";
+    const std::filesystem::path mods = root / "mods";
+    const std::filesystem::path saves = root / "saves";
+    write_simple_mod(mods, "lumakit", true);
+    write_simple_mod(mods, "hd-pack", false);
+    const std::filesystem::path mods_ini = root / "mods.ini";
+    write_text(mods_ini, "[lumakit]\nenabled=1\norder=1\n[hd-pack]\nenabled=1\norder=2\n");
+    galaxy::mods::set_mods_folder(mods, mods_ini, "RMGE01");
+    galaxy::mods::set_shipped_mods({"lumakit"});
+    write_text(data / "previews" / "game" / "on" / "frame.png", "png");
+    write_text(data / "cutscene_upscale" / "intro.nmov", "nmov");
+    write_text(mods / ".cooked" / "built.shaders", "shaders");
+    write_text(mods / "packs" / "textures" / "pack.json", "{}");
+    write_text(saves / "slot1.dat", "save");
+
+    galaxy::first_boot::cleanup_stale_first_boot_artifacts(data, mods);
+    ok &= expect(!std::filesystem::exists(data / "previews"), "previews removed when ini missing");
+    ok &= expect(!std::filesystem::exists(data / "cutscene_upscale"), "upscale cache removed");
+    ok &= expect(!std::filesystem::exists(mods / ".cooked"), ".cooked removed");
+    ok &= expect(std::filesystem::exists(mods / "lumakit"), "lumakit kept");
+    ok &= expect(!std::filesystem::exists(mods / "hd-pack"), "installed texture mod removed");
+    ok &= expect(!std::filesystem::exists(mods / "packs" / "textures"), "installed pack removed");
+    ok &= expect(std::filesystem::exists(saves / "slot1.dat"), "saves never touched");
+
+    write_simple_mod(mods, "hd-pack", false);
+    write_text(data / "previews" / "again" / "x.png", "x");
+    write_text(data / "first_boot.ini", "complete=0\n");
+    galaxy::first_boot::cleanup_stale_first_boot_artifacts(data, mods);
+    ok &= expect(std::filesystem::exists(data / "previews"), "previews kept when ini exists");
+    ok &= expect(std::filesystem::exists(mods / "hd-pack"), "mods kept when ini exists");
+
+    galaxy::mods::set_shipped_mods({});
+    std::filesystem::remove_all(root, error);
+    return ok;
+}
 
 }  // namespace
 
@@ -86,6 +147,9 @@ int main() {
                  "kBack bitmask activates, never treated as back");
     ok &= expect(galaxy::ui::first_boot_menu::back_key(VK_ESCAPE, false), "Escape is back");
     ok &= expect(!galaxy::ui::first_boot_menu::back_key(VK_ESCAPE, true), "held Escape is not back");
+
+    ok &= expect(!galaxy::first_boot::persisted_file_exists(folder), "missing persisted before save");
+    ok &= cleanup_fixture_test();
 
     std::fprintf(stderr, ok ? "galaxy_nebula_first_boot_tests: ok\n" : "galaxy_nebula_first_boot_tests: failed\n");
     return ok ? 0 : 1;

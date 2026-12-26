@@ -2,6 +2,7 @@
 #include "galaxy/nebula_first_boot_host.h"
 
 #include "galaxy/launch_args.h"
+#include "galaxy/mods.h"
 #include "galaxy/nebula_first_boot.h"
 #include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/render/host_window.h"
@@ -39,9 +40,13 @@ void run_local_upscale() {
     s_cancel_upscale.store(false, std::memory_order_release);
     std::thread([] {
         cutscene_upscale::JobCallbacks callbacks{};
-        callbacks.progress = [](cutscene_upscale::JobProgress progress) {
-            ui::first_boot_menu::notify_local_progress(progress.movie + ": " + std::to_string(progress.done_frames) + "/" +
-                                                       std::to_string(progress.total_frames));
+        callbacks.progress = [](const cutscene_upscale::JobProgress progress) {
+            if (progress.total_frames != 0u) {
+                const std::uint32_t scaled =
+                    static_cast<std::uint32_t>(std::min<std::uint64_t>(10000u, static_cast<std::uint64_t>(progress.done_frames) * 10000u /
+                                                                                      progress.total_frames));
+                ui::first_boot_menu::set_busy_progress(scaled);
+            }
         };
         callbacks.error = [](std::string_view error) { ui::first_boot_menu::notify_local_progress(std::string(error)); };
         callbacks.done = [] { ui::first_boot_menu::notify_local_done(); };
@@ -67,6 +72,7 @@ void configure(const std::filesystem::path& data_folder, const std::filesystem::
     s_data = data_folder;
     s_pak = game_pak;
     cutscene_upscale::set_game_pak(game_pak);
+    first_boot::cleanup_stale_first_boot_artifacts(data_folder, galaxy::mods::mods_folder());
     s_persisted = first_boot::load_persisted(s_data);
     ui::first_boot_menu::set_local_upscale(run_local_upscale);
     ui::first_boot_menu::set_cancel_upscale([]() noexcept { s_cancel_upscale.store(true, std::memory_order_release); });

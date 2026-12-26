@@ -3,8 +3,6 @@
 
 #include "galaxy/asset_store.h"
 #include "galaxy/platform_paths.h"
-#include "galaxy/runtime_settings.h"
-#include "galaxy/ui/commit_token.h"
 #include "galaxy/movie_video.h"
 #include "galaxy/path_text.h"
 #include "galaxy/render/movie_playback.h"
@@ -99,10 +97,8 @@ bool encode_jpeg_rgb(const std::vector<std::uint8_t>& rgb, std::uint32_t width, 
     return true;
 }
 
-using FrameProgressFn = std::function<void(std::uint32_t done_frames)>;
-
-bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out,
-                        const std::atomic<bool>& cancel, const FrameProgressFn& on_frame) {
+bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out, const std::atomic<bool>& cancel,
+                        const std::function<void()>& on_frame = {}) {
     const render::CookedMovieIndex index = render::index_cooked_movie(data, size);
     if (index.empty() || index.codec != render::CookedMovieCodec::Jpeg || index.hdr10) {
         return false;
@@ -162,9 +158,7 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
         if (!writer.append_frame(jpeg.data(), jpeg.size(), audio, entry.audio, 1u)) {  // audio bytes per track
             return false;
         }
-        if (on_frame) {
-            on_frame(f + 1u);
-        }
+        if (on_frame) on_frame();
     }
     out = writer.finish(index.frame_rate, out_w, out_h, 1u, 0u);
     return true;
@@ -199,7 +193,6 @@ std::filesystem::path cache_folder(const std::filesystem::path& data_folder) {
 }
 
 namespace {
-Mode g_mode = Mode::Off;
 std::filesystem::path s_game_pak;
 std::atomic<bool> s_async_cancel{false};
 std::atomic<bool> s_async_running{false};
@@ -223,8 +216,6 @@ void sharpen_plane(std::uint8_t* plane, std::uint32_t width, std::uint32_t heigh
 }
 }  // namespace
 
-Mode mode() noexcept { return g_mode; }
-
 void set_game_pak(const std::filesystem::path& pak_path) noexcept { s_game_pak = pak_path; }
 
 void request_cancel_async_job() noexcept { s_async_cancel.store(true, std::memory_order_release); }
@@ -244,12 +235,8 @@ void run_local_job_async(const JobCallbacks& callbacks) {
     }).detach();
 }
 
-void sync_from_runtime_settings() noexcept {
-    g_mode = static_cast<Mode>(static_cast<std::uint8_t>(galaxy::get_runtime_settings().modernized_cutscene.upscale));
-}
-
 std::vector<std::filesystem::path> augment_movie_mod_folders(std::vector<std::filesystem::path> mod_folders) {
-    if (g_mode != Mode::Local) {
+    if (mode() != Mode::Local) {
         return mod_folders;
     }
     const std::filesystem::path cache = cache_folder(galaxy::nebula_data_directory());
@@ -259,17 +246,9 @@ std::vector<std::filesystem::path> augment_movie_mod_folders(std::vector<std::fi
     return mod_folders;
 }
 
-void set_mode(const Mode value) noexcept {
-    g_mode = value;
-    galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
-    settings.modernized_cutscene.upscale = static_cast<galaxy::CutsceneUpscale>(static_cast<std::uint8_t>(value));
-    galaxy::set_runtime_settings(settings, NEBULA_ENGINE_CALLER);
-    (void)galaxy::save_runtime_settings_to_file();
-}
-
 const render::MovieFrame* prepare_draw_frame(const render::MovieFrame* frame, render::MovieFrame& scratch) noexcept {
     (void)scratch;
-    if (frame == nullptr || !shader_upscale_active(g_mode) || frame->staging == nullptr || frame->staging->cpu_base == nullptr) {
+    if (frame == nullptr || !shader_upscale_active(mode()) || frame->staging == nullptr || frame->staging->cpu_base == nullptr) {
         return frame;
     }
     std::uint8_t* base = frame->staging->cpu_base;
@@ -307,12 +286,15 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         finish(false);
         return;
     }
-    bool cancelled = false;
+    struct MovieWork {
+        std::string name;
+        std::vector<std::uint8_t> bytes;
+        std::uint32_t frames = 0;
+    };
+    std::vector<MovieWork> works;
+    works.reserve(movie_folder->children);
+    std::uint64_t total_frames = 0;
     for (std::uint32_t i = 0; i < movie_folder->children; ++i) {
-        if (cancel.load(std::memory_order_relaxed)) {
-            cancelled = true;
-            break;
-        }
         const auto child = store.child(movie_folder->index, i);
         if (!child || child->folder) continue;
         const std::string_view name = child->name != nullptr ? child->name : "";
@@ -322,30 +304,43 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         if (bytes.size() < 4 || std::memcmp(bytes.data(), "NMOV", 4) != 0) continue;
         const render::CookedMovieIndex index = render::index_cooked_movie(bytes.data(), bytes.size());
         if (index.empty()) continue;
-        JobProgress progress{std::string(name), 0u, index.frames};
-        if (callbacks.progress) callbacks.progress(progress);
+        total_frames += index.frames;
+        works.push_back(MovieWork{std::string(name), std::move(bytes), index.frames});
+    }
+    bool cancelled = false;
+    std::uint64_t done_frames = 0;
+    auto report = [&](const MovieWork& work) {
+        if (!callbacks.progress || total_frames == 0u) return;
+        callbacks.progress(JobProgress{work.name, static_cast<std::uint32_t>(done_frames), static_cast<std::uint32_t>(total_frames)});
+    };
+    for (const MovieWork& work : works) {
+        if (cancel.load(std::memory_order_relaxed)) {
+            cancelled = true;
+            break;
+        }
+        report(work);
         std::vector<std::uint8_t> upscaled;
-        const FrameProgressFn on_frame = [&](const std::uint32_t done_frames) {
-            progress.done_frames = done_frames;
-            if (callbacks.progress) callbacks.progress(progress);
+        const auto on_frame = [&]() {
+            ++done_frames;
+            report(work);
         };
-        if (!upscale_movie_nmov(bytes.data(), bytes.size(), upscaled, cancel, on_frame)) {
+        if (!upscale_movie_nmov(work.bytes.data(), work.bytes.size(), upscaled, cancel, on_frame)) {
             if (cancel.load(std::memory_order_relaxed)) {
                 cancelled = true;
                 break;
             }
-            if (callbacks.error) callbacks.error(name);
+            if (callbacks.error) callbacks.error(work.name);
             continue;
         }
         if (cancel.load(std::memory_order_relaxed)) {
             cancelled = true;
             break;
         }
-        const std::filesystem::path out = cache_dir / (stem_from_store_path(name) + ".nmov");
+        const std::filesystem::path out = cache_dir / (stem_from_store_path(work.name) + ".nmov");
         const std::filesystem::path tmp = out.string() + ".tmp";
         remove_path(tmp);
         if (!write_file(tmp, upscaled)) {
-            if (callbacks.error) callbacks.error(name);
+            if (callbacks.error) callbacks.error(work.name);
             remove_path(tmp);
             continue;
         }
@@ -358,11 +353,9 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         std::filesystem::rename(tmp, out, rename_error);
         if (rename_error) {
             remove_path(tmp);
-            if (callbacks.error) callbacks.error(name);
+            if (callbacks.error) callbacks.error(work.name);
             continue;
         }
-        progress.done_frames = index.frames;
-        if (callbacks.progress) callbacks.progress(progress);
     }
     finish(cancelled);
 }

@@ -2,11 +2,17 @@
 #include "galaxy/nebula_first_boot.h"
 
 #include "galaxy/atomic_file.h"
+#include "galaxy/mod_import.h"
+#include "galaxy/mods.h"
+#include "galaxy/nebula_cutscene_upscale.h"
+#include "galaxy/path_text.h"
+#include "galaxy/runtime_settings.h"
 
 namespace io = galaxy::io;
-#include "galaxy/path_text.h"
 
+#include <cstdio>
 #include <fstream>
+#include <set>
 #include <string>
 
 namespace galaxy::first_boot {
@@ -16,6 +22,46 @@ constexpr const char* kFileName = "first_boot.ini";
 
 bool read_bool(std::string_view value) noexcept {
     return value == "1" || value == "true" || value == "yes" || value == "done";
+}
+
+bool path_removed(const std::filesystem::path& path) {
+    if (path.empty()) return false;
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) return false;
+    return std::filesystem::remove_all(path, error) != static_cast<std::uintmax_t>(-1);
+}
+
+bool remove_non_shipped_mods(const std::filesystem::path& mods_folder) {
+    if (mods_folder.empty()) return false;
+    bool removed = false;
+    std::error_code error;
+    removed = path_removed(mods_folder / ".cooked") || removed;
+    const std::set<std::string> shipped = galaxy::mods::shipped_mod_ids();
+    const std::filesystem::path packs = galaxy::mods::packs_folder(mods_folder);
+    if (std::filesystem::is_directory(packs, error)) {
+        for (std::filesystem::directory_iterator it(packs, error), end; !error && it != end; it.increment(error)) {
+            std::error_code kind;
+            if (!it->is_directory(kind)) continue;
+            const std::string pack_id = galaxy::path_text(it->path().filename());
+            if (pack_id.empty() || pack_id.front() == '.') continue;
+            if (galaxy::mods::remove_pack(mods_folder, pack_id, nullptr)) removed = true;
+        }
+    }
+    std::set<std::filesystem::path> keep;
+    for (const galaxy::mods::ModInfo& mod : galaxy::mods::scan_mods()) {
+        if (galaxy::mods::built_in(mod) || shipped.count(mod.id) != 0u) {
+            keep.insert(std::filesystem::absolute(mod.path));
+        }
+    }
+    for (std::filesystem::directory_iterator it(mods_folder, error), end; !error && it != end; it.increment(error)) {
+        std::error_code kind;
+        if (!it->is_directory(kind)) continue;
+        const std::string name = galaxy::path_text(it->path().filename());
+        if (name.empty() || name.front() == '.' || name == "packs") continue;
+        if (keep.count(std::filesystem::absolute(it->path())) != 0u) continue;
+        if (galaxy::mods::remove_mod(mods_folder, name, nullptr)) removed = true;
+    }
+    return removed;
 }
 
 }  // namespace
@@ -96,6 +142,28 @@ Persisted load_persisted(const std::filesystem::path& data_folder) {
         }
     }
     return out;
+}
+
+bool persisted_file_exists(const std::filesystem::path& data_folder) noexcept {
+    if (data_folder.empty()) return false;
+    std::error_code error;
+    return std::filesystem::is_regular_file(data_folder / kFileName, error);
+}
+
+void cleanup_stale_first_boot_artifacts(const std::filesystem::path& data_folder,
+                                        const std::filesystem::path& mods_folder) noexcept {
+    if (data_folder.empty() || persisted_file_exists(data_folder)) return;
+    bool removed_any = false;
+    removed_any = path_removed(data_folder / "previews") || removed_any;
+    removed_any = path_removed(data_folder / "cutscene_upscale") || removed_any;
+    if (galaxy::get_runtime_settings().modernized_cutscene.upscale != galaxy::CutsceneUpscale::Off) {
+        galaxy::cutscene_upscale::set_mode(galaxy::cutscene_upscale::Mode::Off);
+        removed_any = true;
+    }
+    removed_any = remove_non_shipped_mods(mods_folder) || removed_any;
+    if (removed_any) {
+        std::fprintf(stderr, "first-boot: cleared stale previews, cutscenes, and mods for a fresh setup\n");
+    }
 }
 
 bool save_persisted(const std::filesystem::path& data_folder, const Persisted& state) {
