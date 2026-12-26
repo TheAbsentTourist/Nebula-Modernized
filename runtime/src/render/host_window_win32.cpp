@@ -902,6 +902,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == kUncloakMessage) {
         const BOOL cloak = FALSE;
         (void)DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+        if (!hidden_window_mode_enabled() && !galaxy::launch_args().no_focus && IsWindowVisible(hwnd) != FALSE &&
+            IsIconic(hwnd) == FALSE) {
+            (void)SetForegroundWindow(hwnd);
+            (void)SetActiveWindow(hwnd);
+            (void)SetFocus(hwnd);
+        }
         return 0;
     }
     if (msg == kShowInstanceMessage) {
