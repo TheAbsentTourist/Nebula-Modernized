@@ -591,6 +591,7 @@ void report_crash_facts(const wchar_t* dump, bool show = true) {
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
         if (CreateProcessW(exe, command, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+            (void)AllowSetForegroundWindow(process.dwProcessId);
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
         }
@@ -6893,6 +6894,9 @@ galaxy::saves::ExitAnswer ask_wait_for_save() {
             log_line("host:", "handing over to a new process");
             if (CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, passed != 0u ? TRUE : FALSE,
                                passed != 0u ? EXTENDED_STARTUPINFO_PRESENT : 0u, nullptr, nullptr, &startup.StartupInfo, &process)) {
+                if (!::galaxy::launch_args().started_hidden && !::galaxy::launch_args().no_focus) {
+                    (void)AllowSetForegroundWindow(process.dwProcessId);
+                }
                 // The event lives while a handle of it does. This process ends soon after its hand-over, and a new one
                 // slow to start (a busy machine: 600 ms before its main) then found no event and could not tell a
                 // hand-over from an end without one. So the new process holds a handle of it from its first moment; it
