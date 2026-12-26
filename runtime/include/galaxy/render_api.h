@@ -413,6 +413,7 @@ struct NativeSettingsView {
     NativeSettingsStatus status = NativeSettingsStatus::Help;
     int status_number = 0;
     int progress = 0;  // 0..10000 for modal progress bars (first-boot import/upscale); 0 when none
+    std::string progress_readout;  // percent and ETA for modal bars and preparing (ASCII)
     std::string status_text;
     std::string long_text;
     std::shared_ptr<const NativeSettingsPicture> picture;

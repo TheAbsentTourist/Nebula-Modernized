@@ -18,6 +18,7 @@
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/first_boot_menu.h"
+#include "galaxy/progress_eta_tracks.h"
 #include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/mod_import.h"
 #include "galaxy/luma_system_platform.h"
@@ -4290,16 +4291,13 @@ bool check_import_package(const std::filesystem::path& staged, const std::string
 // One file or folder imported, off the UI thread: its outcome, as the result page shows it. `i` of `count`, for the progress.
 ImportOutcome import_one(const std::filesystem::path& source, const std::filesystem::path& folder, std::size_t i, std::size_t count, bool allow_older) {
     const auto progress = [&](const galaxy::mods::ImportProgress& p) {
-        char text[32]{};
-        const unsigned percent =
-            p.total != 0u ? static_cast<unsigned>(std::min<std::uint64_t>(99u, p.done * 100u / p.total)) : 0u;
+        progress_eta_tracks::on_mod_import_progress(p.done, p.total, false);
+        std::string line = progress_eta_tracks::mod_import_row_readout();
         if (count > 1u) {
-            std::snprintf(text, sizeof(text), "%zu/%zu: %u%%", i + 1u, count, percent);
-        } else {
-            std::snprintf(text, sizeof(text), "IMPORTING %u%%", percent);
+            line = std::to_string(i + 1u) + "/" + std::to_string(count) + (line.empty() ? "" : " ") + line;
         }
         const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-        s_mod_import_value = text;
+        s_mod_import_value = line.empty() ? "IMPORTING" : line;
     };
     galaxy::mods::ImportResult result;
     if (folder.empty()) {
@@ -4383,6 +4381,7 @@ bool run_mod_imports(std::vector<std::filesystem::path> sources, std::string pro
         s_mod_import_message = "AN IMPORT IS RUNNING: TRY AGAIN WHEN IT ENDS";
         return false;
     }
+    progress_eta_tracks::reset_mod_import();
     // Started as a whole or not at all: no thread means no import runs.
     const bool started = galaxy::guarded_step("the mod import", [&] {
         std::thread([sources = std::move(sources), problem = std::move(problem), allow_older, run = s_writers.begin()] {
@@ -8050,6 +8049,7 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down, const bool accept) {
             s_vendor_offer = VendorOffer::License;
         } else if (key == VK_RETURN) {
             if (start_offered_download()) {
+                progress_eta_tracks::reset_vendor_download();
                 s_vendor_percent.store(0u, std::memory_order_relaxed);
                 s_vendor_downloading.store(true, std::memory_order_release);
                 s_vendor_offer = VendorOffer::Downloading;
@@ -8304,9 +8304,13 @@ void fill_vendor_view(NativeSettingsView& view) {
     case VendorOffer::Ask:
         view.status_number = static_cast<int>(vendor_question_megabytes());
         break;
-    case VendorOffer::Downloading:
-        view.status_number = static_cast<int>(s_vendor_percent.load(std::memory_order_relaxed));
+    case VendorOffer::Downloading: {
+        const unsigned percent = s_vendor_percent.load(std::memory_order_relaxed);
+        view.status_number = static_cast<int>(percent);
+        progress_eta_tracks::on_vendor_download_percent(percent, false);
+        view.progress_readout = progress_eta_tracks::modal_readout();
         break;
+    }
     case VendorOffer::NotInstalled:
         view.status_number = denoiser_download_offline() ? 1 : 0;
         break;
@@ -9149,7 +9153,10 @@ NativeSettingsView build_native_settings_view() {
         // Not in fixed steps (deterministic test mode): the workers' pace is the machine's, so the line would differ run
         // to run; the title does not wait for them there either, and a draw waits for its own pipeline's worker.
         view.status = NativeSettingsStatus::Preparing;
-        view.status_number = static_cast<int>(pipelines.share() / 100u);
+        const unsigned percent = pipelines.share() / 100u;
+        view.status_number = static_cast<int>(percent);
+        progress_eta_tracks::on_pipeline_prepare_share(percent, percent >= 100u);
+        view.progress_readout = progress_eta_tracks::pipeline_footer_readout();
     } else if (tab == 4u && language_restart_pending(row_runtime)) {
         view.status = NativeSettingsStatus::LanguageRestart;
     } else if (tab == 5u && mods_restart_pending()) {

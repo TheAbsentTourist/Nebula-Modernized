@@ -126,6 +126,7 @@
 #include <Xinput.h>
 #endif
 #include "galaxy/render_api.h"
+#include "galaxy/progress_eta_tracks.h"
 #include "galaxy/native_audio.h"
 #include "galaxy/game_paths.h"
 #include "galaxy/native_input.h"
@@ -3169,6 +3170,7 @@ struct SettingsContent {
     uint32_t crumb_last_name = 0;
     uint32_t footer = 0;
     std::string footer_word;
+    std::string progress_readout;
     bool operator==(const SettingsContent&) const = default;
 };
 
@@ -3315,6 +3317,7 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
     next.crumb_last_name = source.crumb_last_name && !next.crumbs.empty() ? 1u : 0u;
     next.footer = static_cast<uint32_t>(source.footer);
     next.footer_word = source.footer_word;
+    next.progress_readout = source.progress_readout;
 
     SettingsViewStorage& held = g_settings_view;
     if (!held.built || !(next == held.content)) {
@@ -3356,6 +3359,7 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
     view->crumb_last_name = content.crumb_last_name;
     view->footer = content.footer;
     view->footer_word = content.footer_word.c_str();
+    view->progress_readout = content.progress_readout.c_str();
     if (content.picture != nullptr && !content.picture->rgba.empty()) {
         view->picture = content.picture->rgba.data();
         view->picture_width = content.picture->width;
@@ -3395,6 +3399,15 @@ uint32_t svc_benchmark_arrival(void*, const char* stage, int32_t scenario) {
 }
 
 // The benchmark's run as the game's run panel shows it (benchmark.h live_state).
+const char* svc_prepare_progress_readout(void*) {
+#if defined(NEBULA_HOST_RENDERER)
+    const std::string& readout = galaxy::progress_eta_tracks::startup_prepare_readout();
+    return readout.empty() ? "" : readout.c_str();
+#else
+    return "";
+#endif
+}
+
 int32_t svc_benchmark_state(void*, NebulaBenchmarkState* state) {
 #if defined(NEBULA_HOST_RENDERER)
     static_assert(static_cast<uint32_t>(galaxy::bench::Part::Yours) == NEBULA_BENCHMARK_PART_YOURS &&
@@ -3410,6 +3423,7 @@ int32_t svc_benchmark_state(void*, NebulaBenchmarkState* state) {
     state->showing = live.showing ? 1u : 0u;
     state->fps_tenths = live.fps_tenths;
     state->progress = live.progress;
+    std::snprintf(state->progress_readout, sizeof(state->progress_readout), "%s", live.progress_readout.c_str());
     state->stopping = live.stopping ? 1u : 0u;
     state->input = galaxy::render::native_settings_hint_input();
     state->cover = std::min(live.cover, 255u);
@@ -4632,18 +4646,24 @@ uint32_t svc_option(void*, uint32_t what) {
 #endif
     }
     case NEBULA_OPTION_PREPARE_PROGRESS: {
+        uint32_t share = 0u;
         if (gModsPreparing.load(std::memory_order_acquire) == 0u) {
 #if defined(NEBULA_HOST_RENDERER)
-            return galaxy::render::pipeline_progress().share();
+            share = galaxy::render::pipeline_progress().share();
 #else
-            return 0u;
+            share = 0u;
 #endif
+        } else {
+            std::ifstream in(gModsProgressFile);
+            uint64_t done = 0;
+            uint64_t total = 0;
+            in >> done >> total;
+            share = total != 0u ? static_cast<uint32_t>(done * 10000u / total) : 0u;
         }
-        std::ifstream in(gModsProgressFile);
-        uint64_t done = 0;
-        uint64_t total = 0;
-        in >> done >> total;
-        return total != 0u ? static_cast<uint32_t>(done * 10000u / total) : 0u;
+#if defined(NEBULA_HOST_RENDERER)
+        galaxy::progress_eta_tracks::on_startup_prepare_share(share, share >= 10000u);
+#endif
+        return share;
     }
     case NEBULA_OPTION_DIAGNOSE_SCENE_LOADS:
         return ::galaxy::diagnosing(::galaxy::kDiagnoseSceneLoads) ? 1u : 0u;
@@ -8989,6 +9009,7 @@ int main(int argc, char** argv) {
     services.stat_get = svc_stat_get;
     services.settings_view = svc_settings_view;
     services.benchmark_state = svc_benchmark_state;
+    services.prepare_progress_readout = svc_prepare_progress_readout;
     services.benchmark_arrival = svc_benchmark_arrival;
     services.settings_input = svc_settings_input;
     services.sharp_2d = svc_sharp_2d;

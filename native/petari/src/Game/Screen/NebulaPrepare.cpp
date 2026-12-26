@@ -10,6 +10,7 @@
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/System/NebulaText.hpp"
 #include "Game/Util/LayoutUtil.hpp"
+#include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
 #include <Game/Ui/Layout.hpp>
@@ -48,6 +49,7 @@ public:
         : LayoutActor("NebulaPrepare", true), mBuilt(false), mRoot(nullptr), mWindow(nullptr), mShadow(nullptr), mPanel(nullptr),
           mTitle(nullptr), mPercent(nullptr), mTrack(nullptr), mFill(nullptr), mBarLeft(0.0f), mBarY(0.0f),
           mBarWidth(0.0f), mShown(0.0f), mPercentShown(-1), mFrame(0), mWaited(0), mDoneFrame(-1), mGone(false) {
+        mReadoutShown[0] = 0;
         mKits.mText = &mTextKit;
         mKits.mWindow = &mWindowKit;
         mKits.mButton = nullptr;
@@ -198,39 +200,50 @@ private:
         const f32 fill = mBarWidth * mShown;
         const f32 shown = fill > cBarHeight ? fill : cBarHeight;
         shape(mFill, mBarLeft + shown * 0.5f, mBarY, shown, cBarHeight, cBarHeight * 0.5f);
+        const NebulaHostServices* const pHost = nebula_host();
+        const char* const pReadout =
+            pHost->prepare_progress_readout != nullptr ? pHost->prepare_progress_readout(pHost->user) : "";
+        const bool useReadout = pReadout != nullptr && pReadout[0] != 0;
         const s32 percent = static_cast< s32 >(mShown * 100.0f + 0.0001f);
-        if (percent != mPercentShown) {
+        const bool readoutChanged = useReadout && strncmp(mReadoutShown, pReadout, sizeof(mReadoutShown)) != 0;
+        const bool percentChanged = !useReadout && percent != mPercentShown;
+        if (readoutChanged || percentChanged) {
             mPercentShown = percent;
-            MR::Text16 patternText;
-            getText(patternText, "PreparePercent");
-            const char16_t* const pattern = patternText.c_str();
-            // Room for the pattern with each {n} written out in up to eight digits.
-            u32 room = 1;
-            for (const char16_t* p = pattern; *p != 0; p++) {
-                room += *p == u'{' ? 8 : 1;
-            }
             MR::Text16 outText;
-            char16_t* const text = outText.room(room);
-            s32 length = 0;
-            for (const char16_t* p = pattern; *p != 0; p++) {
-                if (p[0] == u'{' && p[1] == u'n' && p[2] == u'}') {
-                    char16_t digits[8];  // a percent is at most three digits; the loop below stops at eight
-                    s32 count = 0;
-                    s32 value = percent;
-                    do {
-                        digits[count++] = static_cast< char16_t >(u'0' + value % 10);
-                        value /= 10;
-                    } while (value > 0 && count < 8);
-                    while (count > 0) {
-                        text[length++] = digits[--count];
-                    }
-                    p += 2;
-                    continue;
+            if (useReadout) {
+                std::snprintf(mReadoutShown, sizeof(mReadoutShown), "%s", pReadout);
+                fromUtf8(outText, 0, pReadout);
+            } else {
+                mReadoutShown[0] = 0;
+                MR::Text16 patternText;
+                getText(patternText, "PreparePercent");
+                const char16_t* const pattern = patternText.c_str();
+                u32 room = 1;
+                for (const char16_t* p = pattern; *p != 0; p++) {
+                    room += *p == u'{' ? 8 : 1;
                 }
-                text[length++] = *p;
+                char16_t* const text = outText.room(room);
+                s32 length = 0;
+                for (const char16_t* p = pattern; *p != 0; p++) {
+                    if (p[0] == u'{' && p[1] == u'n' && p[2] == u'}') {
+                        char16_t digits[8];
+                        s32 count = 0;
+                        s32 value = percent;
+                        do {
+                            digits[count++] = static_cast< char16_t >(u'0' + value % 10);
+                            value /= 10;
+                        } while (value > 0 && count < 8);
+                        while (count > 0) {
+                            text[length++] = digits[--count];
+                        }
+                        p += 2;
+                        continue;
+                    }
+                    text[length++] = *p;
+                }
+                text[length] = 0;
             }
-            text[length] = 0;
-            setText(mPercent, text);
+            setText(mPercent, outText.c_str());
             f32 width;
             f32 height;
             measure(mPercent, 4000.0f, &width, &height);
@@ -254,7 +267,8 @@ private:
     f32 mBarY;
     f32 mBarWidth;
     f32 mShown;          // the progress shown, 0 to 1
-    s32 mPercentShown;   // the percentage the text shows (-1: none yet)
+    s32 mPercentShown;       // the percentage the text shows (-1: none yet)
+    char mReadoutShown[96];  // the host readout last drawn (empty: percent mode)
     s32 mFrame;          // frames since it appeared (0: not yet)
     s32 mWaited;         // frames the preparation has run before that
     s32 mDoneFrame;      // the frame the bar reached 100 % (-1: not yet)
