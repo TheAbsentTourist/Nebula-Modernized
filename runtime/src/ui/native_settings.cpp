@@ -9566,6 +9566,11 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (ui::preview_input_recorder_menu::settings_action(NativeSettingsInput::Close)) {
             return;
         }
+        if (ui::first_boot_menu::settings_action(NativeSettingsInput::Close)) {
+            s_settings_held = true;
+            s_native_settings_visible.store(false, std::memory_order_relaxed);
+            return;
+        }
         if (visible) (void)handle_native_settings_key(VK_ESCAPE, false, true);
         return;
     case NativeSettingsInput::CloseUnseen:

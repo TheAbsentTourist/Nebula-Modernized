@@ -67,7 +67,8 @@ void configure(const std::filesystem::path& data_folder, const std::filesystem::
     cutscene_upscale::set_game_pak(game_pak);
     s_persisted = first_boot::load_persisted(s_data);
     ui::first_boot_menu::set_local_upscale(run_local_upscale);
-    const first_boot::Stage start = first_boot::initial_stage(make_inputs(false, false, true));
+    // Shader preparation has not been observed yet; do not open HD textures before tick() sees prep complete.
+    const first_boot::Stage start = first_boot::initial_stage(make_inputs(true, false, true));
     s_stage.store(start, std::memory_order_release);
     ui::first_boot_menu::set_stage(start);
 }
@@ -80,6 +81,11 @@ void tick(const bool shader_prep_active, const bool previews_needed, const bool 
         return;
     }
     first_boot::Stage stage = first_boot::initial_stage(make_inputs(shader_prep_active, previews_needed, ok));
+    if (stage == first_boot::Stage::WaitShaderPrep) {
+        s_stage.store(stage, std::memory_order_release);
+        ui::first_boot_menu::set_stage(stage);
+        return;
+    }
     const first_boot::Stage menu_stage = ui::first_boot_menu::stage();
     if (stage == first_boot::Stage::HdTextures && menu_stage == first_boot::Stage::Cutscenes) {
         s_persisted.hd_textures_done = true;

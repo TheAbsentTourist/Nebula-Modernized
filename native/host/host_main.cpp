@@ -4384,7 +4384,9 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
     galaxy::mods::run_screen_answers();
 #if defined(NEBULA_HOST_RENDERER)
     {
-        const bool shader_prep = gModsPreparing.load(std::memory_order_acquire) != 0u || !gPipelinesPrepared;
+        const galaxy::render::PipelineProgress pipeline_progress = galaxy::render::pipeline_progress();
+        const bool shader_prep = gModsPreparing.load(std::memory_order_acquire) != 0u || !gPipelinesPrepared ||
+                                 pipeline_progress.left_for_start() != 0u;
         const bool previews_needed = galaxy::ui::preview_recorder::manifest_needs_recording();
         const auto& launch = ::galaxy::launch_args();
         galaxy::first_boot_host::tick(shader_prep, previews_needed, deterministic_mode(), launch.started_hidden, launch.timed);

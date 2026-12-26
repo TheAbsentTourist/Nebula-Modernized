@@ -149,12 +149,14 @@ bool fill(render::NativeSettingsView& view) {
     return true;
 }
 
+bool settings_action(const render::NativeSettingsInput input) noexcept {
+    return up() && input == render::NativeSettingsInput::Close;
+}
+
 bool key(const unsigned key, const bool was_down, const bool accept) {
     if (!up()) return false;
-    const bool activate =
-        accept || (!was_down &&
-                   (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE));
-    const bool back = !was_down && (key == VK_ESCAPE || key == VK_BACK || key == galaxy::input::settings_pad::kBack);
+    const bool activate = activate_key(key, was_down, accept);
+    const bool back = back_key(key, was_down);
     const first_boot::Stage st = stage();
     if (st == first_boot::Stage::HdTextures) {
         if (s_importing.load(std::memory_order_acquire)) return true;

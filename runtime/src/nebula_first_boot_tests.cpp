@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/nebula_first_boot.h"
+#include "galaxy/native_settings_pad.h"
+#include "galaxy/ui/first_boot_menu.h"
+#include "galaxy/virtual_keys.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -72,6 +75,17 @@ int main() {
     const Persisted loaded = galaxy::first_boot::load_persisted(folder);
     ok &= expect(loaded.hd_textures_done && !loaded.cutscenes_done, "load persisted round trip");
     std::filesystem::remove_all(folder);
+
+    ok &= expect(galaxy::input::settings_pad::kBack == 0x0020u, "kBack bitmask documented");
+    ok &= expect(VK_SPACE == 0x20, "VK_SPACE collides with kBack when coerced to back");
+    ok &=
+        expect(!galaxy::ui::first_boot_menu::back_key(galaxy::input::settings_pad::kBack, false), "kBack is not a back key");
+    ok &= expect(!galaxy::ui::first_boot_menu::back_key(VK_SPACE, false), "Space is not back");
+    ok &= expect(galaxy::ui::first_boot_menu::activate_key(VK_SPACE, false, false), "Space activates");
+    ok &= expect(galaxy::ui::first_boot_menu::activate_key(static_cast<unsigned>(galaxy::input::settings_pad::kBack), false, false),
+                 "kBack bitmask activates, never treated as back");
+    ok &= expect(galaxy::ui::first_boot_menu::back_key(VK_ESCAPE, false), "Escape is back");
+    ok &= expect(!galaxy::ui::first_boot_menu::back_key(VK_ESCAPE, true), "held Escape is not back");
 
     std::fprintf(stderr, ok ? "galaxy_nebula_first_boot_tests: ok\n" : "galaxy_nebula_first_boot_tests: failed\n");
     return ok ? 0 : 1;
