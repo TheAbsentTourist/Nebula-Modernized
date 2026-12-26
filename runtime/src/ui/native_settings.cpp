@@ -1238,6 +1238,8 @@ std::string mod_bindings_text(const ui::ModBinds& next) {
 // ui::set_device_rebuild.
 std::atomic<ui::DeviceRebuild> s_device_rebuild{nullptr};
 
+void apply_live_mods();
+
 // What the transaction needs of the running game.
 class GameSettingsHost final : public ui::SettingsHost {
 public:

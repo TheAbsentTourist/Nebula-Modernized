@@ -229,7 +229,7 @@ void set_mode(const Mode value) noexcept {
     g_mode = value;
     galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
     settings.modernized_cutscene.upscale = static_cast<galaxy::CutsceneUpscale>(static_cast<std::uint8_t>(value));
-    galaxy::set_runtime_settings(settings, galaxy::ui::EngineCaller{});
+    galaxy::set_runtime_settings(settings, NEBULA_ENGINE_CALLER);
     (void)galaxy::save_runtime_settings_to_file();
 }
 

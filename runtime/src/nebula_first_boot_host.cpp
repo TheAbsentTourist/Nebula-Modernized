@@ -5,7 +5,7 @@
 #include "galaxy/nebula_first_boot.h"
 #include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/render/host_window.h"
-#include "galaxy/render/render_api.h"
+#include "galaxy/render_api.h"
 #include "galaxy/ui/first_boot_menu.h"
 #include "galaxy/ui/preview_recorder_menu.h"
 
