@@ -351,8 +351,6 @@ enum class NativeSettingsStatus : unsigned {
     HdrCalibration,      // the HDR calibration (ui/hdr_calibration.h): status_number its step, the slider's place and its
                          // last place, status_text the level (next or save: Apply, back: Revert, cancel: Close; the
                          // slider: Change, SetValue)
-    PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
-    InputRecording,      // debug input script recording HUD (`status_text`, `status_number` phase); Record/Save and Cancel
     KeepInput,           // keep this input mode? status_number the seconds left (yes: Apply, no: Close)
     DenoiserAsk,         // ray tracing needs its denoiser, NVIDIA NRD: download it? status_number megabytes (yes: Apply, its
                          // license: Revert, no: Close)
@@ -360,6 +358,8 @@ enum class NativeSettingsStatus : unsigned {
     DenoiserRestart,     // it is installed: restart now? (yes: Apply, later: Close)
     DenoiserNotInstalled, // it is not, and nothing was applied: status_number 1 without an internet connection (OK: Apply or
                           // Close)
+    PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
+    InputRecording,      // debug input script recording HUD (`status_text`, `status_number` phase); Record/Save and Cancel
 };
 
 [[nodiscard]] inline constexpr bool native_settings_status_shows_inspector(const NativeSettingsStatus status) noexcept {
