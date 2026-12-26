@@ -20,7 +20,9 @@ inline constexpr const char* kRecommendedHdTexturePackUrl =
     "https://emulationking.com/nintendo/wii/games/supermariogalaxy/texturepacks/cdamjcandrazius/";
 
 using LocalUpscaleFn = void (*)();
+using CancelUpscaleFn = void (*)() noexcept;
 void set_local_upscale(LocalUpscaleFn start) noexcept;
+void set_cancel_upscale(CancelUpscaleFn cancel) noexcept;
 
 void set_stage(first_boot::Stage stage) noexcept;
 [[nodiscard]] first_boot::Stage stage() noexcept;
@@ -30,7 +32,12 @@ void set_stage(first_boot::Stage stage) noexcept;
 [[nodiscard]] bool standalone() noexcept;
 [[nodiscard]] bool fill(render::NativeSettingsView& view);
 [[nodiscard]] bool key(unsigned key, bool was_down, bool accept);
-// Programmatic Close must hide without treating Escape as SKIP (native_settings.cpp).
+// Encodes the popup step for NEBULA_SETTINGS_STATUS_FIRST_BOOT (`status_number` low bits).
+[[nodiscard]] int view_status_number() noexcept;
+[[nodiscard]] unsigned popup_choice_count() noexcept;
+void apply_popup_choice(unsigned index) noexcept;
+// Game question buttons: Apply = primary, Close = secondary (yes/no, select zip/skip).
+void apply_game_choice(bool apply_button) noexcept;
 [[nodiscard]] bool settings_action(render::NativeSettingsInput input) noexcept;
 
 void notify_local_progress(std::string line);

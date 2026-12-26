@@ -225,6 +225,7 @@ void ask_denoiser_restart(const RenderConfig& applied, const RenderConfig& befor
 void ask_missing_denoiser();
 bool dlss_prompt_key(std::uintptr_t key, bool was_down);
 bool restart_ask_key(std::uintptr_t key, bool was_down);
+bool first_boot_popup_key(std::uintptr_t key, bool was_down, bool accept);
 bool mod_question_key(std::uintptr_t key, bool was_down);
 bool dlss_hold_back(RenderConfig& applied, const RenderConfig& live);
 bool dlss_prompt_key(std::uintptr_t key, bool was_down, bool accept);
@@ -485,6 +486,7 @@ unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_num
     case S::ModRemoveAsk:
     case S::ModForgetAsk: return 2u;
     case S::InputRecording: return (status_number & 0xFFFF) <= 1 ? 2u : 0u;
+    case S::FirstBoot: return ui::first_boot_menu::popup_choice_count();
     default: return 0u;
     }
 }
@@ -2548,7 +2550,8 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // with it; the questions take it and do nothing; the calibration and the benchmark's window leave it to the lock
     // below.
     if (s_native_settings_visible.load(std::memory_order_relaxed) &&
-        ((key != VK_F1 &&
+        ((key != VK_F1 && first_boot_popup_key(key, was_down, accept)) ||
+         (key != VK_F1 &&
           ui::first_boot_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down, accept)) ||
          (key != VK_F1 &&
           ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
@@ -8102,6 +8105,39 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down, const bool accept) {
 // After changes that take a restart were applied (mods): Enter,
 // Space or Y restarts the game now; Escape, Backspace or B keeps them for the next start. Every other key waits for
 // the answer.
+bool first_boot_popup_key(std::uintptr_t key, bool was_down, const bool accept) {
+    if (!ui::first_boot_menu::up()) {
+        return false;
+    }
+    const unsigned kChoices = ui::first_boot_menu::popup_choice_count();
+    if (kChoices == 0u) {
+        return true;
+    }
+    if (popup_choice_turn(key, was_down, kChoices)) {
+        return true;
+    }
+    if (!was_down && key == VK_UP) {
+        return s_status_popup_choice.move(-1, kChoices);
+    }
+    if (!was_down && key == VK_DOWN) {
+        return s_status_popup_choice.move(1, kChoices);
+    }
+    if (was_down) {
+        return true;
+    }
+    const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+    const bool choose_primary =
+        key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u));
+    const bool choose_secondary =
+        key == VK_ESCAPE || key == VK_BACK || (accept && s_status_popup_choice.highlight && highlighted == 1u);
+    if (choose_primary) {
+        ui::first_boot_menu::apply_popup_choice(highlighted);
+    } else if (choose_secondary && kChoices > 1u) {
+        ui::first_boot_menu::apply_popup_choice(1u);
+    }
+    return true;
+}
+
 bool restart_ask_key(std::uintptr_t key, bool was_down, const bool accept) {
     if (!restart_asking()) return false;
     constexpr unsigned kChoices = 2u;
@@ -9597,8 +9633,6 @@ void native_settings_input(NativeSettingsInput input, int arg) {
             return;
         }
         if (ui::first_boot_menu::settings_action(NativeSettingsInput::Close)) {
-            s_settings_held = true;
-            s_native_settings_visible.store(false, std::memory_order_relaxed);
             return;
         }
         if (visible) (void)handle_native_settings_key(VK_ESCAPE, false, true);
@@ -9636,6 +9670,9 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         return;
     case NativeSettingsInput::Apply:
         if (ui::preview_input_recorder_menu::settings_action(NativeSettingsInput::Apply)) {
+            return;
+        }
+        if (ui::first_boot_menu::settings_action(NativeSettingsInput::Apply)) {
             return;
         }
         // An import's result: the footer's Done, whichever row is selected.
