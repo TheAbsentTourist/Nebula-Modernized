@@ -3214,6 +3214,8 @@ static_assert(static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::Prepar
                   NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING &&
               static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::InputRecording) ==
                   NEBULA_SETTINGS_STATUS_INPUT_RECORDING &&
+              static_cast<uint32_t>(galaxy::render::NativeSettingsStatus::FirstBoot) ==
+                  NEBULA_SETTINGS_STATUS_FIRST_BOOT &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Peak) == NEBULA_HDR_STEP_PEAK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::Black) == NEBULA_HDR_STEP_BLACK &&
               static_cast<unsigned>(galaxy::ui::hdr_calibration::Step::PaperWhite) == NEBULA_HDR_STEP_PAPER_WHITE &&

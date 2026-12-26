@@ -42,6 +42,7 @@ int main() {
     hides(NEBULA_SETTINGS_STATUS_HDR_CALIBRATION, "HdrCalibration");
     hides(NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, "PreviewRecording");
     hides(NEBULA_SETTINGS_STATUS_INPUT_RECORDING, "InputRecording");
+    hides(NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBoot");
 
     std::fprintf(stderr, "nebula_settings_inspector_predicate_tests: %s\n", ok ? "every case holds" : "FAILED");
     return ok ? 0 : 1;

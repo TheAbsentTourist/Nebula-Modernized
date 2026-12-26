@@ -1996,6 +1996,7 @@ private:
     f32 mScreenWidth = 0.0f;
     f32 mScreenHeight = 0.0f;
     s32 mTextSizeChosen = 0;
+    bool mPanelTitled = false;
     s32 mWindowDp = 0;  // the window's width in density-independent units at the last arrange: a move to a monitor of another density re-arranges
     f32 mWidth;
     f32 mHeight;
@@ -2748,6 +2749,7 @@ void NebulaSettingsScreen::arrange(bool narrowest) {
     // The title where the list keeps cTitledRows rows beside it (a picture higher than 16:9's).
     const bool titled = mHeight / mZoom >= around + titleRoom + NebulaSettingsLayout::cRowLeast * NebulaSettingsLayout::cTitledRows;
     const f32 dpUnit = wide > 0 ? static_cast< f32 >(wide) / mScreenWidth * mZoom : 0.0f;
+    mPanelTitled = titled;
     mTitle->SetVisible(titled);
     mWidth /= mZoom;
     mHeight /= mZoom;
@@ -6034,7 +6036,10 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     // The pages' buttons, each as wide as its word needs and an even share of the room left; where they do not all fit,
     // the ones around the open page and an arrow at an end that has more. A screen of its own shows where it is in their
     // place instead.
+    const bool firstBoot = rView.status == NEBULA_SETTINGS_STATUS_FIRST_BOOT;
     const bool crumbed = rView.crumb_count > 0;
+    const bool hideTabs = crumbed || firstBoot;
+    mTitle->SetVisible(mPanelTitled && !firstBoot);
     mCrumb->SetVisible(crumbed);
     if (crumbed) {
         placeLine(mCrumb, mCrumbLine, mLeft + 2.0f, mTabY, mRight - mLeft - 4.0f, cTabHeight);
@@ -6046,7 +6051,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     }
     const NebulaSettingsLayout::Tabs shownTabs =
         NebulaSettingsLayout::tabs(pNeeds, pages, static_cast< s32 >(rView.page), mRight - mLeft, cTabGap, cTabArrow);
-    const bool more[2] = {!crumbed && shownTabs.mFirst > 0, !crumbed && shownTabs.mLast < pages};
+    const bool more[2] = {!hideTabs && shownTabs.mFirst > 0, !hideTabs && shownTabs.mLast < pages};
     for (s32 i = 0; i < 2; i++) {
         mTabMore[i]->SetVisible(more[i]);
         mTabMoreX[i] = i == 0 ? mLeft + cTabArrow * 0.5f - 3.0f : mRight - cTabArrow * 0.5f + 3.0f;
@@ -6055,7 +6060,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     f32 tabLeft = mLeft + (more[0] ? cTabArrow : 0.0f);
     for (s32 i = 0; i < pages; i++) {
         Chip& rTab = mTabs[i];
-        const bool shown = !crumbed && i >= shownTabs.mFirst && i < shownTabs.mLast;
+        const bool shown = !hideTabs && i >= shownTabs.mFirst && i < shownTabs.mLast;
         rTab.mRoot->SetVisible(shown);
         if (!shown) {
             rTab.mWidth = 0.0f;

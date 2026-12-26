@@ -26,6 +26,8 @@ void set_stage(first_boot::Stage stage) noexcept;
 [[nodiscard]] first_boot::Stage stage() noexcept;
 
 [[nodiscard]] bool up() noexcept;
+// True while the menu should show the standalone first-boot card (no settings tabs, Apply, or Back).
+[[nodiscard]] bool standalone() noexcept;
 [[nodiscard]] bool fill(render::NativeSettingsView& view);
 [[nodiscard]] bool key(unsigned key, bool was_down, bool accept);
 // Programmatic Close must hide without treating Escape as SKIP (native_settings.cpp).

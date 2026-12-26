@@ -5,6 +5,7 @@
 #include "galaxy/ui/settings_threads.h"
 
 #include <cstdio>
+#include <string>
 
 namespace {
 
@@ -38,6 +39,10 @@ int main() {
         }
     }
     ok &= expect(has_heading, "HD textures heading shown");
+    ok &= expect(view.pages.empty(), "settings tabs hidden during first boot");
+    ok &= expect(view.footer == galaxy::render::NativeSettingsFooter::None, "Apply/Back footer hidden during first boot");
+    ok &= expect(view.status == galaxy::render::NativeSettingsStatus::FirstBoot, "first-boot standalone status");
+    ok &= expect(galaxy::ui::first_boot_menu::standalone(), "standalone chrome while first-boot menu is up");
 
     const bool visible_before = galaxy::render::native_settings_overlay_visible();
     galaxy::render::native_settings_input(NativeSettingsInput::CloseUnseen, 0);
