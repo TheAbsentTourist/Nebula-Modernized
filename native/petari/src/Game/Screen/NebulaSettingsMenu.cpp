@@ -453,6 +453,25 @@ namespace {
                status == NEBULA_SETTINGS_STATUS_DENOISER_INSTALLING;
     }
 
+    bool isFirstBootBusy(s32 number) {
+        const s32 phase = number & NEBULA_FIRST_BOOT_PHASE_MASK;
+        return phase == NEBULA_FIRST_BOOT_HD_BUSY || phase == NEBULA_FIRST_BOOT_CUTSCENE_BUSY;
+    }
+
+    f32 firstBootProgress(s32 number) {
+        const u32 scaled = (static_cast< u32 >(number) >> NEBULA_FIRST_BOOT_PROGRESS_SHIFT) & 0xFFFFu;
+        return clamp(static_cast< f32 >(scaled) / 10000.0f, 0.0f, 1.0f);
+    }
+
+    bool questionHasProgressBar(s32 question) {
+        if (question < 0) {
+            return false;
+        }
+        const Question& rQuestion = cQuestions[question];
+        return isDownloading(rQuestion.mStatus) || rQuestion.mWhen == QuestionFirstBootHdBusy ||
+               rQuestion.mWhen == QuestionFirstBootCutsceneBusy;
+    }
+
     // The height of the results window, and of its send screens, `width` wide where at most `tallest` fits.
     f32 resultsHeight(f32 width, f32 tallest) {
         return width * cResultsMostHigh < tallest ? width * cResultsMostHigh : tallest;
@@ -3173,10 +3192,6 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
             f32 width = 0.0f;
             f32 height = 0.0f;
             getText(text, rQuestion.mText);
-            if (rView.status_text != nullptr && rView.status_text[0] != 0) {
-                const u32 used = static_cast< u32 >(MR::textLength(text.c_str()));
-                fromUtf8(text, used, rView.status_text);
-            }
             setAnchor(mQuestionText, 4);
             setTextSize(mQuestionText, cTextSize + 1.0f);
             setText(mQuestionText, text.c_str());
@@ -3388,7 +3403,7 @@ void NebulaSettingsScreen::setQuestion(s32 question) {
         }
     }
     mQuestion->SetVisible(question >= 0);
-    const bool bar = question >= 0 && isDownloading(cQuestions[question].mStatus);
+    const bool bar = questionHasProgressBar(question);
     mProgressTrack->SetVisible(bar);
     mProgressFill->SetVisible(bar);
     mJoyCon->SetVisible(question >= 0 && cQuestions[question].mStatus == NEBULA_SETTINGS_STATUS_JOYCON);
@@ -6093,12 +6108,29 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         mQuestionBody->SetAlpha(1.0f);
         mQuestionBody->mTranslate = Vec3f(0.0f, 0.0f, 0.0f);
         const f32 panelWidth = cQuestionWidth;
-        const f32 height = mQuestionInk + cQuestionMargin * 3.0f + cButtonHeight;
+        const bool bar = isFirstBootBusy(rView.status_number);
+        mProgressTrack->SetVisible(bar);
+        mProgressFill->SetVisible(bar);
+        const f32 barBlock = bar ? cBarGap + cSliderHeight : 0.0f;
+        const f32 height = mQuestionInk + cQuestionMargin * 2.0f + barBlock + (mChoiceCount > 0 ? cQuestionMargin + cButtonHeight : cQuestionMargin);
+        const f32 answersFootY =
+            mChoiceCount > 0 ? -height * 0.5f + cQuestionMargin + cButtonHeight * 0.5f : -height * 0.5f + cQuestionMargin;
+        const f32 contentBottom = mChoiceCount > 0 ? answersFootY + cButtonHeight * 0.5f : answersFootY;
+        const f32 roomMiddle = (height * 0.5f - cQuestionRing + contentBottom) * 0.5f;
+        const f32 textY = mChoiceCount == 0 && !bar ? 0.0f
+                                                    : bar ? roomMiddle + (cBarGap + cSliderHeight) * 0.5f
+                                                          : (height * 0.5f + answersFootY + cButtonHeight * 0.5f) * 0.5f;
         mQuestionPanel->mSize = Ui::Size(panelWidth, height);
         mQuestionShadow->mSize = Ui::Size(panelWidth, height);
-        const f32 answersY = -height * 0.5f + cQuestionMargin + cButtonHeight * 0.5f;
-        const f32 textY = (height * 0.5f + answersY + cButtonHeight * 0.5f) * 0.5f;
         mQuestionText->mTranslate = Vec3f(0.0f, textCentre(textY, cTextSize + 1.0f), 0.0f);
+        if (bar) {
+            const f32 barWidth = panelWidth - cQuestionMargin * 2.0f;
+            const f32 barY = roomMiddle - (cCapHeight * (cTextSize + 1.0f) + cBarGap) * 0.5f;
+            const f32 percent = firstBootProgress(rView.status_number);
+            const f32 fill = barWidth * percent > cSliderHeight ? barWidth * percent : cSliderHeight;
+            shape(mProgressTrack, 0.0f, barY, barWidth, cSliderHeight, cSliderHeight * 0.5f);
+            shape(mProgressFill, -barWidth * 0.5f + fill * 0.5f, barY, fill, cSliderHeight, cSliderHeight * 0.5f);
+        }
         f32 needs[ChoiceNum];
         const f32 answersRoom = cQuestionMargin * 2.0f + cButtonGap * static_cast< f32 >(mChoiceCount > 0 ? mChoiceCount - 1 : 0);
         for (s32 i = 0; i < mChoiceCount; i++) {
@@ -6109,7 +6141,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         (void)NebulaSettingsLayout::share(needs, mChoiceCount, panelWidth - answersRoom, widths);
         f32 left = -panelWidth * 0.5f + cQuestionMargin;
         for (s32 i = 0; i < mChoiceCount; i++) {
-            placeButton(mChoices[i], left + widths[i] * 0.5f, answersY, widths[i]);
+            placeButton(mChoices[i], left + widths[i] * 0.5f, answersFootY, widths[i]);
             left += widths[i] + cButtonGap;
         }
         return;
