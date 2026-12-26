@@ -360,7 +360,7 @@ enum class NativeSettingsStatus : unsigned {
                           // Close)
     PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
     InputRecording,      // debug input script recording HUD (`status_text`, `status_number` phase); Record/Save and Cancel
-    FirstBoot,           // first-boot setup card (`status_text` while working); rows answer it; no settings tabs or footer
+    FirstBoot,           // first-boot setup popup (`status_number` phase, `status_text` while working); no settings tabs or footer
 };
 
 [[nodiscard]] inline constexpr bool native_settings_status_shows_inspector(const NativeSettingsStatus status) noexcept {

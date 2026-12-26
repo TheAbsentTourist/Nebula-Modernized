@@ -183,7 +183,8 @@ namespace {
     // sends and the key or button that gives it; and when its status has two, which one its number picks.
     enum { QuestionAny, QuestionNumberOne, QuestionNumberOther, QuestionSendable, QuestionExport, QuestionNotSendable, QuestionHdrPeak,
            QuestionHdrBlack, QuestionHdrPaper, QuestionNumberBelowTwo, QuestionNumberTwo, QuestionNumberThree,
-           QuestionInputRecPosition, QuestionInputRecRecord, QuestionInputRecCapture };
+           QuestionInputRecPosition, QuestionInputRecRecord, QuestionInputRecCapture, QuestionFirstBootHdAsk, QuestionFirstBootHdPick,
+           QuestionFirstBootHdBusy, QuestionFirstBootCutsceneAsk, QuestionFirstBootCutsceneBusy };
     struct Question {
         u32 mStatus;
         const char* mText;     // with {n}: the status's number
@@ -351,6 +352,26 @@ namespace {
          {"SettingsChoiceSkip", nullptr, nullptr},
          {NEBULA_SETTINGS_CLOSE, 0, 0},
          {KeyBack, 0, 0}},
+        {NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBootHdTexturesAsk", "FirstBootHdTexturesAsk", 2,
+         {"HomeMenuYes", "HomeMenuNo", nullptr},
+         {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
+         {KeyApply, KeyBack, 0}, QuestionFirstBootHdAsk},
+        {NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBootHdTexturesPick", "FirstBootHdTexturesPick", 2,
+         {"FirstBootSelectZip", "SettingsChoiceSkip", nullptr},
+         {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
+         {KeyApply, KeyBack, 0}, QuestionFirstBootHdPick},
+        {NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBootHdImporting", "FirstBootHdImporting", 0,
+         {nullptr, nullptr, nullptr},
+         {0, 0, 0},
+         {0, 0, 0}, QuestionFirstBootHdBusy},
+        {NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBootCutsceneAsk", "FirstBootCutsceneAsk", 2,
+         {"HomeMenuYes", "HomeMenuNo", nullptr},
+         {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
+         {KeyApply, KeyBack, 0}, QuestionFirstBootCutsceneAsk},
+        {NEBULA_SETTINGS_STATUS_FIRST_BOOT, "FirstBootCutsceneUpscaling", "FirstBootCutsceneUpscaling", 1,
+         {"SettingsChoiceCancel", nullptr, nullptr},
+         {NEBULA_SETTINGS_CLOSE, 0, 0},
+         {KeyBack, 0, 0}, QuestionFirstBootCutsceneBusy},
         {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, nullptr, nullptr, 2,
          {"RecordingInputRecord", "SettingsChoiceCancel", nullptr},
          {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
@@ -469,6 +490,16 @@ namespace {
             return (number & 0xFFFF) == 1;
         case QuestionInputRecCapture:
             return (number & 0xFFFF) == 2;
+        case QuestionFirstBootHdAsk:
+            return (number & NEBULA_FIRST_BOOT_PHASE_MASK) == NEBULA_FIRST_BOOT_HD_ASK;
+        case QuestionFirstBootHdPick:
+            return (number & NEBULA_FIRST_BOOT_PHASE_MASK) == NEBULA_FIRST_BOOT_HD_PICK;
+        case QuestionFirstBootHdBusy:
+            return (number & NEBULA_FIRST_BOOT_PHASE_MASK) == NEBULA_FIRST_BOOT_HD_BUSY;
+        case QuestionFirstBootCutsceneAsk:
+            return (number & NEBULA_FIRST_BOOT_PHASE_MASK) == NEBULA_FIRST_BOOT_CUTSCENE_ASK;
+        case QuestionFirstBootCutsceneBusy:
+            return (number & NEBULA_FIRST_BOOT_PHASE_MASK) == NEBULA_FIRST_BOOT_CUTSCENE_BUSY;
         default:
             return true;
         }
@@ -3134,6 +3165,32 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
             fillKeyCap(mChoices[i].mKey, rQuestion.mKeys[i], rView.input);
         }
         return;
+    }
+    if (rView.status == NEBULA_SETTINGS_STATUS_FIRST_BOOT) {
+        const s32 phase = rView.status_number & NEBULA_FIRST_BOOT_PHASE_MASK;
+        if (phase == NEBULA_FIRST_BOOT_HD_BUSY || phase == NEBULA_FIRST_BOOT_CUTSCENE_BUSY) {
+            MR::Text16 text;
+            f32 width = 0.0f;
+            f32 height = 0.0f;
+            getText(text, rQuestion.mText);
+            if (rView.status_text != nullptr && rView.status_text[0] != 0) {
+                const u32 used = static_cast< u32 >(MR::textLength(text.c_str()));
+                fromUtf8(text, used, rView.status_text);
+            }
+            setAnchor(mQuestionText, 4);
+            setTextSize(mQuestionText, cTextSize + 1.0f);
+            setText(mQuestionText, text.c_str());
+            const f32 room = cQuestionWidth - 48.0f;
+            measure(mQuestionText, 4000.0f, &width, &height);
+            if (width > room) {
+                wrapWords(mQuestionText, text.c_str(), room, &width, &height);
+            }
+            mQuestionInk = height - (cCapTop + 1.0f - cBaseline) * (cTextSize + 1.0f);
+            for (s32 i = 0; i < mChoiceCount; i++) {
+                fillKeyCap(mChoices[i].mKey, rQuestion.mKeys[i], rView.input);
+            }
+            return;
+        }
     }
     if (rView.status == NEBULA_SETTINGS_STATUS_BENCHMARK_ASK || rView.status == NEBULA_SETTINGS_STATUS_LEAVE || isSendScreen(rView.status)) {
         fillLongQuestion(rView, rQuestion);
@@ -6018,13 +6075,45 @@ void NebulaSettingsScreen::placeRows(const NebulaSettingsView& rView) {
 // question.
 void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
     mDim->SetAlpha(clamp(mOpen * 1.5f, 0.0f, 1.0f));
-    const f32 dropHeight = mHome ? mQuestionPanel->mSize.height : mPanelHeight;
+    const bool firstBootPopup =
+        rView.status == NEBULA_SETTINGS_STATUS_FIRST_BOOT && mQuestionShown >= 0;
+    const f32 dropHeight = mHome || firstBootPopup ? mQuestionPanel->mSize.height : mPanelHeight;
     const bool inPlace = mFading || PlayOptionsOf::now().mReduceMotion;  // faded where it stands, not risen or dropped
     const f32 rise = inPlace ? 0.0f : (1.0f - easeOut(mOpen)) * (mHeight * 0.5f + dropHeight * 0.5f + 16.0f);
     mMenu->mTranslate = Vec3f(0.0f, rise, 0.0f);
     mMenu->SetAlpha(inPlace ? mOpen : 1.0f);
     if (mHome) {
         placeHome();
+        return;
+    }
+    if (firstBootPopup) {
+        mPage->SetVisible(false);
+        mQuestionDim->SetAlphaByte(96);
+        mQuestion->SetAlpha(easeOut(mQuestionIn));
+        mQuestionBody->SetAlpha(1.0f);
+        mQuestionBody->mTranslate = Vec3f(0.0f, 0.0f, 0.0f);
+        const f32 panelWidth = cQuestionWidth;
+        const f32 height = mQuestionInk + cQuestionMargin * 3.0f + cButtonHeight;
+        mQuestionPanel->mSize = Ui::Size(panelWidth, height);
+        mQuestionShadow->mSize = Ui::Size(panelWidth, height);
+        const f32 answersY = -height * 0.5f + cQuestionMargin + cButtonHeight * 0.5f;
+        const f32 textY = (height * 0.5f + answersY + cButtonHeight * 0.5f) * 0.5f;
+        mQuestionText->mTranslate = Vec3f(0.0f, textCentre(textY, cTextSize + 1.0f), 0.0f);
+        f32 needs[ChoiceNum];
+        const f32 answersRoom = cQuestionMargin * 2.0f + cButtonGap * static_cast< f32 >(mChoiceCount > 0 ? mChoiceCount - 1 : 0);
+        f32 answersWidth = answersRoom;
+        for (s32 i = 0; i < mChoiceCount; i++) {
+            const f32 key = mChoices[i].mKey.mWidth;
+            needs[i] = cButtonHeight + key + (key > 0.0f ? cKeyGap : 0.0f) + mChoices[i].mWordWidth + 2.0f;
+            answersWidth += needs[i];
+        }
+        f32 widths[ChoiceNum];
+        (void)NebulaSettingsLayout::share(needs, mChoiceCount, panelWidth - answersRoom, widths);
+        f32 left = -panelWidth * 0.5f + cQuestionMargin;
+        for (s32 i = 0; i < mChoiceCount; i++) {
+            placeButton(mChoices[i], left + widths[i] * 0.5f, answersY, widths[i]);
+            left += widths[i] + cButtonGap;
+        }
         return;
     }
     // The on-screen controls are arranged over the picture, the HDR calibration's levels set on it: their window alone,

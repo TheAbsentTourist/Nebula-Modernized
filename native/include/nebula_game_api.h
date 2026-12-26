@@ -836,7 +836,16 @@ enum {
                                                 internet connection. OK: APPLY or CLOSE */
     NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
     NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording HUD (`status_text`, `status_number` phase) */
-    NEBULA_SETTINGS_STATUS_FIRST_BOOT,        /* first-boot HD textures / cutscenes card: rows and `status_text`; no tabs or footer */
+    NEBULA_SETTINGS_STATUS_FIRST_BOOT,        /* first-boot prompts as a compact question popup: `status_number` phase, `status_text`
+                                                while importing or upscaling; no tabs or footer */
+};
+enum {
+    NEBULA_FIRST_BOOT_PHASE_MASK = 0xFFFF,
+    NEBULA_FIRST_BOOT_HD_ASK = 0,          /* Install higher-resolution textures? yes: APPLY, no: CLOSE */
+    NEBULA_FIRST_BOOT_HD_PICK = 1,         /* pick the downloaded zip: select: APPLY, skip: CLOSE */
+    NEBULA_FIRST_BOOT_HD_BUSY = 2,         /* importing: `status_text` progress; no answer */
+    NEBULA_FIRST_BOOT_CUTSCENE_ASK = 3,    /* Upscale cutscenes? yes: APPLY, no: CLOSE */
+    NEBULA_FIRST_BOOT_CUTSCENE_BUSY = 4,   /* local upscale: `status_text` progress; cancel: CLOSE */
 };
 /* A line of the leave question's list: which of its words are shown as they are, not translated. */
 #define NEBULA_SETTINGS_LEAVE_LINES 8
