@@ -3,6 +3,7 @@
 // The renderer API the host calls (D3D12 or Vulkan behind one RenderCore): window, the game's records and
 // presentation, the game's scene and light reports, and the native settings overlay.
 
+#include "galaxy/render/cursor_visibility.h"
 #include "galaxy/render/render_config.h"
 #include "galaxy/render/video_memory_snapshot.h"
 #include "galaxy/render/pointer_response.h"
@@ -194,6 +195,7 @@ struct DisplayPresentStats {
 [[nodiscard]] bool native_menu_unified_pointer_active() noexcept;
 // Boot / host-drawn settings only: show the OS arrow cursor until the game DLL draws the settings menu.
 [[nodiscard]] bool native_os_arrow_cursor_visible() noexcept;
+// Pure policy for native_os_arrow_cursor_visible (unit tested).
 // Windows: refresh the OS cursor when the native settings overlay opens or closes (keyboard open without WM_SETCURSOR).
 void refresh_native_settings_os_cursor() noexcept;
 // Nebula's screens with small text (the settings menu, the achievement board) ask for the 2D layer at the window's

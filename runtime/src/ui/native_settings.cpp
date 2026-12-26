@@ -9231,8 +9231,9 @@ bool native_menu_unified_pointer_active() noexcept {
 }
 
 bool native_os_arrow_cursor_visible() noexcept {
-    return s_native_settings_visible.load(std::memory_order_relaxed) &&
-           !native_menu_unified_pointer_active();
+    return os_arrow_cursor_for_host_menu_input(
+        native_menu_unified_pointer_active(), s_native_settings_visible.load(std::memory_order_relaxed),
+        galaxy::ui::launcher_visible(), galaxy::host::live_star_pointer_mode(), galaxy::host::live_pointer_owner());
 }
 
 namespace {

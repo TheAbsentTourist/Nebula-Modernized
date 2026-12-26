@@ -123,6 +123,8 @@ target_include_directories(galaxy_modernized_odyssey_quick_turnaround_tests PRIV
 galaxy_test(galaxy_file_select_ring_tests SOURCES ${rt}/file_select_ring_tests.cpp)
 galaxy_test(galaxy_main_menu_tests SOURCES ${rt}/main_menu_tests.cpp)
 target_include_directories(galaxy_main_menu_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_native_cursor_visibility_tests SOURCES ${rt}/native_cursor_visibility_tests.cpp)
+target_include_directories(galaxy_native_cursor_visibility_tests PRIVATE "${galaxy_root}/runtime/include")
 target_include_directories(galaxy_file_select_ring_tests PRIVATE "${galaxy_root}/runtime/include")
 galaxy_test(galaxy_achievements_tests SOURCES ${rt}/achievements_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_achievement_hook_tests SOURCES ${rt}/achievement_hook_tests.cpp LIBS galaxy_runtime_settings)

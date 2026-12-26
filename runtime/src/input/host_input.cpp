@@ -100,6 +100,7 @@ constexpr std::uint64_t kLastInputKeyboard = ~std::uint64_t{0} - 1u;
 static std::atomic<std::uint64_t> g_last_input{kLastInputNone};
 static std::atomic<std::uint8_t> g_live_pointer_owner{
     static_cast<std::uint8_t>(galaxy::input::PointerSource::None)};
+static std::atomic<std::int32_t> g_live_star_pointer_mode{-1};
 static std::atomic<bool> g_live_menu_pointer_cursor{true};
 static std::atomic<bool> g_live_steam_touch_pointer{false};
 static std::atomic<std::uint32_t> g_live_pointer_rest_present_milli{1000u};
@@ -1368,6 +1369,7 @@ frame.tilt_section = tilt_section;
     WindowLiveControlsHost host(focused_window, window_focused, given.given ? &given.pointer : nullptr);
     auto result = engine.sample(frame, host);
     g_live_pointer_owner.store(static_cast<std::uint8_t>(result.pointer_owner), std::memory_order_release);
+    g_live_star_pointer_mode.store(star_pointer_mode, std::memory_order_release);
     g_live_menu_pointer_cursor.store(result.menu_pointer_cursor, std::memory_order_release);
     g_live_steam_touch_pointer.store(result.steam_touch_pointer, std::memory_order_release);
     const auto present_milli = static_cast<std::uint32_t>(
@@ -1425,6 +1427,10 @@ galaxy::input::PlayerInput native_game_input(
 
 galaxy::input::PointerSource live_pointer_owner() noexcept {
     return static_cast<galaxy::input::PointerSource>(g_live_pointer_owner.load(std::memory_order_acquire));
+}
+
+std::int32_t live_star_pointer_mode() noexcept {
+    return g_live_star_pointer_mode.load(std::memory_order_acquire);
 }
 
 bool live_menu_pointer_cursor() noexcept {
