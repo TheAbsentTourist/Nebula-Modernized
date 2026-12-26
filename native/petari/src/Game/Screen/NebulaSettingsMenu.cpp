@@ -6101,11 +6101,9 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         mQuestionText->mTranslate = Vec3f(0.0f, textCentre(textY, cTextSize + 1.0f), 0.0f);
         f32 needs[ChoiceNum];
         const f32 answersRoom = cQuestionMargin * 2.0f + cButtonGap * static_cast< f32 >(mChoiceCount > 0 ? mChoiceCount - 1 : 0);
-        f32 answersWidth = answersRoom;
         for (s32 i = 0; i < mChoiceCount; i++) {
             const f32 key = mChoices[i].mKey.mWidth;
             needs[i] = cButtonHeight + key + (key > 0.0f ? cKeyGap : 0.0f) + mChoices[i].mWordWidth + 2.0f;
-            answersWidth += needs[i];
         }
         f32 widths[ChoiceNum];
         (void)NebulaSettingsLayout::share(needs, mChoiceCount, panelWidth - answersRoom, widths);

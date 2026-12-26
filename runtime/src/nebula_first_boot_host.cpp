@@ -67,7 +67,7 @@ void configure(const std::filesystem::path& data_folder, const std::filesystem::
     cutscene_upscale::set_game_pak(game_pak);
     s_persisted = first_boot::load_persisted(s_data);
     ui::first_boot_menu::set_local_upscale(run_local_upscale);
-    ui::first_boot_menu::set_cancel_upscale([] { s_cancel_upscale.store(true, std::memory_order_release); });
+    ui::first_boot_menu::set_cancel_upscale([]() noexcept { s_cancel_upscale.store(true, std::memory_order_release); });
     // Shader preparation has not been observed yet; do not open HD textures before tick() sees prep complete.
     const first_boot::Stage start = first_boot::initial_stage(make_inputs(true, false, true));
     s_stage.store(start, std::memory_order_release);
