@@ -329,6 +329,19 @@ struct RuntimeInputModeState {
 }
 
 [[nodiscard]] RuntimeSettings get_runtime_settings();
+// Scalar runtime settings the game reads through the host option service: no mutex and no heap on the read path.
+struct RuntimeScalarSettings {
+    unsigned text_speed = 1u;
+    unsigned menu_text_size = 0u;
+    ShowFps show_fps = ShowFps::Off;
+    OrbitCameraSettings orbit_camera{};
+    ModernizedMovementSettings modernized_movement{};
+    HudSettings hud{};
+    AccessSettings access{};
+
+    friend bool operator==(const RuntimeScalarSettings&, const RuntimeScalarSettings&) = default;
+};
+[[nodiscard]] RuntimeScalarSettings get_runtime_scalar_settings() noexcept;
 // What the sound's thread takes of them each frame: never waits for a lock or the heap.
 struct SoundSettings {
     RuntimeAudioSettings audio;

@@ -13,6 +13,7 @@
 #include "galaxy/wiimote_link.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cctype>
@@ -31,6 +32,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <string_view>
 
 #if defined(_WIN32)
@@ -370,20 +372,21 @@ std::filesystem::path runtime_settings_folder() noexcept {
 }
 
 namespace {
-// The sound's settings as words any thread reads without waiting and without the heap (SoundSettings). One writer at a
-// time (s_settings_lock); `s_sound_turn` is odd while it writes.
-static_assert(std::is_trivially_copyable_v<SoundSettings> && sizeof(SoundSettings) % sizeof(std::uint32_t) == 0u);
-using SoundWords = std::array<std::uint32_t, sizeof(SoundSettings) / sizeof(std::uint32_t)>;
+// Trivial settings as words any thread reads without waiting and without the heap. One writer at a time
+// (s_settings_lock); `turn` is odd while it writes.
+template <typename T>
+struct SeqlockBox {
+    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint32_t) == 0u);
+    using Words = std::array<std::uint32_t, sizeof(T) / sizeof(std::uint32_t)>;
 
-struct PublishedSound {
     std::atomic<std::uint32_t> turn{0};
-    std::array<std::atomic<std::uint32_t>, std::tuple_size_v<SoundWords>> words{};
+    std::array<std::atomic<std::uint32_t>, std::tuple_size_v<Words>> words{};
 
-    PublishedSound() { write(SoundSettings{}); }
+    SeqlockBox() { write(T{}); }
 
-    void write(const SoundSettings& sound) {
-        SoundWords from{};
-        std::memcpy(from.data(), &sound, sizeof(sound));
+    void write(const T& value) {
+        Words from{};
+        std::memcpy(from.data(), &value, sizeof(value));
         const std::uint32_t now = turn.load(std::memory_order_relaxed);
         turn.store(now + 1u, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
@@ -391,25 +394,43 @@ struct PublishedSound {
         turn.store(now + 2u, std::memory_order_release);
     }
 
-    [[nodiscard]] SoundSettings read() const {
+    [[nodiscard]] T read() const {
         for (;;) {
             const std::uint32_t before = turn.load(std::memory_order_acquire);
-            SoundWords to{};
+            Words to{};
             for (std::size_t i = 0; i < to.size(); ++i) to[i] = words[i].load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
             if ((before & 1u) != 0u || turn.load(std::memory_order_relaxed) != before) continue;
-            SoundSettings sound;
-            std::memcpy(static_cast<void*>(&sound), to.data(), sizeof(sound));
-            return sound;
+            T value;
+            std::memcpy(static_cast<void*>(&value), to.data(), sizeof(value));
+            return value;
         }
     }
 };
-PublishedSound s_sound;
+
+SeqlockBox<SoundSettings> s_sound;
+SeqlockBox<RuntimeScalarSettings> s_scalar;
+
+[[nodiscard]] RuntimeScalarSettings scalar_from(const RuntimeSettings& settings) noexcept {
+    return RuntimeScalarSettings{
+        .text_speed = settings.text_speed,
+        .menu_text_size = settings.menu_text_size,
+        .show_fps = settings.show_fps,
+        .orbit_camera = settings.orbit_camera,
+        .modernized_movement = settings.modernized_movement,
+        .hud = settings.hud,
+        .access = settings.access,
+    };
+}
 }  // namespace
 
 SoundSettings get_sound_settings() noexcept { return s_sound.read(); }
 
+RuntimeScalarSettings get_runtime_scalar_settings() noexcept { return s_scalar.read(); }
+
 static void publish_sound(const RuntimeSettings& settings) { s_sound.write({settings.audio, settings.access.mono_audio}); }
+
+static void publish_scalar(const RuntimeSettings& settings) { s_scalar.write(scalar_from(settings)); }
 
 RuntimeSettings get_runtime_settings() {
     s_settings_lock.lock_shared();
@@ -759,6 +780,7 @@ void publish_runtime_settings(const RuntimeSettings& settings) {
     }
     s_settings = sanitized;
     publish_sound(sanitized);
+    publish_scalar(sanitized);
     s_settings_lock.unlock();
     render::g_colour_assist.store(render::colour_assist_word(static_cast<std::uint32_t>(sanitized.access.colour_filter),
                                                              sanitized.access.colour_strength),

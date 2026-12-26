@@ -4535,7 +4535,7 @@ uint32_t svc_option(void*, uint32_t what) {
     switch (what) {
     case NEBULA_OPTION_TEXT_SPEED:
 #if defined(NEBULA_HOST_RENDERER)
-        return std::clamp(galaxy::get_runtime_settings().text_speed, 1u, 4u);
+        return std::clamp(galaxy::get_runtime_scalar_settings().text_speed, 1u, 4u);
 #else
         return 1;
 #endif
@@ -4568,7 +4568,7 @@ uint32_t svc_option(void*, uint32_t what) {
         return NEBULA_INPUT_MODE_KEYBOARD_MOUSE;
     case NEBULA_OPTION_MENU_TEXT_SIZE:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().menu_text_size;
+        return galaxy::get_runtime_scalar_settings().menu_text_size;
 #else
         return 0;
 #endif
@@ -4675,7 +4675,7 @@ uint32_t svc_option(void*, uint32_t what) {
         if (galaxy::bench::running() || galaxy::extensions::attached()) {
             return 0u;
         }
-        return static_cast<uint32_t>(galaxy::get_runtime_settings().show_fps);
+        return static_cast<uint32_t>(galaxy::get_runtime_scalar_settings().show_fps);
 #else
         return 0u;
 #endif
@@ -4736,7 +4736,7 @@ uint32_t svc_option(void*, uint32_t what) {
     case NEBULA_OPTION_HUD:
 #if defined(NEBULA_HOST_RENDERER)
     {
-        const galaxy::HudSettings hud = galaxy::get_runtime_settings().hud;
+        const galaxy::HudSettings hud = galaxy::get_runtime_scalar_settings().hud;
         return static_cast<uint32_t>(hud.shape) | std::min(hud.margin, 15u) << 8u | std::clamp(hud.scale, 70u, 160u) << 16u;
     }
 #else
@@ -4747,14 +4747,14 @@ uint32_t svc_option(void*, uint32_t what) {
         if (galaxy::bench::running() || galaxy::extensions::attached()) {
             return 0u;
         }
-        return galaxy::input::battery_sign_word(hand_battery(), galaxy::get_runtime_settings().hud.battery);
+        return galaxy::input::battery_sign_word(hand_battery(), galaxy::get_runtime_scalar_settings().hud.battery);
 #else
         return 0u;
 #endif
     case NEBULA_OPTION_PLAY_AIDS:
 #if defined(NEBULA_HOST_RENDERER)
     {
-        const galaxy::AccessSettings access = galaxy::get_runtime_settings().access;
+        const galaxy::AccessSettings access = galaxy::get_runtime_scalar_settings().access;
         return NEBULA_AID_GIVEN | (access.speaker_names ? NEBULA_AID_SPEAKER_NAMES : 0u) |
                (access.toggle_crouch ? NEBULA_AID_TOGGLE_CROUCH : 0u) | (access.hold_to_spin ? NEBULA_AID_HOLD_TO_SPIN : 0u) |
                (access.early_spin ? NEBULA_AID_EARLY_SPIN : 0u) | (access.comet_badges ? NEBULA_AID_COMET_BADGES : 0u) |
@@ -4766,14 +4766,14 @@ uint32_t svc_option(void*, uint32_t what) {
 #endif
     case NEBULA_OPTION_SCREEN_SHAKE:
 #if defined(NEBULA_HOST_RENDERER)
-        return std::min(galaxy::get_runtime_settings().access.screen_shake, 100u);
+        return std::min(galaxy::get_runtime_scalar_settings().access.screen_shake, 100u);
 #else
         return 100u;
 #endif
     case NEBULA_OPTION_DIALOGUE:
 #if defined(NEBULA_HOST_RENDERER)
     {
-        const galaxy::AccessSettings access = galaxy::get_runtime_settings().access;
+        const galaxy::AccessSettings access = galaxy::get_runtime_scalar_settings().access;
         return std::clamp(access.subtitle_scale, 80u, 180u) | std::min(access.subtitle_backing, 100u) << 16u;
     }
 #else
@@ -4785,87 +4785,87 @@ uint32_t svc_option(void*, uint32_t what) {
         return static_cast<uint32_t>(galaxy::mods::text_reload_asked());
     case NEBULA_OPTION_ORBIT_ENABLED:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().orbit_camera.enabled ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().orbit_camera.enabled ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_ORBIT_LOOK_SCALE_MILLI:
 #if defined(NEBULA_HOST_RENDERER)
         return static_cast<uint32_t>(std::lround(
-            std::clamp(galaxy::get_runtime_settings().orbit_camera.look_scale, 0.05f, 4.0f) * 1000.0f));
+            std::clamp(galaxy::get_runtime_scalar_settings().orbit_camera.look_scale, 0.05f, 4.0f) * 1000.0f));
 #else
         return 400u;
 #endif
     case NEBULA_OPTION_ORBIT_POINTER_GAIN_MILLI:
 #if defined(NEBULA_HOST_RENDERER)
         return static_cast<uint32_t>(std::lround(
-            std::clamp(galaxy::get_runtime_settings().orbit_camera.pointer_gain, 0.05f, 4.0f) * 1000.0f));
+            std::clamp(galaxy::get_runtime_scalar_settings().orbit_camera.pointer_gain, 0.05f, 4.0f) * 1000.0f));
 #else
         return 500u;
 #endif
     case NEBULA_OPTION_ORBIT_INVERT_X:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().orbit_camera.invert_x ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().orbit_camera.invert_x ? 1u : 0u;
 #else
         return 0u;
 #endif
     case NEBULA_OPTION_ORBIT_INVERT_Y:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().orbit_camera.invert_y ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().orbit_camera.invert_y ? 1u : 0u;
 #else
         return 0u;
 #endif
     case NEBULA_OPTION_ORBIT_COLLISION:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().orbit_camera.collision ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().orbit_camera.collision ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.hip_drop_jump ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.hip_drop_jump ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.quick_turnaround ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.quick_turnaround ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_COYOTE_TIME:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.coyote_time ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.coyote_time ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_JUMP_BUFFER:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.jump_buffer ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.jump_buffer ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_FASTER_HIP_DROP:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.faster_hip_drop ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.faster_hip_drop ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_SNAPPIER:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.snappier_movement ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.snappier_movement ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_SPIN_CIRCLE:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.spin_circle ? 1u : 0u;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.spin_circle ? 1u : 0u;
 #else
         return 1u;
 #endif
     case NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT:
 #if defined(NEBULA_HOST_RENDERER)
-        return galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent;
+        return galaxy::get_runtime_scalar_settings().modernized_movement.star_bit_pickup_radius_percent;
 #else
         return 150u;
 #endif

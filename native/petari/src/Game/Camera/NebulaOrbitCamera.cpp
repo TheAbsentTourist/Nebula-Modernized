@@ -552,7 +552,7 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     }
 }
 
-void update(CameraDirector* director) {
+Settings update(CameraDirector* director) {
     const Settings settings = loadSettings();
     const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
 
@@ -560,7 +560,7 @@ void update(CameraDirector* director) {
         releaseCamera();
         sWasGameView = false;
         publishBridge(settings, host, director, true, false);
-        return;
+        return settings;
     }
 
     const bool game_view = gameViewActive(host, director);
@@ -585,7 +585,7 @@ void update(CameraDirector* director) {
         }
         sWasGameView = true;
         publishBridge(settings, host, director, true, false);
-        return;
+        return settings;
     }
 
     if (sWasGameView) {
@@ -625,6 +625,7 @@ void update(CameraDirector* director) {
     const galaxy::orbit_camera::OrbitGameLook look = galaxy::orbit_camera::orbit_game_look();
     readControls(settings, look, host, director);
     publishBridge(settings, host, director, false, input_active);
+    return settings;
 }
 
 }  // namespace
@@ -653,9 +654,7 @@ void afterCalcPose(CameraDirector* director) {
         return;
     }
     sCamTick++;
-    update(director);
-
-    const Settings settings = loadSettings();
+    const Settings settings = update(director);
     if (!settings.enabled || luma::draw::view::modHoldsMain() || !hasPlayer()) {
         return;
     }
