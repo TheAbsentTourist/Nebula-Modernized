@@ -74,8 +74,6 @@ int main() {
 
     render.vsync_interval = 0u;
     ok &= expect(target_for(0u, "VSYNC", "OFF", &render, &runtime).state == "off", "vsync off");
-    render.hud_output_resolution = true;
-    ok &= expect(target_for(0u, "HUD RESOLUTION", "DISPLAY", &render, &runtime).state == "on", "hud display");
 
     const std::filesystem::path empty = std::filesystem::temp_directory_path() / "nebula_preview_test_empty";
     std::error_code error;

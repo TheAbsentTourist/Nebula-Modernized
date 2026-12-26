@@ -51,11 +51,13 @@ namespace detail {
 void only_apply_writes_settings_make_the_change_in_the_settings_draft();
 
 inline constexpr std::string_view kEngineWriters[] = {
-    "benchmark.cpp",    // its runs' own settings, put back when it ends
-    "render_core.cpp",  // the first start's measured height and even frame rate
-    "renderer_mtl.mm",  // the first start's upscaling on Apple's systems
-    "host_main.cpp",    // the start, before there is a menu
-    "mod_import.cpp",   // a mod installed, updated or removed: an action, asked for by its own page
+    "benchmark.cpp",             // its runs' own settings, put back when it ends
+    "render_core.cpp",           // the first start's measured height and even frame rate
+    "renderer_mtl.mm",           // the first start's upscaling on Apple's systems
+    "host_main.cpp",             // the start, before there is a menu
+    "mod_import.cpp",            // a mod installed, updated or removed: an action, asked for by its own page
+    "preview_recorder_run.cpp",  // preview capture harness: engine-driven settings for recording
+    "preview_input_rec_run.cpp", // preview replay harness: engine-driven settings for playback
 };
 
 constexpr bool engine_writer(std::string_view path) noexcept {
