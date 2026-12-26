@@ -77,7 +77,8 @@ void test_menu_navigation() {
 
 void test_vertical_layout_common() {
     constexpr float kNominalPillHeight = 42.0f;
-    constexpr float kNominalLogoArtHeight = 198.0f;
+    // Measured PicLogo / PicLogoGalaxy art span on 16:9 (~504 px at 1440p → ~160 layout lines).
+    constexpr float kNominalLogoArtHeight = 160.0f;
     constexpr float kNominalCopyrightHeight = 18.0f;
     constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
     const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
@@ -94,12 +95,18 @@ void test_vertical_layout_common() {
                "copyright stays above the bottom margin");
         expect(layout.copyright_top_y < layout.quit_bottom_y, "copyright is below quit");
         expect(layout.play_center_y < 10.0f + 1e-3f, "play lowered from the old fixed y=10 slot");
-        expect(layout.logo_scale >= 0.75f, "logo stays naturally sized");
+        expect(layout.logo_scale >= galaxy::main_menu::kLogoPreferredScale - 1e-4f,
+               "16:9 upper band allows the preferred logo scale");
         const float upper_bottom = layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay;
         const float upper_top = screen_half - galaxy::main_menu::kLogoTopMargin;
         const float upper_mid = (upper_top + upper_bottom) * 0.5f;
         expect(std::fabs(layout.logo_center_y - upper_mid) < 1e-3f, "logo is centred in the upper band");
-        expect(layout.logo_top_y - layout.logo_bottom_y > 140.0f, "logo is not shrunk to a tiny band");
+        const float visible_height = layout.logo_top_y - layout.logo_bottom_y;
+        const float available = upper_top - upper_bottom;
+        expect(visible_height > 140.0f, "visible logo is not shrunk to a tiny band");
+        const bool at_preferred_scale = layout.logo_scale >= galaxy::main_menu::kLogoPreferredScale - 1e-4f;
+        expect(visible_height >= available * 0.75f - 1e-3f || at_preferred_scale,
+               "visible logo fills the band or runs at the preferred scale cap");
     };
 
     galaxy::main_menu::VerticalLayoutInput input16{};
@@ -154,7 +161,7 @@ void test_vertical_layout_logo_lowers_stack() {
 void test_logo_and_copyright_pane_math() {
     constexpr float kLogoCenter = 110.0f;
     constexpr float kArtCenterOffset = -24.0f;
-    constexpr float kLogoScale = 0.82f;
+    constexpr float kLogoScale = galaxy::main_menu::kLogoPreferredScale;
     const float logo_translate =
         galaxy::main_menu::logo_pane_translate_y(kLogoCenter, kArtCenterOffset, kLogoScale);
     expect(std::fabs((logo_translate + kArtCenterOffset * kLogoScale) - kLogoCenter) < 1e-4f,
@@ -174,24 +181,95 @@ void test_logo_and_copyright_pane_math() {
 void test_inflated_logo_span_shrinks_scale() {
     constexpr float kNominalPillHeight = 42.0f;
     constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    constexpr float kNominalLogoArtHeight = 160.0f;
     const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
 
     galaxy::main_menu::VerticalLayoutInput art_only{};
     art_only.screen_half_height = kScreenHalf;
     art_only.pill_height = kNominalPillHeight;
     art_only.stack_gap = stack_gap;
-    art_only.logo_art_height = 198.0f;
+    art_only.logo_art_height = kNominalLogoArtHeight;
     art_only.copyright_height = 18.0f;
 
     galaxy::main_menu::VerticalLayoutInput inflated = art_only;
-    inflated.logo_art_height = 360.0f;
+    inflated.logo_art_height = 310.0f;
 
     const galaxy::main_menu::VerticalLayout layout_art = galaxy::main_menu::compute_vertical_layout(art_only);
     const galaxy::main_menu::VerticalLayout layout_inflated = galaxy::main_menu::compute_vertical_layout(inflated);
-    expect(layout_art.logo_scale > layout_inflated.logo_scale + 0.15f,
-           "measuring logo+copyright as one span shrinks the logo");
+    expect(layout_art.logo_scale > layout_inflated.logo_scale + 0.1f,
+           "inflated measured quad height shrinks visible logo scale");
     expect(layout_art.logo_scale >= galaxy::main_menu::kLogoPreferredScale - 1e-4f,
-           "logo-art-only height keeps the preferred scale");
+           "letter-only quad height keeps the preferred scale");
+}
+
+void test_logo_art_height_clamps_to_preferred_scale() {
+    constexpr float kNominalPillHeight = 42.0f;
+    constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    constexpr float kMeasuredArtHeight = 160.0f;
+    const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
+
+    galaxy::main_menu::VerticalLayoutInput input{};
+    input.screen_half_height = kScreenHalf;
+    input.pill_height = kNominalPillHeight;
+    input.stack_gap = stack_gap;
+    input.logo_art_height = kMeasuredArtHeight;
+    input.copyright_height = 18.0f;
+
+    const galaxy::main_menu::VerticalLayout layout = galaxy::main_menu::compute_vertical_layout(input);
+    const float upper_bottom = layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay;
+    const float upper_top = kScreenHalf - galaxy::main_menu::kLogoTopMargin;
+    const float available = upper_top - upper_bottom;
+
+    expect(layout.logo_scale <= galaxy::main_menu::kLogoPreferredScale + 1e-4f,
+           "logo scale never exceeds the preferred cap");
+    expect(layout.logo_scale >= galaxy::main_menu::kLogoPreferredScale - 1e-4f,
+           "16:9 upper band allows the preferred logo scale at measured art height");
+    expect(std::fabs(layout.logo_top_y - layout.logo_bottom_y - kMeasuredArtHeight * layout.logo_scale) < 1e-3f,
+           "layout band tracks measured art height");
+    expect(layout.logo_top_y <= upper_top + 1e-3f, "logo top respects the top margin");
+    expect(layout.logo_bottom_y + 1e-3f >= layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay,
+           "logo bottom respects the gap above play");
+    expect(kMeasuredArtHeight * layout.logo_scale <= available + 1e-3f,
+           "scaled art height fits the upper band");
+}
+
+void test_logo_1440p_pixel_margins() {
+    // Map layout lines to 2560×1440 pixels (456 lines tall, +Y up from centre).
+    // Measured menu pills are taller than the layout-file midpoint used in other tests.
+    constexpr float kNominalPillHeight = 60.0f;
+    constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    constexpr float kMeasuredArtHeight = 160.0f;
+    constexpr float kPixelsPerLine = 1440.0f / galaxy::main_menu::kAuthoredScreenLines;
+    const float stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
+
+    galaxy::main_menu::VerticalLayoutInput input{};
+    input.screen_half_height = kScreenHalf;
+    input.pill_height = kNominalPillHeight;
+    input.stack_gap = stack_gap;
+    input.logo_art_height = kMeasuredArtHeight;
+    input.copyright_height = 18.0f;
+
+    const galaxy::main_menu::VerticalLayout layout = galaxy::main_menu::compute_vertical_layout(input);
+
+    const auto canvas_y_to_screen_px = [&](float canvas_y) {
+        return (kScreenHalf - canvas_y) * kPixelsPerLine;
+    };
+
+    const float play_top_px = canvas_y_to_screen_px(layout.play_top_y);
+    const float logo_top_px = canvas_y_to_screen_px(layout.logo_top_y);
+    const float logo_bottom_px = canvas_y_to_screen_px(layout.logo_bottom_y);
+    const float logo_width_px =
+        kMeasuredArtHeight * layout.logo_scale * (596.0f / 350.0f) * kPixelsPerLine;
+
+    expect(layout.logo_scale >= 0.95f - 1e-4f && layout.logo_scale <= 1.05f + 1e-4f,
+           "effective logo scale is ~1.00× on 16:9");
+    expect(logo_top_px >= 40.0f && logo_top_px <= 60.0f, "logo top has breathing room below the screen edge");
+    expect(play_top_px - logo_bottom_px >= 40.0f && play_top_px - logo_bottom_px <= 60.0f,
+           "logo bottom has breathing room above play");
+    expect(logo_bottom_px - logo_top_px >= 495.0f && logo_bottom_px - logo_top_px <= 525.0f,
+           "logo renders about 500–520 px tall");
+    expect(logo_width_px >= 820.0f && logo_width_px <= 920.0f,
+           "logo renders about 850–900 px wide");
 }
 
 }  // namespace
@@ -206,6 +284,8 @@ int main() {
         test_vertical_layout_logo_lowers_stack();
         test_logo_and_copyright_pane_math();
         test_inflated_logo_span_shrinks_scale();
+        test_logo_art_height_clamps_to_preferred_scale();
+        test_logo_1440p_pixel_margins();
         test_report_issue_url();
         std::cout << "main_menu_tests ok\n";
         return 0;

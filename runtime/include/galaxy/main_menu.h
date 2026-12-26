@@ -31,9 +31,10 @@ inline constexpr std::uint32_t kTitleChordR1 = 1u << 2;
 
 // Nebula layout canvas (NEBULA_AUTHORED_LINES): 456 lines tall; +Y is up from centre.
 inline constexpr float kAuthoredScreenLines = 456.0f;
-inline constexpr float kLogoGapAbovePlay = 28.0f;
-inline constexpr float kLogoTopMargin = 18.0f;
-inline constexpr float kLogoPreferredScale = 0.82f;
+inline constexpr float kLogoGapAbovePlay = 15.0f;
+inline constexpr float kLogoTopMargin = 15.0f;
+// PicLogo / PicLogoGalaxy bounds (PicLogoShine excluded) match ink; measured art height is used as-is.
+inline constexpr float kLogoPreferredScale = 1.0f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
 inline constexpr float kCopyrightBottomMargin = 16.0f;
@@ -176,26 +177,31 @@ inline float quit_bottom_limit(const VerticalLayoutInput& in, const VerticalLayo
     return -in.screen_half_height + kQuitBottomMargin;
 }
 
+[[nodiscard]] inline float logo_visible_art_height(float measured_quad_height) noexcept {
+    return measured_quad_height > 0.0f ? measured_quad_height : 0.0f;
+}
+
 inline void place_logo_in_upper_band(VerticalLayout& out, const VerticalLayoutInput& in, float play_top, float max_logo_top) noexcept {
     float logo_scale = kLogoPreferredScale;
     const float upper_bottom = play_top + kLogoGapAbovePlay;
     const float available = max_logo_top - upper_bottom;
-    if (in.logo_art_height > 0.0f) {
+    const float visible_art_height = logo_visible_art_height(in.logo_art_height);
+    if (visible_art_height > 0.0f) {
         if (available > 0.0f) {
-            logo_scale = std::min(logo_scale, available / in.logo_art_height);
+            logo_scale = std::min(logo_scale, available / visible_art_height);
         } else {
             logo_scale = 0.1f;
         }
     }
-    const float logo_half = in.logo_art_height * logo_scale * 0.5f;
-    float logo_center = upper_bottom + logo_half;
-    if (in.logo_art_height > 0.0f && available > 0.0f && (logo_half * 2.0f) <= available) {
+    const float visible_half = visible_art_height * logo_scale * 0.5f;
+    float logo_center = upper_bottom + visible_half;
+    if (visible_art_height > 0.0f && available > 0.0f && (visible_half * 2.0f) <= available) {
         logo_center = (max_logo_top + upper_bottom) * 0.5f;
     }
     out.logo_scale = logo_scale;
     out.logo_center_y = logo_center;
-    out.logo_top_y = logo_center + logo_half;
-    out.logo_bottom_y = logo_center - logo_half;
+    out.logo_top_y = logo_center + visible_half;
+    out.logo_bottom_y = logo_center - visible_half;
 }
 
 [[nodiscard]] inline VerticalLayout compute_vertical_layout(VerticalLayoutInput in) noexcept {

@@ -37,7 +37,7 @@ namespace {
     }
 
     bool isLogoArtPaneName(const Ui::Pane* pPane) {
-        return paneHasName(pPane, "PicLogoGalaxy") || paneHasName(pPane, "SubLogo") || paneHasName(pPane, "PicLogoShine");
+        return paneHasName(pPane, "PicLogo") || paneHasName(pPane, "PicLogoGalaxy");
     }
 
     bool isNonLogoArtPaneName(const Ui::Pane* pPane) {
@@ -99,12 +99,6 @@ namespace {
         for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
             unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, true, false);
         }
-        if (!span.mValid) {
-            for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
-                unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, false, false);
-            }
-        }
-
         pLogoPane->mTranslate = savedTranslate;
         pLogoPane->mScale = savedScale;
 
