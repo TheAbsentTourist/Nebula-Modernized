@@ -31,13 +31,10 @@ inline constexpr std::uint32_t kTitleChordR1 = 1u << 2;
 
 // Nebula layout canvas (NEBULA_AUTHORED_LINES): 456 lines tall; +Y is up from centre.
 inline constexpr float kAuthoredScreenLines = 456.0f;
-inline constexpr float kLogoGapAbovePlay = 28.0f;
-inline constexpr float kLogoTopMargin = 18.0f;
-// Wii TitleLogo picture quads (PicLogo / PicLogoGalaxy) include transparent vertical
-// margin around the letter ink; measured GetDrawSize() height is taller than visible art.
-// 2560×1440 captures: visible SMG logo ~350 px tall vs ~546 px quad span (~64.1% ink).
-inline constexpr float kLogoTextureVisibleHeightShare = 350.0f / 546.0f;
-inline constexpr float kLogoPreferredScale = 1.48f;
+inline constexpr float kLogoGapAbovePlay = 15.0f;
+inline constexpr float kLogoTopMargin = 15.0f;
+// PicLogo / PicLogoGalaxy bounds (PicLogoShine excluded) match ink; measured art height is used as-is.
+inline constexpr float kLogoPreferredScale = 1.0f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
 inline constexpr float kCopyrightBottomMargin = 16.0f;
@@ -181,10 +178,7 @@ inline float quit_bottom_limit(const VerticalLayoutInput& in, const VerticalLayo
 }
 
 [[nodiscard]] inline float logo_visible_art_height(float measured_quad_height) noexcept {
-    if (measured_quad_height <= 0.0f) {
-        return 0.0f;
-    }
-    return measured_quad_height * kLogoTextureVisibleHeightShare;
+    return measured_quad_height > 0.0f ? measured_quad_height : 0.0f;
 }
 
 inline void place_logo_in_upper_band(VerticalLayout& out, const VerticalLayoutInput& in, float play_top, float max_logo_top) noexcept {
