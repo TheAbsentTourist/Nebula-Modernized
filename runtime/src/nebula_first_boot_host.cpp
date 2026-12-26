@@ -38,9 +38,13 @@ first_boot::Inputs make_inputs(const bool shader_prep_active, const bool preview
 void run_local_upscale() {
     std::thread([] {
         cutscene_upscale::JobCallbacks callbacks{};
-        callbacks.progress = [](cutscene_upscale::JobProgress progress) {
-            ui::first_boot_menu::notify_local_progress(progress.movie + ": " + std::to_string(progress.done_frames) + "/" +
-                                                       std::to_string(progress.total_frames));
+        callbacks.progress = [](const cutscene_upscale::JobProgress progress) {
+            if (progress.total_frames != 0u) {
+                const std::uint32_t scaled =
+                    static_cast<std::uint32_t>(std::min<std::uint64_t>(10000u, static_cast<std::uint64_t>(progress.done_frames) * 10000u /
+                                                                                      progress.total_frames));
+                ui::first_boot_menu::set_busy_progress(scaled);
+            }
         };
         callbacks.error = [](std::string_view error) { ui::first_boot_menu::notify_local_progress(std::string(error)); };
         callbacks.done = [] { ui::first_boot_menu::notify_local_done(); };

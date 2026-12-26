@@ -2,6 +2,8 @@
 #pragma once
 
 #include "galaxy/nebula_first_boot.h"
+
+#include <cstdint>
 #include "galaxy/native_settings_pad.h"
 #include "galaxy/render_api.h"
 #include "galaxy/virtual_keys.h"
@@ -42,5 +44,13 @@ void apply_game_choice(bool apply_button) noexcept;
 
 void notify_local_progress(std::string line);
 void notify_local_done() noexcept;
+
+[[nodiscard]] std::uint32_t busy_progress_10000() noexcept;
+void set_busy_progress(std::uint32_t progress_10000) noexcept;
+
+// Test-only entry points (galaxy_first_boot_settings_locked_tests); not called from production code.
+void test_enter_hd_importing() noexcept;
+void test_enter_cutscene_upscaling() noexcept;
+void test_publish_progress(std::uint32_t progress_10000) noexcept;
 
 }  // namespace galaxy::ui::first_boot_menu

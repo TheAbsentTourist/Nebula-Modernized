@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <thread>
 #include <vector>
 
@@ -98,8 +99,8 @@ bool encode_jpeg_rgb(const std::vector<std::uint8_t>& rgb, std::uint32_t width, 
     return true;
 }
 
-bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out,
-                        const std::atomic<bool>& cancel) {
+bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out, const std::atomic<bool>& cancel,
+                        const std::function<void()>& on_frame = {}) {
     const render::CookedMovieIndex index = render::index_cooked_movie(data, size);
     if (index.empty() || index.codec != render::CookedMovieCodec::Jpeg || index.hdr10) {
         return false;
@@ -153,6 +154,7 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
         if (!writer.append_frame(jpeg.data(), jpeg.size(), audio, entry.audio, 1u)) {  // audio bytes per track
             return false;
         }
+        if (on_frame) on_frame();
     }
     out = writer.finish(index.frame_rate, out_w, out_h, 1u, 0u);
     return true;
@@ -266,10 +268,15 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         if (callbacks.done) callbacks.done();
         return;
     }
+    struct MovieWork {
+        std::string name;
+        std::vector<std::uint8_t> bytes;
+        std::uint32_t frames = 0;
+    };
+    std::vector<MovieWork> works;
+    works.reserve(movie_folder->children);
+    std::uint64_t total_frames = 0;
     for (std::uint32_t i = 0; i < movie_folder->children; ++i) {
-        if (cancel.load(std::memory_order_relaxed)) {
-            return;
-        }
         const auto child = store.child(movie_folder->index, i);
         if (!child || child->folder) continue;
         const std::string_view name = child->name != nullptr ? child->name : "";
@@ -279,18 +286,31 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         if (bytes.size() < 4 || std::memcmp(bytes.data(), "NMOV", 4) != 0) continue;
         const render::CookedMovieIndex index = render::index_cooked_movie(bytes.data(), bytes.size());
         if (index.empty()) continue;
-        JobProgress progress{std::string(name), 0u, index.frames};
-        if (callbacks.progress) callbacks.progress(progress);
+        total_frames += index.frames;
+        works.push_back(MovieWork{std::string(name), std::move(bytes), index.frames});
+    }
+    std::uint64_t done_frames = 0;
+    auto report = [&](const MovieWork& work) {
+        if (!callbacks.progress || total_frames == 0u) return;
+        callbacks.progress(JobProgress{work.name, static_cast<std::uint32_t>(done_frames), static_cast<std::uint32_t>(total_frames)});
+    };
+    for (const MovieWork& work : works) {
+        if (cancel.load(std::memory_order_relaxed)) {
+            return;
+        }
+        report(work);
         std::vector<std::uint8_t> upscaled;
-        if (!upscale_movie_nmov(bytes.data(), bytes.size(), upscaled, cancel)) {
+        const auto on_frame = [&]() {
+            ++done_frames;
+            report(work);
+        };
+        if (!upscale_movie_nmov(work.bytes.data(), work.bytes.size(), upscaled, cancel, on_frame)) {
             if (cancel.load(std::memory_order_relaxed)) return;
-            if (callbacks.error) callbacks.error(name);
+            if (callbacks.error) callbacks.error(work.name);
             continue;
         }
-        const std::filesystem::path out = cache_dir / (stem_from_store_path(name) + ".nmov");
+        const std::filesystem::path out = cache_dir / (stem_from_store_path(work.name) + ".nmov");
         write_file(out, upscaled);
-        progress.done_frames = index.frames;
-        if (callbacks.progress) callbacks.progress(progress);
     }
     if (callbacks.done) callbacks.done();
 }

@@ -841,11 +841,12 @@ enum {
 };
 enum {
     NEBULA_FIRST_BOOT_PHASE_MASK = 0xFFFF,
+    NEBULA_FIRST_BOOT_PROGRESS_SHIFT = 16, /* busy phases: whole run 0..10000 in the upper bits of `status_number` */
     NEBULA_FIRST_BOOT_HD_ASK = 0,          /* Install higher-resolution textures? yes: APPLY, no: CLOSE */
     NEBULA_FIRST_BOOT_HD_PICK = 1,         /* pick the downloaded zip: select: APPLY, skip: CLOSE */
-    NEBULA_FIRST_BOOT_HD_BUSY = 2,         /* importing: `status_text` progress; no answer */
+    NEBULA_FIRST_BOOT_HD_BUSY = 2,         /* importing: progress bar; no answer */
     NEBULA_FIRST_BOOT_CUTSCENE_ASK = 3,    /* Upscale cutscenes? yes: APPLY, no: CLOSE */
-    NEBULA_FIRST_BOOT_CUTSCENE_BUSY = 4,   /* local upscale: `status_text` progress; cancel: CLOSE */
+    NEBULA_FIRST_BOOT_CUTSCENE_BUSY = 4,   /* local upscale: progress bar; cancel: CLOSE */
 };
 /* A line of the leave question's list: which of its words are shown as they are, not translated. */
 #define NEBULA_SETTINGS_LEAVE_LINES 8
