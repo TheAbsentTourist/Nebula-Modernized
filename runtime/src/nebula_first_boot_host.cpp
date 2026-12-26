@@ -36,6 +36,7 @@ first_boot::Inputs make_inputs(const bool shader_prep_active, const bool preview
 }
 
 void run_local_upscale() {
+    s_cancel_upscale.store(false, std::memory_order_release);
     std::thread([] {
         cutscene_upscale::JobCallbacks callbacks{};
         callbacks.progress = [](cutscene_upscale::JobProgress progress) {
@@ -44,6 +45,7 @@ void run_local_upscale() {
         };
         callbacks.error = [](std::string_view error) { ui::first_boot_menu::notify_local_progress(std::string(error)); };
         callbacks.done = [] { ui::first_boot_menu::notify_local_done(); };
+        callbacks.cancelled = [] { ui::first_boot_menu::notify_local_cancelled(); };
         cutscene_upscale::run_local_job(s_pak, cutscene_upscale::cache_folder(s_data), s_cancel_upscale, callbacks);
     }).detach();
 }

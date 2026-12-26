@@ -42,5 +42,6 @@ void apply_game_choice(bool apply_button) noexcept;
 
 void notify_local_progress(std::string line);
 void notify_local_done() noexcept;
+void notify_local_cancelled() noexcept;
 
 }  // namespace galaxy::ui::first_boot_menu

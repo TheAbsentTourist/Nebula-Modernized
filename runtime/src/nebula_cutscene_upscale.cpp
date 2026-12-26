@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <thread>
 #include <vector>
 
@@ -98,8 +99,10 @@ bool encode_jpeg_rgb(const std::vector<std::uint8_t>& rgb, std::uint32_t width, 
     return true;
 }
 
+using FrameProgressFn = std::function<void(std::uint32_t done_frames)>;
+
 bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out,
-                        const std::atomic<bool>& cancel) {
+                        const std::atomic<bool>& cancel, const FrameProgressFn& on_frame) {
     const render::CookedMovieIndex index = render::index_cooked_movie(data, size);
     if (index.empty() || index.codec != render::CookedMovieCodec::Jpeg || index.hdr10) {
         return false;
@@ -137,6 +140,9 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
         }
         std::vector<std::uint8_t> rgb(static_cast<std::size_t>(out_w) * out_h * 3u);
         for (std::uint32_t row = 0; row < out_h; ++row) {
+            if ((row & 7u) == 0u && cancel.load(std::memory_order_relaxed)) {
+                return false;
+            }
             for (std::uint32_t col = 0; col < out_w; ++col) {
                 const auto pixel = render::movie_reference_pixel(constants, y_plane.data(), cb_plane.data(), cr_plane.data(), col, row);
                 const std::size_t at = (static_cast<std::size_t>(row) * out_w + col) * 3u;
@@ -144,6 +150,9 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
                 rgb[at + 1] = static_cast<std::uint8_t>(std::clamp(pixel[1] * 255.0f, 0.0f, 255.0f));
                 rgb[at + 2] = static_cast<std::uint8_t>(std::clamp(pixel[2] * 255.0f, 0.0f, 255.0f));
             }
+        }
+        if (cancel.load(std::memory_order_relaxed)) {
+            return false;
         }
         std::vector<std::uint8_t> jpeg;
         if (!encode_jpeg_rgb(rgb, out_w, out_h, jpeg)) {
@@ -153,14 +162,26 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
         if (!writer.append_frame(jpeg.data(), jpeg.size(), audio, entry.audio, 1u)) {  // audio bytes per track
             return false;
         }
+        if (on_frame) {
+            on_frame(f + 1u);
+        }
     }
     out = writer.finish(index.frame_rate, out_w, out_h, 1u, 0u);
     return true;
 }
 
-void write_file(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes) {
+bool write_file(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        return false;
+    }
     file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return static_cast<bool>(file);
+}
+
+void remove_path(const std::filesystem::path& path) {
+    std::error_code error;
+    std::filesystem::remove(path, error);
 }
 
 std::string stem_from_store_path(std::string_view path) {
@@ -180,6 +201,8 @@ std::filesystem::path cache_folder(const std::filesystem::path& data_folder) {
 namespace {
 Mode g_mode = Mode::Off;
 std::filesystem::path s_game_pak;
+std::atomic<bool> s_async_cancel{false};
+std::atomic<bool> s_async_running{false};
 
 void sharpen_plane(std::uint8_t* plane, std::uint32_t width, std::uint32_t height, std::uint32_t pitch) {
     if (plane == nullptr || width < 3u || height < 3u) return;
@@ -204,10 +227,21 @@ Mode mode() noexcept { return g_mode; }
 
 void set_game_pak(const std::filesystem::path& pak_path) noexcept { s_game_pak = pak_path; }
 
-void run_local_job_async(const JobCallbacks& callbacks, const std::atomic<bool>& cancel) {
+void request_cancel_async_job() noexcept { s_async_cancel.store(true, std::memory_order_release); }
+
+bool async_job_running() noexcept { return s_async_running.load(std::memory_order_acquire); }
+
+void run_local_job_async(const JobCallbacks& callbacks) {
+    if (s_async_running.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
+    s_async_cancel.store(false, std::memory_order_release);
     const std::filesystem::path pak = s_game_pak;
     const std::filesystem::path cache = cache_folder(galaxy::nebula_data_directory());
-    std::thread([pak, cache, callbacks, cancel_ref = &cancel] { run_local_job(pak, cache, *cancel_ref, callbacks); }).detach();
+    std::thread([pak, cache, callbacks] {
+        run_local_job(pak, cache, s_async_cancel, callbacks);
+        s_async_running.store(false, std::memory_order_release);
+    }).detach();
 }
 
 void sync_from_runtime_settings() noexcept {
@@ -254,6 +288,13 @@ void clear_cache(const std::filesystem::path& cache_dir) {
 
 void run_local_job(const std::filesystem::path& pak_path, const std::filesystem::path& cache_dir, const std::atomic<bool>& cancel,
                    const JobCallbacks& callbacks) {
+    const auto finish = [&](const bool cancelled) {
+        if (cancelled) {
+            if (callbacks.cancelled) callbacks.cancelled();
+        } else if (callbacks.done) {
+            callbacks.done();
+        }
+    };
     assets::AssetStore store;
     if (!store.open(pak_path)) {
         if (callbacks.error) callbacks.error("game.pak could not be opened");
@@ -263,12 +304,14 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
     std::filesystem::create_directories(cache_dir, error);
     const auto movie_folder = store.find("MovieData");
     if (!movie_folder || !movie_folder->folder) {
-        if (callbacks.done) callbacks.done();
+        finish(false);
         return;
     }
+    bool cancelled = false;
     for (std::uint32_t i = 0; i < movie_folder->children; ++i) {
         if (cancel.load(std::memory_order_relaxed)) {
-            return;
+            cancelled = true;
+            break;
         }
         const auto child = store.child(movie_folder->index, i);
         if (!child || child->folder) continue;
@@ -282,17 +325,99 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
         JobProgress progress{std::string(name), 0u, index.frames};
         if (callbacks.progress) callbacks.progress(progress);
         std::vector<std::uint8_t> upscaled;
-        if (!upscale_movie_nmov(bytes.data(), bytes.size(), upscaled, cancel)) {
-            if (cancel.load(std::memory_order_relaxed)) return;
+        const FrameProgressFn on_frame = [&](const std::uint32_t done_frames) {
+            progress.done_frames = done_frames;
+            if (callbacks.progress) callbacks.progress(progress);
+        };
+        if (!upscale_movie_nmov(bytes.data(), bytes.size(), upscaled, cancel, on_frame)) {
+            if (cancel.load(std::memory_order_relaxed)) {
+                cancelled = true;
+                break;
+            }
             if (callbacks.error) callbacks.error(name);
             continue;
         }
+        if (cancel.load(std::memory_order_relaxed)) {
+            cancelled = true;
+            break;
+        }
         const std::filesystem::path out = cache_dir / (stem_from_store_path(name) + ".nmov");
-        write_file(out, upscaled);
+        const std::filesystem::path tmp = out.string() + ".tmp";
+        remove_path(tmp);
+        if (!write_file(tmp, upscaled)) {
+            if (callbacks.error) callbacks.error(name);
+            remove_path(tmp);
+            continue;
+        }
+        if (cancel.load(std::memory_order_relaxed)) {
+            remove_path(tmp);
+            cancelled = true;
+            break;
+        }
+        std::error_code rename_error;
+        std::filesystem::rename(tmp, out, rename_error);
+        if (rename_error) {
+            remove_path(tmp);
+            if (callbacks.error) callbacks.error(name);
+            continue;
+        }
         progress.done_frames = index.frames;
         if (callbacks.progress) callbacks.progress(progress);
     }
-    if (callbacks.done) callbacks.done();
+    finish(cancelled);
 }
+
+namespace test {
+
+std::vector<std::uint8_t> cooked_jpeg_nmov(const std::uint32_t frames) {
+    std::vector<std::uint8_t> jpeg;
+    jpeg.push_back(0xFF);
+    jpeg.push_back(0xD8);
+    const auto segment = [&jpeg](const std::uint8_t marker, const std::vector<std::uint8_t>& bytes) {
+        const std::uint16_t length = static_cast<std::uint16_t>(bytes.size() + 2u);
+        jpeg.insert(jpeg.end(), {0xFF, marker, static_cast<std::uint8_t>(length >> 8), static_cast<std::uint8_t>(length)});
+        jpeg.insert(jpeg.end(), bytes.begin(), bytes.end());
+    };
+    std::vector<std::uint8_t> quant(65, 1);
+    quant[0] = 0;
+    segment(0xDB, quant);
+    segment(0xC0, {8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0});
+    for (const auto descriptor : {0, 0x10}) {
+        std::vector<std::uint8_t> huffman(18, 0);
+        huffman[0] = static_cast<std::uint8_t>(descriptor);
+        huffman[1] = 1;
+        segment(0xC4, huffman);
+    }
+    segment(0xDA, {3, 1, 0, 2, 0, 3, 0, 0, 63, 0});
+    jpeg.insert(jpeg.end(), {0, 0});
+    const auto padded = static_cast<std::uint32_t>((jpeg.size() + 31) / 32 * 32);
+    const std::uint32_t first = (0x40u + frames * 16u + 31u) / 32u * 32u;
+    std::vector<std::uint8_t> out(first, 0);
+    const auto put = [&out](const std::size_t at, const std::uint32_t value) { std::memcpy(out.data() + at, &value, 4); };
+    std::memcpy(out.data(), "NMOV", 4);
+    put(4, frames);
+    const float rate = 30.0f;
+    std::memcpy(out.data() + 8, &rate, 4);
+    put(12, padded);
+    put(16, 0x40u);
+    put(20, 16);
+    put(24, 16);
+    for (std::uint32_t f = 0; f < frames; ++f) {
+        const std::size_t at = out.size();
+        out.resize(at + padded, 0);
+        put(0x40u + f * 16u, static_cast<std::uint32_t>(at));
+        put(0x40u + f * 16u + 4u, padded);
+        put(0x40u + f * 16u + 8u, static_cast<std::uint32_t>(jpeg.size()));
+        std::memcpy(out.data() + at, jpeg.data(), jpeg.size());
+    }
+    return out;
+}
+
+bool upscale_cooked_nmov(const std::uint8_t* data, const std::uint64_t size, std::vector<std::uint8_t>& out,
+                         const std::atomic<bool>& cancel) {
+    return upscale_movie_nmov(data, size, out, cancel, {});
+}
+
+}  // namespace test
 
 }  // namespace galaxy::cutscene_upscale
