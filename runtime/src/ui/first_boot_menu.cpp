@@ -129,7 +129,6 @@ std::uint32_t busy_progress_10000() noexcept { return s_progress.load(std::memor
 
 void set_busy_progress(const std::uint32_t progress_10000) noexcept { publish_progress(progress_10000); }
 
-#ifdef GALAXY_FIRST_BOOT_MENU_TEST_HOOKS
 void test_enter_hd_importing() noexcept {
     s_stage.store(first_boot::Stage::HdTextures, std::memory_order_release);
     s_hd_phase.store(HdPhase::Importing, std::memory_order_release);
@@ -143,7 +142,6 @@ void test_enter_cutscene_upscaling() noexcept {
 }
 
 void test_publish_progress(const std::uint32_t progress_10000) noexcept { publish_progress(progress_10000); }
-#endif
 
 void set_local_upscale(const LocalUpscaleFn start) noexcept { s_local_upscale = start; }
 

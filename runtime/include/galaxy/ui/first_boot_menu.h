@@ -48,10 +48,9 @@ void notify_local_done() noexcept;
 [[nodiscard]] std::uint32_t busy_progress_10000() noexcept;
 void set_busy_progress(std::uint32_t progress_10000) noexcept;
 
-#ifdef GALAXY_FIRST_BOOT_MENU_TEST_HOOKS
+// Test-only entry points (galaxy_first_boot_settings_locked_tests); not called from production code.
 void test_enter_hd_importing() noexcept;
 void test_enter_cutscene_upscaling() noexcept;
 void test_publish_progress(std::uint32_t progress_10000) noexcept;
-#endif
 
 }  // namespace galaxy::ui::first_boot_menu
