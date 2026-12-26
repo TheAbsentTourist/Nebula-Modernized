@@ -101,7 +101,9 @@ void tick(const bool shader_prep_active, const bool previews_needed, const bool 
         if (!previews_needed) {
             stage = first_boot::Stage::Done;
         } else {
-            galaxy::render::host_window::open_native_settings(0u);
+            if (!galaxy::render::native_settings_overlay_visible()) {
+                galaxy::render::host_window::open_native_settings(0u);
+            }
             if (!s_preview_started) {
                 s_preview_started = ui::preview_recorder_menu::request_start();
             } else if (!ui::preview_recorder_menu::up()) {
@@ -116,7 +118,9 @@ void tick(const bool shader_prep_active, const bool previews_needed, const bool 
         return;
     }
     if (stage == first_boot::Stage::HdTextures || stage == first_boot::Stage::Cutscenes) {
-        galaxy::render::host_window::open_native_settings(0u);
+        if (!galaxy::render::native_settings_overlay_visible()) {
+            galaxy::render::host_window::open_native_settings(0u);
+        }
     }
     s_stage.store(stage, std::memory_order_release);
     ui::first_boot_menu::set_stage(stage);

@@ -6017,7 +6017,7 @@ void fill_screen_view(NativeSettingsView& view) {
                   static_cast<unsigned>(ui::SettingsFooter::Back) == static_cast<unsigned>(NativeSettingsFooter::Back) &&
                   static_cast<unsigned>(ui::SettingsFooter::None) == static_cast<unsigned>(NativeSettingsFooter::None));
     const ui::SettingsFlow flow = settings_flow();
-    view.locked = ui::settings_locked(flow);
+    view.locked = ui::settings_locked(flow) || ui::first_boot_menu::up();
     view.pending = pending_settings_changes() != 0u;
     const ui::SettingsScreenLook look = ui::settings_screen_look(flow.screen);
     for (std::size_t i = 0; i < look.crumb_count; ++i) view.crumbs.emplace_back(look.crumbs[i]);
@@ -9578,6 +9578,9 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         // nothing closes as Escape closes it. One that asks is hidden as it stands, its question unanswered and its
         // draft kept, so the game goes on; it opens again where the game first shows a menu.
         if (!visible) return;
+        // First-boot prompts use view.locked so the boot scene does not send this close; if it still arrives, keep the
+        // overlay up for the player (same as a mod question the boot lets stand).
+        if (ui::first_boot_menu::up()) return;
         // A save import being written keeps the menu, and the scene held, until the game starts again (P-082).
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
