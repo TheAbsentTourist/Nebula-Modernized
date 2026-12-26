@@ -132,6 +132,14 @@ struct SteamControllerSettings {
     friend bool operator==(const SteamControllerSettings&, const SteamControllerSettings&) = default;
 };
 
+enum class CutsceneUpscale : std::uint8_t { Off = 0, Shader = 1, Local = 2 };
+
+struct ModernizedCutsceneSettings {
+    CutsceneUpscale upscale = CutsceneUpscale::Off;
+
+    friend bool operator==(const ModernizedCutsceneSettings&, const ModernizedCutsceneSettings&) = default;
+};
+
 struct ModernizedMovementSettings {
     bool hip_drop_jump = true;
     bool quick_turnaround = true;
@@ -210,6 +218,7 @@ struct RuntimeSettings {
     OrbitCameraSettings orbit_camera{};
     SteamControllerSettings steam_controller{};
     ModernizedMovementSettings modernized_movement{};
+    ModernizedCutsceneSettings modernized_cutscene{};
     // User-facing diagnostics (runtime_settings.ini debug_mode); not launch_args().dev_mode.
     bool debug_mode = false;
     // A mod the player let read the picture or the microphone goes on doing so while the window is minimised

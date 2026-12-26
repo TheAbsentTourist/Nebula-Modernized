@@ -101,6 +101,8 @@
 #include "galaxy/ui/preview_recorder.h"
 #include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/preview_recorder_menu.h"
+#include "galaxy/nebula_first_boot_host.h"
+#include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/ui/benchmark_menu.h"
 #include "galaxy/ui/device_sign.h"
 #include "galaxy/pad_battery.h"
@@ -3013,7 +3015,8 @@ void svc_presence(void*, const uint16_t* galaxy, const uint16_t* star, int32_t p
                     log_line("mods:", "a mod's code waits for the player's answer: the Mods page asks");
                 }
                 static bool preview_offer_checked = false;
-                if (!preview_offer_checked && !::galaxy::launch_args().started_hidden && !deterministic_mode() &&
+                if (!preview_offer_checked && !galaxy::first_boot_host::blocks_title_previews() &&
+                    !::galaxy::launch_args().started_hidden && !deterministic_mode() &&
                     galaxy::ui::preview_recorder::manifest_needs_recording()) {
                     preview_offer_checked = true;
                     if (start_preview_recording_here()) {
@@ -4375,6 +4378,14 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
     galaxy::mods::run_screen_answers();
 #if defined(NEBULA_HOST_RENDERER)
     {
+        const bool shader_prep = gModsPreparing.load(std::memory_order_acquire) != 0u || !gPipelinesPrepared;
+        const bool previews_needed = galaxy::ui::preview_recorder::manifest_needs_recording();
+        const auto& launch = ::galaxy::launch_args();
+        galaxy::first_boot_host::tick(shader_prep, previews_needed, deterministic_mode(), launch.started_hidden, launch.timed);
+    }
+#endif
+#if defined(NEBULA_HOST_RENDERER)
+    {
         // While the start runs ahead, one frame a display period goes to the screen.
         bool present = true;
         if (gBootFast.load(std::memory_order_relaxed) && !deterministic_mode()) {
@@ -4595,6 +4606,12 @@ uint32_t svc_option(void*, uint32_t what) {
 #endif
     case NEBULA_OPTION_PREPARE_KIND:
         return gModsPreparing.load(std::memory_order_acquire) != 0u ? 1u : 2u;
+    case NEBULA_OPTION_FIRST_BOOT_HOLD:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::first_boot_host::blocks_boot() ? 1u : 0u;
+#else
+        return 0u;
+#endif
     case NEBULA_OPTION_PREPARATION: {
         const uint32_t mods = gModsPreparing.load(std::memory_order_acquire);
         if (mods != 0u) {
@@ -8793,6 +8810,8 @@ int main(int argc, char** argv) {
     } catch (const std::exception& failure) {
         die("the settings did not load: %s", failure.what());
     }
+    galaxy::first_boot_host::configure(galaxy::nebula_data_directory(), pak);
+    galaxy::cutscene_upscale::sync_from_runtime_settings();
 #endif
     {
         // Mods: the mods folder next to the settings (galaxy::mods), applied before the game reads its disc.
@@ -8904,7 +8923,7 @@ int main(int argc, char** argv) {
             gGameLanguages = game_languages;
             galaxy::render::set_texture_pack_mod_folders(galaxy::mods::texture_folders(mods),
                                                          galaxy::mods::texture_folder_categories_off(mods));
-            galaxy::render::set_movie_mod_folders(galaxy::mods::movie_folders(mods));
+            galaxy::render::set_movie_mod_folders(galaxy::cutscene_upscale::augment_movie_mod_folders(galaxy::mods::movie_folders(mods)));
             prepare_mod_files(settings_folder, game_id, std::move(mods));
         }
 #if defined(NEBULA_HOST_RENDERER)

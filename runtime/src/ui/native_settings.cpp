@@ -17,6 +17,11 @@
 #include "galaxy/preview_input_rec_run.h"
 #include "galaxy/preview_recorder_run.h"
 #include "galaxy/ui/preview_input_recorder_menu.h"
+#include "galaxy/ui/first_boot_menu.h"
+#include "galaxy/nebula_cutscene_upscale.h"
+#include "galaxy/mod_import.h"
+#include "galaxy/luma_system_platform.h"
+#include "galaxy/platform_paths.h"
 #include "galaxy/ui/preview_recorder_menu.h"
 #include "galaxy/ui/rich_text.h"
 #include "galaxy/launch_args.h"
@@ -1295,7 +1300,13 @@ public:
         const ui::SettingsValues before = live();
         if (!(next.controls == before.controls)) galaxy::input::set_controls_config(next.controls);
         publish_mod_binds(next.mod_binds);
-        if (!(next.runtime == before.runtime)) set_runtime_settings(next.runtime, token);
+        if (!(next.runtime == before.runtime)) {
+            set_runtime_settings(next.runtime, token);
+            cutscene_upscale::sync_from_runtime_settings();
+            if (ui::setting_differs(next, before, "CutsceneUpscale")) {
+                apply_live_mods();
+            }
+        }
         if (ui::setting_differs(next, before, "InputMode")) galaxy::host::input_mode_changed();
         if (!(next.config.start == before.config.start)) set_next_start_choices(next.config.start, token);
         if (!(next.config.render == before.config.render)) set_render_config(next.config.render, token);
@@ -2536,6 +2547,8 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // below.
     if (s_native_settings_visible.load(std::memory_order_relaxed) &&
         ((key != VK_F1 &&
+          ui::first_boot_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down, accept)) ||
+         (key != VK_F1 &&
           ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
                                             accept)) ||
          (key != VK_F1 &&
@@ -3458,7 +3471,7 @@ std::vector<galaxy::mods::ModInfo>& mods_list() {
 void apply_live_mods() {
     set_texture_pack_mod_folders(galaxy::mods::texture_folders(s_mods_saved),
                                  galaxy::mods::texture_folder_categories_off(s_mods_saved));
-    set_movie_mod_folders(galaxy::mods::movie_folders(s_mods_saved));
+    set_movie_mod_folders(galaxy::cutscene_upscale::augment_movie_mod_folders(galaxy::mods::movie_folders(s_mods_saved)));
 }
 
 // With s_mods_mutex held: the mods whose options differ from `before`'s are told (services/mods.md 8.2: options_applied
@@ -6722,6 +6735,42 @@ public:
         case ui::GeneralPageAction::ExportSaves: start_saves_export(); break;
         case ui::GeneralPageAction::OpenSaveFolder: open_folder_in_explorer(galaxy::save_transfer::game_save_root()); break;
         case ui::GeneralPageAction::RecordPreviews: (void)ui::preview_recorder_menu::request_start(); break;
+        case ui::GeneralPageAction::OpenHdTexturePackPage:
+            luma_system::open_link_fire_and_forget(ui::first_boot_menu::kRecommendedHdTexturePackUrl);
+            break;
+        case ui::GeneralPageAction::ImportHdTexturePack:
+            host_window::pick_files(host_window::FilePick::ModArchives, [](galaxy::PickedFiles picked) {
+                if (picked.files.empty()) return;
+                std::thread([paths = std::move(picked.files)] {
+                    for (const std::filesystem::path& path : paths) {
+                        (void)mods::import_mod(path, mods::mods_folder());
+                    }
+                }).detach();
+            });
+            break;
+        case ui::GeneralPageAction::RunCutsceneLocalUpscale: {
+            static std::atomic<bool> cancel{false};
+            cancel.store(false, std::memory_order_release);
+            cutscene_upscale::JobCallbacks callbacks{};
+            callbacks.progress = [](cutscene_upscale::JobProgress progress) {
+                show_controls_message((progress.movie + " " + std::to_string(progress.done_frames) + "/" +
+                                       std::to_string(progress.total_frames))
+                                          .c_str());
+            };
+            callbacks.error = [](std::string_view error) { show_controls_message(std::string(error).c_str()); };
+            callbacks.done = [] {
+                cutscene_upscale::set_mode(cutscene_upscale::Mode::Local);
+                apply_live_mods();
+                show_controls_message("LOCAL CUTSCENE UPSCALE FINISHED");
+            };
+            cutscene_upscale::run_local_job_async(callbacks, cancel);
+            break;
+        }
+        case ui::GeneralPageAction::ClearCutsceneCache:
+            cutscene_upscale::clear_cache(cutscene_upscale::cache_folder(galaxy::nebula_data_directory()));
+            apply_live_mods();
+            show_controls_message("CUTSCENE CACHE CLEARED");
+            break;
         }
     }
     void record_input_script(const ui::preview_recorder::ClipTarget& target) const override {
@@ -8993,6 +9042,7 @@ NativeSettingsView build_native_settings_view() {
     } else if (tab == kModsTab && fill_mod_question_view(view)) {
         // The mod page's ABOUT or REMOVE.
     } else if (ui::preview_input_recorder_menu::fill(view)) {
+    } else if (ui::first_boot_menu::fill(view)) {
     } else if (ui::preview_recorder_menu::fill(view)) {
     } else if (ui::hdr_calibration::fill(view)) {
         // The HDR calibration's steps.
@@ -9416,7 +9466,8 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up() ||
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::first_boot_menu::up() ||
+           ui::preview_recorder_menu::up() ||
            ui::preview_input_recorder_menu::up();
 }
 

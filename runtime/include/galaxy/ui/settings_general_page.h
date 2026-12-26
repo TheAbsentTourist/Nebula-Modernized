@@ -84,7 +84,11 @@ enum class GeneralPageAction {
     CancelImport,
     ExportSaves,
     OpenSaveFolder,
-    RecordPreviews
+    RecordPreviews,
+    OpenHdTexturePackPage,
+    ImportHdTexturePack,
+    RunCutsceneLocalUpscale,
+    ClearCutsceneCache,
 };
 class GeneralPageHost {
 public:
