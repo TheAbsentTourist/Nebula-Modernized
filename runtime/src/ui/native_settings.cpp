@@ -416,6 +416,86 @@ float s_pad_list_scroll_layout = 0.0f;
 std::atomic<bool> s_settings_drawn_by_game{false};
 // Leaving with changes not applied asks first: apply them, discard them, or stay. Under s_native_settings_mutex.
 bool s_settings_leave_asking = false;
+galaxy::ui::SettingsPopupChoice s_status_popup_choice;
+
+namespace {
+struct PreviewErasePending {
+    std::string key;
+    bool ModernizedMovementSettings::*field = nullptr;
+};
+// Guarded by s_native_settings_mutex (same as the settings draft and selection).
+std::optional<PreviewErasePending> s_preview_erase_confirm;
+
+bool movement_field_for_preview_key(const std::string_view key, bool ModernizedMovementSettings::** field) noexcept {
+    if (key == "movement.quick_turnaround") {
+        *field = &ModernizedMovementSettings::quick_turnaround;
+        return true;
+    }
+    if (key == "movement.hip_drop_jump") {
+        *field = &ModernizedMovementSettings::hip_drop_jump;
+        return true;
+    }
+    if (key == "movement.faster_hip_drop") {
+        *field = &ModernizedMovementSettings::faster_hip_drop;
+        return true;
+    }
+    if (key == "movement.snappier_movement") {
+        *field = &ModernizedMovementSettings::snappier_movement;
+        return true;
+    }
+    if (key == "movement.spin_circle") {
+        *field = &ModernizedMovementSettings::spin_circle;
+        return true;
+    }
+    if (key == "movement.coyote_time") {
+        *field = &ModernizedMovementSettings::coyote_time;
+        return true;
+    }
+    if (key == "movement.jump_buffer") {
+        *field = &ModernizedMovementSettings::jump_buffer;
+        return true;
+    }
+    return false;
+}
+}  // namespace
+
+unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
+    using S = NativeSettingsStatus;
+    switch (status) {
+    case S::Leave: return 3u;
+    case S::KeepDisplay: return 2u;
+    case S::DlssAsk:
+    case S::XessAsk: return 3u;
+    case S::DlssInstalling:
+    case S::XessInstalling: return 1u;
+    case S::DlssRestart:
+    case S::XessRestart:
+    case S::ModsRestartAsk:
+    case S::DiagnosticsAsk:
+    case S::ModsCodeAsk: return 2u;
+    case S::License: return 3u;
+    case S::JoyCon: return 1u;
+    case S::Arrange: return 3u;
+    case S::ModAbout: return 3u;
+    case S::ModRemoveAsk:
+    case S::ModForgetAsk: return 2u;
+    case S::InputRecording: return (status_number & 0xFFFF) <= 1 ? 2u : 0u;
+    default: return 0u;
+    }
+}
+
+bool popup_choice_turn(std::uintptr_t key, bool was_down, unsigned count) {
+    if (count == 0u || was_down) {
+        return false;
+    }
+    if (key == VK_LEFT) {
+        return s_status_popup_choice.move(-1, count);
+    }
+    if (key == VK_RIGHT) {
+        return s_status_popup_choice.move(1, count);
+    }
+    return false;
+}
 // The leave question's list of changes, as it was when it was asked, and the page of it shown.
 std::vector<ui::SettingChange> s_leave_changes;
 unsigned s_leave_page = 0u;
@@ -1532,6 +1612,7 @@ void adjust_native_setting_unlogged(int delta) {
         return;
     }
 
+    RuntimeSettings& settings = s_runtime_draft;
     if (tab == kControlsTab) {
         using galaxy::input::ControlScheme;
         galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
@@ -1715,6 +1796,74 @@ void adjust_native_setting_unlogged(int delta) {
         }
         if (row >= std::size(gains)) return;
         *gains[row] = step_gain(*gains[row], delta);
+    }
+}
+
+namespace settings_pad_scroll = galaxy::ui::settings_pad_scroll;
+
+unsigned pad_scroll_visible_rows() noexcept {
+    return settings_list_visible_rows();
+}
+
+float pad_scroll_layout_screen_height() noexcept {
+    return settings_pad_scroll::settings_menu_wheel_layout_height(galaxy::latched_content_aspect());
+}
+
+void set_pad_list_scroll_first_row(unsigned first_row, unsigned row_count, unsigned visible_rows) {
+    const unsigned max_first = row_count > visible_rows ? row_count - visible_rows : 0u;
+    const unsigned first = std::min(first_row, max_first);
+    s_pad_first_visible_row = static_cast<float>(first);
+    const float layout = static_cast<float>(first) * galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
+    s_pad_list_scroll_target_layout = layout;
+    s_pad_list_scroll_layout = layout;
+}
+
+void sync_pad_list_scroll_to_selection(unsigned selected) {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    const unsigned count = native_settings_row_count(tab);
+    const unsigned first = static_cast<unsigned>(s_pad_first_visible_row);
+    const unsigned visible_rows = pad_scroll_visible_rows();
+    set_pad_list_scroll_first_row(native_settings_first_row(first, selected, count, visible_rows), count,
+                                  visible_rows);
+}
+
+void reset_pad_list_scroll_for_page() {
+    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    const unsigned count = native_settings_row_count(tab);
+    const unsigned selected = std::min(s_native_settings_row.load(std::memory_order_relaxed), count == 0u ? 0u : count - 1u);
+    const unsigned visible_rows = pad_scroll_visible_rows();
+    set_pad_list_scroll_first_row(native_settings_first_row(0u, selected, count, visible_rows), count, visible_rows);
+}
+
+void step_pad_list_scroll_and_clamp_selection_impl() {
+    if (!s_native_settings_visible.load(std::memory_order_relaxed)) {
+        return;
+    }
+    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
+    if (tab == kModsTab) {
+        return;
+    }
+    const unsigned count = native_settings_row_count(tab);
+    if (count == 0u) {
+        return;
+    }
+    const unsigned visible_rows = pad_scroll_visible_rows();
+    if (count <= visible_rows) {
+        return;
+    }
+    s_pad_list_scroll_layout = settings_pad_scroll::ease_list_scroll_layout(s_pad_list_scroll_layout,
+                                                                            s_pad_list_scroll_target_layout);
+    const float visual_first_row =
+        s_pad_list_scroll_layout / galaxy::ui::settings_list_scroll::kMenuRowHeightLayout;
+    const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
+    const unsigned clamped = settings_pad_scroll::clamp_selected_to_pad_visible_window(
+        std::min(selected, count - 1u), visual_first_row, count, visible_rows,
+        [tab](unsigned row) { return native_settings_heading(tab, row); });
+    if (clamped != selected) {
+        s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
+        s_native_settings_row.store(clamped, std::memory_order_relaxed);
     }
 }
 
@@ -7867,6 +8016,7 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down, const bool accept) {
             }
         }
         break;
+    }
     case VendorOffer::NotInstalled:
         if (key == VK_ESCAPE || key == VK_RETURN) {
             s_vendor_offer = VendorOffer::None;
