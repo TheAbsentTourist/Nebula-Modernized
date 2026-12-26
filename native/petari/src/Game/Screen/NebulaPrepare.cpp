@@ -41,6 +41,10 @@ namespace {
     const f32 cFollow = 0.12f;
 
     enum { PhaseNone = 0, PhaseCompiling = 2 };
+
+    void fromUtf8(MR::Text16& rDst, u32 used, const char* pSrc) {
+        MR::utf8ToText16(rDst.grow(used, used + MR::utf8ToText16(nullptr, pSrc)) + used, pSrc);
+    }
 };  // namespace
 
 class NebulaPrepareScreen : public LayoutActor {

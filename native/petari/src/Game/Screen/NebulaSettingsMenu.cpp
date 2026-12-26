@@ -481,6 +481,8 @@ namespace {
                rQuestion.mWhen == QuestionFirstBootCutsceneBusy;
     }
 
+    void fromUtf8(MR::Text16& rDst, u32 used, const char* pSrc);
+
     bool progressReadoutShown(const NebulaSettingsView& rView, const bool bar) {
         return bar && rView.progress_readout != nullptr && rView.progress_readout[0] != '\0';
     }
@@ -7275,6 +7277,7 @@ namespace NebulaSettingsMenu {
 
 namespace {
     // Its measures and where its pieces go: NebulaRunPanel.hpp.
+    using NebulaRunPanel::cRowGap;
     using NebulaRunPanel::cRunKeyGap;
     using NebulaRunPanel::cRunPad;
     using NebulaRunPanel::cRunSmallSize;
@@ -7295,7 +7298,7 @@ public:
     NebulaBenchmarkScreen()
         : LayoutActor("NebulaBenchmark", true), mBuilt(false), mRoot(nullptr), mWindow(nullptr), mShadow(nullptr),
           mPanel(nullptr), mName(nullptr), mRate(nullptr), mStep(nullptr), mPart(nullptr), mTrack(nullptr), mFill(nullptr),
-          mStop(nullptr), mProgressReadout(nullptr), mShown(0.0f), mFrame(0),
+          mProgressReadout(nullptr), mStop(nullptr), mShown(0.0f), mFrame(0),
           mScreenWidth(0.0f), mScreenHeight(0.0f), mStopRow(0.0f), mHave(false), mGraph(nullptr), mTimeName(nullptr),
           mTimeValue(nullptr), mBudgetName(nullptr), mTimesAge(0) {
         memset(mListNames, 0, sizeof(mListNames));
@@ -7379,10 +7382,11 @@ public:
         mFill->SetVisible(fill > 0.5f);
         if (pState->progress_readout[0] != 0) {
             MR::Text16 text;
-            fromUtf8(text, 0, pState->progress_readout);
+            const u32 utf8Room = MR::utf8ToText16(nullptr, pState->progress_readout);
+            MR::utf8ToText16(text.grow(0, utf8Room), pState->progress_readout);
             setText(mProgressReadout, text.c_str());
             mProgressReadout->SetVisible(true);
-            const f32 y = rBar.bottom() + cRunRowGap * 0.5f + cRunSmallSize * cCapHeight * 0.5f;
+            const f32 y = rBar.bottom() + cRowGap * 0.5f + cRunSmallSize * cCapHeight * 0.5f;
             mProgressReadout->mTranslate = Vec3f(0.0f, textCentre(y, cRunSmallSize), 0.0f);
         } else {
             mProgressReadout->SetVisible(false);
