@@ -3,8 +3,6 @@
 
 #include "galaxy/asset_store.h"
 #include "galaxy/platform_paths.h"
-#include "galaxy/runtime_settings.h"
-#include "galaxy/ui/commit_token.h"
 #include "galaxy/movie_video.h"
 #include "galaxy/path_text.h"
 #include "galaxy/render/movie_playback.h"
@@ -178,7 +176,6 @@ std::filesystem::path cache_folder(const std::filesystem::path& data_folder) {
 }
 
 namespace {
-Mode g_mode = Mode::Off;
 std::filesystem::path s_game_pak;
 
 void sharpen_plane(std::uint8_t* plane, std::uint32_t width, std::uint32_t height, std::uint32_t pitch) {
@@ -200,8 +197,6 @@ void sharpen_plane(std::uint8_t* plane, std::uint32_t width, std::uint32_t heigh
 }
 }  // namespace
 
-Mode mode() noexcept { return g_mode; }
-
 void set_game_pak(const std::filesystem::path& pak_path) noexcept { s_game_pak = pak_path; }
 
 void run_local_job_async(const JobCallbacks& callbacks, const std::atomic<bool>& cancel) {
@@ -210,12 +205,8 @@ void run_local_job_async(const JobCallbacks& callbacks, const std::atomic<bool>&
     std::thread([pak, cache, callbacks, cancel_ref = &cancel] { run_local_job(pak, cache, *cancel_ref, callbacks); }).detach();
 }
 
-void sync_from_runtime_settings() noexcept {
-    g_mode = static_cast<Mode>(static_cast<std::uint8_t>(galaxy::get_runtime_settings().modernized_cutscene.upscale));
-}
-
 std::vector<std::filesystem::path> augment_movie_mod_folders(std::vector<std::filesystem::path> mod_folders) {
-    if (g_mode != Mode::Local) {
+    if (mode() != Mode::Local) {
         return mod_folders;
     }
     const std::filesystem::path cache = cache_folder(galaxy::nebula_data_directory());
@@ -225,17 +216,9 @@ std::vector<std::filesystem::path> augment_movie_mod_folders(std::vector<std::fi
     return mod_folders;
 }
 
-void set_mode(const Mode value) noexcept {
-    g_mode = value;
-    galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
-    settings.modernized_cutscene.upscale = static_cast<galaxy::CutsceneUpscale>(static_cast<std::uint8_t>(value));
-    galaxy::set_runtime_settings(settings, NEBULA_ENGINE_CALLER);
-    (void)galaxy::save_runtime_settings_to_file();
-}
-
 const render::MovieFrame* prepare_draw_frame(const render::MovieFrame* frame, render::MovieFrame& scratch) noexcept {
     (void)scratch;
-    if (frame == nullptr || !shader_upscale_active(g_mode) || frame->staging == nullptr || frame->staging->cpu_base == nullptr) {
+    if (frame == nullptr || !shader_upscale_active(mode()) || frame->staging == nullptr || frame->staging->cpu_base == nullptr) {
         return frame;
     }
     std::uint8_t* base = frame->staging->cpu_base;

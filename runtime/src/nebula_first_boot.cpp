@@ -4,6 +4,7 @@
 #include "galaxy/atomic_file.h"
 #include "galaxy/mod_import.h"
 #include "galaxy/mods.h"
+#include "galaxy/nebula_cutscene_upscale.h"
 #include "galaxy/path_text.h"
 #include "galaxy/runtime_settings.h"
 
@@ -156,10 +157,7 @@ void cleanup_stale_first_boot_artifacts(const std::filesystem::path& data_folder
     removed_any = path_removed(data_folder / "previews") || removed_any;
     removed_any = path_removed(data_folder / "cutscene_upscale") || removed_any;
     if (galaxy::get_runtime_settings().modernized_cutscene.upscale != galaxy::CutsceneUpscale::Off) {
-        galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
-        settings.modernized_cutscene.upscale = galaxy::CutsceneUpscale::Off;
-        galaxy::set_runtime_settings(settings, NEBULA_ENGINE_CALLER);
-        (void)galaxy::save_runtime_settings_to_file();
+        galaxy::cutscene_upscale::set_mode(galaxy::cutscene_upscale::Mode::Off);
         removed_any = true;
     }
     removed_any = remove_non_shipped_mods(mods_folder) || removed_any;
