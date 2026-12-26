@@ -1,5 +1,6 @@
 #include "galaxy/main_menu.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -94,12 +95,18 @@ void test_vertical_layout_common() {
                "copyright stays above the bottom margin");
         expect(layout.copyright_top_y < layout.quit_bottom_y, "copyright is below quit");
         expect(layout.play_center_y < 10.0f + 1e-3f, "play lowered from the old fixed y=10 slot");
-        expect(layout.logo_scale >= 0.75f, "logo stays naturally sized");
+        expect(layout.logo_scale >= 0.85f, "logo uses most of the upper band on 16:9");
         const float upper_bottom = layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay;
         const float upper_top = screen_half - galaxy::main_menu::kLogoTopMargin;
         const float upper_mid = (upper_top + upper_bottom) * 0.5f;
         expect(std::fabs(layout.logo_center_y - upper_mid) < 1e-3f, "logo is centred in the upper band");
-        expect(layout.logo_top_y - layout.logo_bottom_y > 140.0f, "logo is not shrunk to a tiny band");
+        expect(layout.logo_top_y - layout.logo_bottom_y > 150.0f, "logo is not shrunk to a tiny band");
+        const float upper_available = upper_top - upper_bottom;
+        const float band_scale_cap =
+            kNominalLogoArtHeight > 0.0f && upper_available > 0.0f ? upper_available / kNominalLogoArtHeight : 1.0f;
+        const float expected_scale =
+            std::min(galaxy::main_menu::kLogoPreferredScale, band_scale_cap);
+        expect(std::fabs(layout.logo_scale - expected_scale) < 1e-3f, "logo scale fills the band up to the preferred cap");
     };
 
     galaxy::main_menu::VerticalLayoutInput input16{};
@@ -121,6 +128,27 @@ void test_vertical_layout_common() {
     expect(std::fabs(layout43.play_center_y - layout16.play_center_y) < 1e-3f,
            "4:3 uses the same stack anchor; extra height goes to the logo");
     expect(layout43.copyright_bottom_y < layout16.copyright_bottom_y, "4:3 copyright sits nearer the taller bottom edge");
+
+    const float anchor_play_y = galaxy::main_menu::kStackCenterYOffset + stack_gap;
+    expect(std::fabs(layout16.play_center_y - anchor_play_y) < 1e-3f, "16:9 keeps the authored stack anchor");
+    expect(std::fabs(layout43.play_center_y - anchor_play_y) < 1e-3f, "4:3 keeps the authored stack anchor");
+
+    // 16:10 and ultrawide: same stack anchor; logo obeys margins (vertical_fit 1 at >= 16:9).
+    galaxy::main_menu::VerticalLayoutInput input1610 = input16;
+    constexpr float kSixteenTenVerticalFit = (16.0f / 9.0f) / (16.0f / 10.0f);
+    input1610.screen_half_height = kScreenHalf * kSixteenTenVerticalFit;
+    const galaxy::main_menu::VerticalLayout layout1610 = galaxy::main_menu::compute_vertical_layout(input1610);
+    assert_layout(layout1610, input1610.screen_half_height, "16:10");
+    expect(std::fabs(layout1610.play_center_y - anchor_play_y) < 1e-3f, "16:10 keeps the authored stack anchor");
+    expect(layout1610.logo_scale >= layout16.logo_scale - 1e-4f, "16:10 allows equal or larger logo scale");
+
+    galaxy::main_menu::VerticalLayoutInput inputUw = input16;
+    inputUw.screen_half_height = kScreenHalf;
+    const galaxy::main_menu::VerticalLayout layoutUw = galaxy::main_menu::compute_vertical_layout(inputUw);
+    assert_layout(layoutUw, kScreenHalf, "ultrawide");
+    expect(std::fabs(layoutUw.play_center_y - anchor_play_y) < 1e-3f, "ultrawide keeps the authored stack anchor");
+    expect(std::fabs(layoutUw.logo_scale - layout16.logo_scale) < 1e-4f,
+           "ultrawide matches 16:9 logo scale (vertical_fit 1)");
 }
 
 void test_vertical_layout_logo_lowers_stack() {
@@ -190,8 +218,13 @@ void test_inflated_logo_span_shrinks_scale() {
     const galaxy::main_menu::VerticalLayout layout_inflated = galaxy::main_menu::compute_vertical_layout(inflated);
     expect(layout_art.logo_scale > layout_inflated.logo_scale + 0.15f,
            "measuring logo+copyright as one span shrinks the logo");
-    expect(layout_art.logo_scale >= galaxy::main_menu::kLogoPreferredScale - 1e-4f,
-           "logo-art-only height keeps the preferred scale");
+    const float upper_bottom = layout_art.play_top_y + galaxy::main_menu::kLogoGapAbovePlay;
+    const float upper_top = kScreenHalf - galaxy::main_menu::kLogoTopMargin;
+    const float band_scale_cap =
+        art_only.logo_art_height > 0.0f ? (upper_top - upper_bottom) / art_only.logo_art_height : 1.0f;
+    const float expected_art_scale = std::min(galaxy::main_menu::kLogoPreferredScale, band_scale_cap);
+    expect(std::fabs(layout_art.logo_scale - expected_art_scale) < 1e-4f,
+           "logo-art-only height fills the upper band up to the preferred cap");
 }
 
 }  // namespace
