@@ -65,10 +65,18 @@ void start_local_upscale() {
     }
 }
 
-void add_row(render::NativeSettingsView& view, std::string label, std::vector<std::string> buttons) {
+void add_heading(render::NativeSettingsView& view, std::string label) {
     render::NativeSettingsViewRow row{};
     row.label = std::move(label);
-    row.buttons = std::move(buttons);
+    row.heading = true;
+    view.rows.push_back(std::move(row));
+}
+
+void add_row(render::NativeSettingsView& view, std::string label, std::string button) {
+    render::NativeSettingsViewRow row{};
+    row.label = std::move(label);
+    row.value = std::move(button);
+    row.buttons = true;
     view.rows.push_back(std::move(row));
 }
 
@@ -84,7 +92,12 @@ void notify_local_done() noexcept {
 
 void set_local_upscale(const LocalUpscaleFn start) noexcept { s_local_upscale = start; }
 
-void set_stage(const first_boot::Stage stage) noexcept { s_stage.store(stage, std::memory_order_release); }
+void set_stage(const first_boot::Stage stage) noexcept {
+    if (s_stage.load(std::memory_order_relaxed) != stage) {
+        s_selected.store(0u, std::memory_order_relaxed);
+    }
+    s_stage.store(stage, std::memory_order_release);
+}
 
 first_boot::Stage stage() noexcept { return s_stage.load(std::memory_order_acquire); }
 
@@ -110,9 +123,11 @@ bool fill(render::NativeSettingsView& view) {
             view.footer = render::NativeSettingsFooter::None;
             return true;
         }
-        add_row(view, "Open download page", {"OPEN"});
-        add_row(view, "Choose file or folder", {"CHOOSE"});
-        add_row(view, "Skip", {"SKIP"});
+        add_heading(view, "Install higher-resolution textures?");
+        add_row(view, "Open download page", "OPEN");
+        add_row(view, "Choose file or folder", "CHOOSE");
+        add_row(view, "Skip", "SKIP");
+        view.selected = s_selected.load(std::memory_order_relaxed) + 1u;
         view.footer = render::NativeSettingsFooter::Back;
         view.footer_word = "SKIP";
         return true;
@@ -124,9 +139,11 @@ bool fill(render::NativeSettingsView& view) {
         view.footer_word = "CANCEL";
         return true;
     }
-    add_row(view, "Local upscale", {"RUN"});
-    add_row(view, "Shader sharpen", {"USE"});
-    add_row(view, "Off", {"OFF"});
+    add_heading(view, "Upscale cutscenes?");
+    add_row(view, "Local upscale", "RUN");
+    add_row(view, "Shader sharpen", "USE");
+    add_row(view, "Off", "OFF");
+    view.selected = s_selected.load(std::memory_order_relaxed) + 1u;
     view.footer = render::NativeSettingsFooter::Back;
     view.footer_word = "SKIP";
     return true;
@@ -137,7 +154,7 @@ bool key(const unsigned key, const bool was_down, const bool accept) {
     const bool activate =
         accept || (!was_down &&
                    (key == galaxy::input::settings_pad::kKeyAccept || key == VK_RETURN || key == VK_SPACE));
-    const bool back = !was_down && (key == VK_ESCAPE || key == VK_BACK || key == galaxy::input::settings_pad::kKeyBack);
+    const bool back = !was_down && (key == VK_ESCAPE || key == VK_BACK || key == galaxy::input::settings_pad::kBack);
     const first_boot::Stage st = stage();
     if (st == first_boot::Stage::HdTextures) {
         if (s_importing.load(std::memory_order_acquire)) return true;
@@ -160,7 +177,7 @@ bool key(const unsigned key, const bool was_down, const bool accept) {
             break;
         case 1u:
             render::host_window::pick_files(render::host_window::FilePick::ModArchives,
-                                            [](galaxy::PickedFiles files) { import_paths(std::move(files)); });
+                                            [](galaxy::PickedFiles picked) { import_paths(std::move(picked.files)); });
             break;
         default:
             after_hd_step();
