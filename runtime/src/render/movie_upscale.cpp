@@ -304,6 +304,107 @@ MovieUpscaleConstants make_movie_constants(const MovieSource& source, std::uint3
     return c;
 }
 
+LanczosAxisWeights build_lanczos_axis_weights(const std::uint32_t output_size, const std::uint32_t source_size,
+                                              const float siting) noexcept {
+    LanczosAxisWeights table;
+    if (output_size == 0u || source_size == 0u) {
+        return table;
+    }
+    table.base_index.resize(output_size);
+    table.weights.resize(output_size);
+    for (std::uint32_t out = 0; out < output_size; ++out) {
+        const float position = source_position(out, source_size, output_size, siting);
+        const float base = std::floor(position);
+        table.base_index[out] = static_cast<int>(base);
+        table.weights[out] = lanczos3_weights(position - base);
+    }
+    return table;
+}
+
+float sample_plane_lanczos3_axis(const float* plane, const std::uint32_t width, const std::uint32_t height,
+                                 const LanczosAxisWeights& horizontal, const LanczosAxisWeights& vertical,
+                                 const std::uint32_t x, const std::uint32_t y, const bool anti_ringing) noexcept {
+    if (plane == nullptr || width == 0u || height == 0u || x >= horizontal.weights.size() || y >= vertical.weights.size()) {
+        return 0.0f;
+    }
+    const int ix = horizontal.base_index[x];
+    const int iy = vertical.base_index[y];
+    const std::array<float, 6>& wx = horizontal.weights[x];
+    const std::array<float, 6>& wy = vertical.weights[y];
+    const auto at = [&](const int cx, const int cy) {
+        return plane[static_cast<std::size_t>(std::clamp(cy, 0, static_cast<int>(height) - 1)) * width +
+                     static_cast<std::size_t>(std::clamp(cx, 0, static_cast<int>(width) - 1))];
+    };
+    float sum = 0.0f;
+    for (int j = 0; j < 6; ++j) {
+        float row = 0.0f;
+        for (int i = 0; i < 6; ++i) {
+            row += wx[static_cast<std::size_t>(i)] * at(ix - 2 + i, iy - 2 + j);
+        }
+        sum += wy[static_cast<std::size_t>(j)] * row;
+    }
+    if (anti_ringing) {
+        const float a = at(ix, iy);
+        const float b = at(ix + 1, iy);
+        const float c = at(ix, iy + 1);
+        const float d = at(ix + 1, iy + 1);
+        sum = std::clamp(sum, std::min({a, b, c, d}), std::max({a, b, c, d}));
+    }
+    return sum;
+}
+
+MovieLanczosTables build_movie_lanczos_tables(const MovieUpscaleConstants& constants) noexcept {
+    MovieLanczosTables tables;
+    tables.y_horizontal =
+        build_lanczos_axis_weights(constants.output_size[0], constants.luma_size[0], 0.0f);
+    tables.y_vertical = build_lanczos_axis_weights(constants.output_size[1], constants.luma_size[1], 0.0f);
+    tables.chroma_horizontal =
+        build_lanczos_axis_weights(constants.output_size[0], constants.chroma_size[0], constants.chroma_siting[0]);
+    tables.chroma_vertical =
+        build_lanczos_axis_weights(constants.output_size[1], constants.chroma_size[1], constants.chroma_siting[1]);
+    return tables;
+}
+
+std::array<float, 4> movie_reference_color(const MovieUpscaleConstants& c, const float yv, const float cb, const float cr,
+                                         const std::uint32_t x, const std::uint32_t y) noexcept {
+    const float* rows[3] = {c.decode_row0, c.decode_row1, c.decode_row2};
+    const float v[3] = {yv, cb, cr};
+    std::array<float, 4> out{0.0f, 0.0f, 0.0f, 1.0f};
+    const auto curve = static_cast<TransferCurve>(c.transfer);
+    const auto mode = static_cast<MovieOutput>(c.output);
+    const auto& ranks = blue_noise_ranks();
+    std::array<float, 3> light{};
+    for (std::size_t r = 0; r < 3u; ++r) {
+        const float encoded =
+            rows[r][0] * (v[0] - rows[0][3]) + rows[r][1] * (v[1] - rows[1][3]) + rows[r][2] * (v[2] - rows[2][3]);
+        light[r] = transfer_to_linear(curve, encoded);
+    }
+    if (curve == TransferCurve::Pq) {
+        light = bt2020_to_bt709(light);
+        for (float& l : light) {
+            l = std::max(l, 0.0f);
+        }
+        if (mode == MovieOutput::Sdr8 || mode == MovieOutput::Sdr10) {
+            light = movie_highlights(light);
+        }
+    }
+    if (mode == MovieOutput::Hdr10) {
+        light = bt709_to_bt2020(light);
+    }
+    for (std::size_t r = 0; r < 3u; ++r) {
+        if (mode == MovieOutput::LinearFloat) {
+            out[r] = light[r];
+            continue;
+        }
+        const float signal =
+            mode == MovieOutput::Hdr10 ? movie_pq_signal(light[r] * c.paper_white_nits) : linear_to_srgb(light[r]);
+        const std::uint32_t bits = mode == MovieOutput::Sdr8 ? 8u : 10u;
+        const float offset = blue_noise_offset(ranks, x + kChannelShift[r][0], y + kChannelShift[r][1], c.frame);
+        out[r] = static_cast<float>(quantize(signal, bits, offset)) / static_cast<float>((1u << bits) - 1u);
+    }
+    return out;
+}
+
 std::array<float, 4> movie_reference_pixel(const MovieUpscaleConstants& c, const float* y_plane, const float* cb_plane,
                                            const float* cr_plane, std::uint32_t x, std::uint32_t y) noexcept {
     const bool anti = c.anti_ringing != 0u;
@@ -314,34 +415,7 @@ std::array<float, 4> movie_reference_pixel(const MovieUpscaleConstants& c, const
     const float yv = sample_lanczos3(y_plane, c.luma_size[0], c.luma_size[1], lx, ly, anti);
     const float cb = sample_lanczos3(cb_plane, c.chroma_size[0], c.chroma_size[1], cx, cy, anti);
     const float cr = sample_lanczos3(cr_plane, c.chroma_size[0], c.chroma_size[1], cx, cy, anti);
-    const float* rows[3] = {c.decode_row0, c.decode_row1, c.decode_row2};
-    const float v[3] = {yv, cb, cr};
-    std::array<float, 4> out{0.0f, 0.0f, 0.0f, 1.0f};
-    const auto curve = static_cast<TransferCurve>(c.transfer);
-    const auto mode = static_cast<MovieOutput>(c.output);
-    const auto& ranks = blue_noise_ranks();
-    std::array<float, 3> light{};
-    for (std::size_t r = 0; r < 3u; ++r) {
-        const float encoded = rows[r][0] * (v[0] - rows[0][3]) + rows[r][1] * (v[1] - rows[1][3]) + rows[r][2] * (v[2] - rows[2][3]);
-        light[r] = transfer_to_linear(curve, encoded);
-    }
-    if (curve == TransferCurve::Pq) {
-        light = bt2020_to_bt709(light);
-        for (float& l : light) l = std::max(l, 0.0f);
-        if (mode == MovieOutput::Sdr8 || mode == MovieOutput::Sdr10) light = movie_highlights(light);
-    }
-    if (mode == MovieOutput::Hdr10) light = bt709_to_bt2020(light);
-    for (std::size_t r = 0; r < 3u; ++r) {
-        if (mode == MovieOutput::LinearFloat) {
-            out[r] = light[r];
-            continue;
-        }
-        const float signal = mode == MovieOutput::Hdr10 ? movie_pq_signal(light[r] * c.paper_white_nits) : linear_to_srgb(light[r]);
-        const std::uint32_t bits = mode == MovieOutput::Sdr8 ? 8u : 10u;
-        const float offset = blue_noise_offset(ranks, x + kChannelShift[r][0], y + kChannelShift[r][1], c.frame);
-        out[r] = static_cast<float>(quantize(signal, bits, offset)) / static_cast<float>((1u << bits) - 1u);
-    }
-    return out;
+    return movie_reference_color(c, yv, cb, cr, x, y);
 }
 
 // ---- MV3-MV5 ----
