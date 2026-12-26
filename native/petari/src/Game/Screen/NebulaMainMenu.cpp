@@ -36,8 +36,9 @@ namespace {
         return pPane != nullptr && pName != nullptr && pPane->mName != nullptr && MR::isEqualString(pPane->mName, pName);
     }
 
-    bool isLogoArtPaneName(const Ui::Pane* pPane) {
-        return paneHasName(pPane, "PicLogoGalaxy") || paneHasName(pPane, "SubLogo") || paneHasName(pPane, "PicLogoShine");
+    bool isLogoArtMeasurePane(const Ui::Pane* pPane) {
+        // Visible title-logo pictures only: not the SubLogo grouping pane (full-slot size) or its non-art children.
+        return paneHasName(pPane, "PicLogo") || paneHasName(pPane, "PicLogoGalaxy") || paneHasName(pPane, "PicLogoShine");
     }
 
     bool isNonLogoArtPaneName(const Ui::Pane* pPane) {
@@ -61,11 +62,11 @@ namespace {
     }
 
     void unionPaneVerticalSpan(PaneVerticalSpan* pSpan, const Ui::Pane* pPane, f32 parentX, f32 parentY, f32 parentScaleX,
-                               f32 parentScaleY, bool namedArtOnly, bool insideArt) {
+                               f32 parentScaleY, bool namedArtOnly) {
         if (pPane == nullptr || isNonLogoArtPaneName(pPane)) {
             return;
         }
-        const bool artPane = insideArt || isLogoArtPaneName(pPane);
+        const bool artPane = isLogoArtMeasurePane(pPane);
         if (!pPane->IsVisible() && !(namedArtOnly && artPane)) {
             return;
         }
@@ -73,8 +74,7 @@ namespace {
         const f32 localY = parentY + pPane->mTranslate.y * parentScaleY;
         const f32 scaleX = parentScaleX * pPane->mScale.x;
         const f32 scaleY = parentScaleY * pPane->mScale.y;
-        const bool art = artPane;
-        if (!namedArtOnly || art) {
+        if (!namedArtOnly || artPane) {
             const f32 drawHeight = pPane->GetDrawSize().height * scaleY;
             if (drawHeight > 0.0f) {
                 const f32 half = drawHeight * 0.5f;
@@ -82,7 +82,7 @@ namespace {
             }
         }
         for (const Ui::Pane* pChild : pPane->GetChildList()) {
-            unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY, namedArtOnly, art);
+            unionPaneVerticalSpan(pSpan, pChild, localX, localY, scaleX, scaleY, namedArtOnly);
         }
     }
 
@@ -97,11 +97,11 @@ namespace {
 
         PaneVerticalSpan span;
         for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
-            unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, true, false);
+            unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, true);
         }
         if (!span.mValid) {
             for (const Ui::Pane* pChild : pLogoPane->GetChildList()) {
-                unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, false, false);
+                unionPaneVerticalSpan(&span, pChild, 0.0f, 0.0f, 1.0f, 1.0f, false);
             }
         }
 

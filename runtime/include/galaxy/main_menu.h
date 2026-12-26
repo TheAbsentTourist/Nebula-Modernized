@@ -33,7 +33,8 @@ inline constexpr std::uint32_t kTitleChordR1 = 1u << 2;
 inline constexpr float kAuthoredScreenLines = 456.0f;
 inline constexpr float kLogoGapAbovePlay = 28.0f;
 inline constexpr float kLogoTopMargin = 18.0f;
-inline constexpr float kLogoPreferredScale = 0.82f;
+// Fill the starfield band above Play; place_logo_in_upper_band still clamps to measured visible art height.
+inline constexpr float kLogoPreferredScale = 1.20f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
 inline constexpr float kCopyrightBottomMargin = 16.0f;
