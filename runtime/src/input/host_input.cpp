@@ -1266,10 +1266,11 @@ galaxy::input::PlayerInput build_live_input(
     if (controller_mode_polls) attach_dsu_motion(live_pads);
     // Player 2 (co-star mode): the controller attached last, the last connected one in this host's list (XInput's
     // users, then the controllers read over HID, each in the order it came).
-    std::size_t newest = live_pads.size();
+    [[maybe_unused]] std::size_t newest = live_pads.size();
     for (std::size_t i = 0; i < live_pads.size(); ++i) {
-        if (live_pads[i].sample.connected) newest = i;    // A binding row takes its press from any controller, player 2's too, so before player 2 takes its own away.
-    const bool capture_finished = service_binding_capture(live_pads);
+        if (live_pads[i].sample.connected)
+            newest = i;  // A binding row takes its press from any controller, player 2's too, so before player 2 takes its own away.
+    }
     // Player 2 (co-star mode): the controller attached last, or the mouse beside one controller. The list's own order says
     // nothing (XInput's users, then the HID slots, and a slot let go is used again).
     CoStarRoute co_star;
@@ -1277,7 +1278,8 @@ galaxy::input::PlayerInput build_live_input(
         static PadArrivals arrivals;
         const bool menu = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
         const bool allowed = (host_window_input_enabled || given.given) && !menu;
-        co_star = take_co_star(live_pads, arrivals.newest(live_pads), {allowed, given.given ? &extension_mouse_attached : &mouse_attached});    }
+        co_star = take_co_star(live_pads, arrivals.newest(live_pads), {allowed, given.given ? &extension_mouse_attached : &mouse_attached});
+    }
     const bool mouse_for_co_star = co_star.by == PlayerTwo::Mouse;
     // Before the overlay takes the pads: the controller the player is using, for the CONTROLS page. A gyro counts at a
     // hand's turn (gyro_takes_icons: 1 rad/s), not a resting pad's drift; its motion is summed since the last read.
@@ -1423,17 +1425,19 @@ galaxy::input::PlayerInput native_game_input(
 
 galaxy::input::PointerSource live_pointer_owner() noexcept {
     return static_cast<galaxy::input::PointerSource>(g_live_pointer_owner.load(std::memory_order_acquire));
+}
+
 bool live_menu_pointer_cursor() noexcept {
     return g_live_menu_pointer_cursor.load(std::memory_order_acquire);
+}
+
 bool live_steam_touch_pointer() noexcept {
     return g_live_steam_touch_pointer.load(std::memory_order_acquire);
+}
+
 std::uint32_t live_pointer_rest_present_milli() noexcept {
     return g_live_pointer_rest_present_milli.load(std::memory_order_acquire);
-galaxy::input::PlayerInput input = build_live_input(current_frame, galaxy::get_runtime_input_mode_state(), context,
-                                                        galaxy::input::tilt::section_of(tilt_section));
-    // The pads, the mouse and the motion sensors are read: the low latency vendor's input sample (A2.1).
-    galaxy::input::note_input_sampled();
-    return input;}
+}
 
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept {
     publish_rumble_for_mode(

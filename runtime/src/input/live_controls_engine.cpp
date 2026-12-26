@@ -190,7 +190,6 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     const auto current_frame = frame.game_frame;
     const auto play_context = frame.context;
     const auto tilt_section = frame.tilt_section;
-    const float trigger_threshold = static_cast<float>(kXInputTriggerThreshold) / 255.0f;
     const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
     const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
     const bool steam_touch_cursor =
@@ -769,12 +768,16 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         s_driving_pad != kDrivingNone && s_driving_pad != kDrivingKeyboard &&
         static_cast<galaxy::input::ControlScheme>((s_driving_pad >> 32u) & 0xFFu) ==
             galaxy::input::ControlScheme::Steam;
-    if (steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
-        !frame.host_menu && !steam_trackpad_touch_down && !recenter.pinned &&
-        (owner == galaxy::input::PointerSource::Touch || owner == galaxy::input::PointerSource::Gyro)) {    if (rest_hidden && !was_hidden) {
+    if (rest_hidden && !was_hidden) {
         s_hidden_by_gyro_in_play = by_gyro_in_play;
     }
-    if (rest_hidden) {        pointer_active = false;
+    if (rest_hidden) {
+        pointer_active = false;
+    }
+    if (steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
+        !frame.host_menu && !steam_trackpad_touch_down && !recenter.pinned &&
+        (owner == galaxy::input::PointerSource::Touch || owner == galaxy::input::PointerSource::Gyro)) {
+        pointer_active = false;
     }
     // In menus a key press acts on the pointer's position, so a resting mouse pointer stays; over the host's own menus
     // (settings, HOME, the benchmark's results, the HDR calibration) too, whatever the game's mode under them says (the

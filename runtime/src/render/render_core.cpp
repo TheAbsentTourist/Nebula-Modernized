@@ -164,12 +164,8 @@ std::uint32_t g_drawn_game_frame = 0u;
 // The file an extension keeps this present of the game's picture in (host_extension.h), or none. `kind` is a
 // NEBULA_EXT_PICTURE_*: the picture the game made shown for the first time, shown again, or a frame generated between
 // two of the game's, so a capture with interpolation on compares with one with it off by its game frames alone.
-std::string present_snapshot_path(std::uint32_t kind) {
-    if (kind == NEBULA_EXT_PICTURE_GAME) {
-        if (std::string preview = galaxy::preview_rec::capture_ppm_path(); !preview.empty()) {
-            return preview;
-        }
-    }std::string present_snapshot_path_of(std::uint32_t kind) {    if (!galaxy::extensions::keeps_pictures()) {
+std::string present_snapshot_path_of(std::uint32_t kind) {
+    if (!galaxy::extensions::keeps_pictures()) {
         return {};
     }
     const char* const path = galaxy::extensions::picture_path(g_drawn_game_frame, kind);
@@ -180,6 +176,15 @@ std::string present_snapshot_path(std::uint32_t kind) {
     static constexpr const char* kKinds[] = {"game", "repeat", "generated"};
     std::cerr << "[snapshot] " << path << " qpc=" << galaxy::qpc_now() << " kind=" << kKinds[kind % 3u] << '\n';
     return path;
+}
+
+std::string present_snapshot_path(std::uint32_t kind) {
+    if (kind == NEBULA_EXT_PICTURE_GAME) {
+        if (std::string preview = galaxy::preview_rec::capture_ppm_path(); !preview.empty()) {
+            return preview;
+        }
+    }
+    return present_snapshot_path_of(kind);
 }
 
 // A generated-frame cap as the statistics print it.
@@ -199,7 +204,7 @@ struct GameWaitTimer {
 }  // anonymous namespace
 
 std::string RenderCore::picture_snapshot_path(std::uint32_t kind) const {
-    std::string path = present_snapshot_path_of(kind);
+    std::string path = present_snapshot_path(kind);
     if (!path.empty() && picture_eye_known_) {
         const std::string line = core::picture_eye_line(picture_eye_view_, picture_eye_fov_y_);
         if (!line.empty()) {
