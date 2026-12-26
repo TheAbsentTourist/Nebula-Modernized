@@ -77,6 +77,22 @@ int main() {
                  "cutscene upscale encodes live progress in status_number");
     ok &= expect(view.progress == 4000, "cutscene upscale publishes progress into native_settings_view");
 
+    bool cancel_called = false;
+    galaxy::ui::first_boot_menu::set_cancel_upscale([]() noexcept { cancel_called = true; });
+    galaxy::ui::first_boot_menu::set_local_upscale([] {});
+    galaxy::ui::first_boot_menu::set_stage(Stage::Cutscenes);
+    galaxy::ui::first_boot_menu::apply_popup_choice(0u);
+    ok &= expect(galaxy::ui::first_boot_menu::popup_choice_count() == 1u, "upscaling busy shows cancel");
+    cancel_called = false;
+    galaxy::ui::first_boot_menu::apply_game_choice(true);
+    ok &= expect(cancel_called, "Apply on single-choice cancel triggers cancel");
+    cancel_called = false;
+    galaxy::ui::first_boot_menu::apply_game_choice(false);
+    ok &= expect(cancel_called, "Close on single-choice cancel triggers cancel");
+    galaxy::ui::first_boot_menu::notify_local_cancelled();
+    galaxy::ui::first_boot_menu::set_cancel_upscale(nullptr);
+    galaxy::ui::first_boot_menu::set_local_upscale(nullptr);
+
     galaxy::ui::first_boot_menu::set_stage(Stage::Complete);
     galaxy::render::native_settings_input(NativeSettingsInput::Close, 0);
     galaxy::ui::finish_settings_threads(5000);

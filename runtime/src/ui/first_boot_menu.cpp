@@ -125,6 +125,13 @@ void notify_local_done() noexcept {
     s_stage.store(first_boot::Stage::SettingPreviews, std::memory_order_release);
 }
 
+void notify_local_cancelled() noexcept {
+    s_upscaling.store(false, std::memory_order_release);
+    cutscene_upscale::set_mode(cutscene_upscale::Mode::Off);
+    cutscene_upscale::clear_cache(cutscene_upscale::cache_folder(galaxy::nebula_data_directory()));
+    after_cutscene_step();
+}
+
 std::uint32_t busy_progress_10000() noexcept { return s_progress.load(std::memory_order_acquire); }
 
 void set_busy_progress(const std::uint32_t progress_10000) noexcept { publish_progress(progress_10000); }
@@ -142,7 +149,6 @@ void test_enter_cutscene_upscaling() noexcept {
 }
 
 void test_publish_progress(const std::uint32_t progress_10000) noexcept { publish_progress(progress_10000); }
-
 void set_local_upscale(const LocalUpscaleFn start) noexcept { s_local_upscale = start; }
 
 void set_cancel_upscale(const CancelUpscaleFn cancel) noexcept { s_cancel_upscale = cancel; }
@@ -265,9 +271,7 @@ void apply_game_choice(const bool apply_button) noexcept {
         return;
     }
     if (count == 1u) {
-        if (!apply_button) {
-            apply_popup_choice(0u);
-        }
+        apply_popup_choice(0u);
         return;
     }
     apply_popup_choice(apply_button ? 0u : 1u);
