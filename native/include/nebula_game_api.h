@@ -836,6 +836,7 @@ enum {
                                                 internet connection. OK: APPLY or CLOSE */
     NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
     NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording HUD (`status_text`, `status_number` phase) */
+    NEBULA_SETTINGS_STATUS_FIRST_BOOT,        /* first-boot HD textures / cutscenes card: rows and `status_text`; no tabs or footer */
 };
 /* A line of the leave question's list: which of its words are shown as they are, not translated. */
 #define NEBULA_SETTINGS_LEAVE_LINES 8

@@ -6019,6 +6019,9 @@ void fill_screen_view(NativeSettingsView& view) {
     const ui::SettingsFlow flow = settings_flow();
     view.locked = ui::settings_locked(flow) || ui::first_boot_menu::up();
     view.pending = pending_settings_changes() != 0u;
+    if (ui::first_boot_menu::standalone()) {
+        return;
+    }
     const ui::SettingsScreenLook look = ui::settings_screen_look(flow.screen);
     for (std::size_t i = 0; i < look.crumb_count; ++i) view.crumbs.emplace_back(look.crumbs[i]);
     view.footer = static_cast<NativeSettingsFooter>(look.footer);
@@ -6364,6 +6367,23 @@ std::vector<SettingsRow> mods_page_rows(const RenderConfig&) {
         rows.push_back(std::move(notice));
         modscreen_facts_locked("nebula", "list", &rows.back(), 1u);
     }
+    rows.push_back(button_row("HD TEXTURES", {"OPEN", "CHOOSE"},
+                               [](RenderConfig&, unsigned index) {
+                                   if (index == 0u) {
+                                       luma_system::open_link_fire_and_forget(ui::first_boot_menu::kRecommendedHdTexturePackUrl);
+                                   } else {
+                                       host_window::pick_files(host_window::FilePick::ModArchives,
+                                                               [](galaxy::PickedFiles picked) {
+                                                                   if (picked.files.empty()) return;
+                                                                   std::thread([paths = std::move(picked.files)] {
+                                                                       for (const std::filesystem::path& path : paths) {
+                                                                           (void)mods::import_mod(path, mods::mods_folder());
+                                                                       }
+                                                                   }).detach();
+                                                               });
+                                   }
+                               },
+                               {}));
     device_rows_locked(rows, mods);
     SettingsRow off{"DISABLED", {}, nullptr, {}, true};
     off.list = 1u;
@@ -9107,6 +9127,16 @@ NativeSettingsView build_native_settings_view() {
         reset_inspector_preview();
     }
     fill_screen_view(view);
+    if (ui::first_boot_menu::standalone()) {
+        view.pages.clear();
+        view.page = 0u;
+        view.crumbs.clear();
+        view.crumb_last_name = false;
+        view.footer = NativeSettingsFooter::None;
+        view.footer_word.clear();
+        view.help.clear();
+        view.pending = false;
+    }
     if (view.status == NativeSettingsStatus::InputRecording) {
         view.locked = true;
         view.footer = NativeSettingsFooter::None;

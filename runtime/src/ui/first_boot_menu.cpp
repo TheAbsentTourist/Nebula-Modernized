@@ -106,6 +106,8 @@ bool up() noexcept {
     return st == first_boot::Stage::HdTextures || st == first_boot::Stage::Cutscenes;
 }
 
+bool standalone() noexcept { return up(); }
+
 bool fill(render::NativeSettingsView& view) {
     const first_boot::Stage st = stage();
     if (st != first_boot::Stage::HdTextures && st != first_boot::Stage::Cutscenes) {
@@ -116,11 +118,12 @@ bool fill(render::NativeSettingsView& view) {
     view.rows.clear();
     view.help.clear();
     view.selected = s_selected.load(std::memory_order_relaxed);
+    view.status = render::NativeSettingsStatus::FirstBoot;
+    view.footer = render::NativeSettingsFooter::None;
+    view.footer_word.clear();
     if (st == first_boot::Stage::HdTextures) {
         if (s_importing.load(std::memory_order_acquire)) {
-            view.status = render::NativeSettingsStatus::Preparing;
             view.status_text = status_copy();
-            view.footer = render::NativeSettingsFooter::None;
             return true;
         }
         add_heading(view, "Install higher-resolution textures?");
@@ -128,15 +131,10 @@ bool fill(render::NativeSettingsView& view) {
         add_row(view, "Choose file or folder", "CHOOSE");
         add_row(view, "Skip", "SKIP");
         view.selected = s_selected.load(std::memory_order_relaxed) + 1u;
-        view.footer = render::NativeSettingsFooter::Back;
-        view.footer_word = "SKIP";
         return true;
     }
     if (s_upscaling.load(std::memory_order_acquire)) {
-        view.status = render::NativeSettingsStatus::Preparing;
         view.status_text = status_copy();
-        view.footer = render::NativeSettingsFooter::Back;
-        view.footer_word = "CANCEL";
         return true;
     }
     add_heading(view, "Upscale cutscenes?");
@@ -144,8 +142,6 @@ bool fill(render::NativeSettingsView& view) {
     add_row(view, "Shader sharpen", "USE");
     add_row(view, "Off", "OFF");
     view.selected = s_selected.load(std::memory_order_relaxed) + 1u;
-    view.footer = render::NativeSettingsFooter::Back;
-    view.footer_word = "SKIP";
     return true;
 }
 
