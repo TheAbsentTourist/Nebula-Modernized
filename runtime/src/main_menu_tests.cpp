@@ -94,12 +94,15 @@ void test_vertical_layout_common() {
                "copyright stays above the bottom margin");
         expect(layout.copyright_top_y < layout.quit_bottom_y, "copyright is below quit");
         expect(layout.play_center_y < 10.0f + 1e-3f, "play lowered from the old fixed y=10 slot");
-        expect(layout.logo_scale >= 0.75f, "logo stays naturally sized");
+        expect(layout.logo_scale >= 1.05f, "logo uses the enlarged preferred scale band");
         const float upper_bottom = layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay;
         const float upper_top = screen_half - galaxy::main_menu::kLogoTopMargin;
         const float upper_mid = (upper_top + upper_bottom) * 0.5f;
         expect(std::fabs(layout.logo_center_y - upper_mid) < 1e-3f, "logo is centred in the upper band");
-        expect(layout.logo_top_y - layout.logo_bottom_y > 140.0f, "logo is not shrunk to a tiny band");
+        const float logo_span = layout.logo_top_y - layout.logo_bottom_y;
+        expect(logo_span > 210.0f, "logo fills the upper band on 16:9");
+        expect(layout.logo_bottom_y >= layout.play_top_y + galaxy::main_menu::kLogoGapAbovePlay - 1e-3f,
+               "logo sits just above the play clearance line");
     };
 
     galaxy::main_menu::VerticalLayoutInput input16{};
@@ -110,6 +113,13 @@ void test_vertical_layout_common() {
     input16.copyright_height = kNominalCopyrightHeight;
     const galaxy::main_menu::VerticalLayout layout16 = galaxy::main_menu::compute_vertical_layout(input16);
     assert_layout(layout16, kScreenHalf, "16:9");
+    expect(layout16.logo_scale >= 1.08f && layout16.logo_scale <= galaxy::main_menu::kLogoPreferredScale + 1e-3f,
+           "16:9 logo scale is ~1.35x the old 0.82 cap (was ~162px tall, now ~218px)");
+    expect(layout16.play_center_y < -50.0f + 1e-3f && layout16.play_center_y > -65.0f,
+           "play stack shifts slightly down to give the logo vertical room");
+    const float old_logo_span = kNominalLogoArtHeight * 0.82f;
+    expect((layout16.logo_top_y - layout16.logo_bottom_y) >= old_logo_span * 1.33f - 1e-3f,
+           "logo is at least 1.33x taller than the previous default");
 
     // 4:3: taller layout canvas (vertical_fit > 1) keeps the same gaps with more vertical room.
     constexpr float kFourThreeVerticalFit = 16.0f / 9.0f / (4.0f / 3.0f);
@@ -121,6 +131,21 @@ void test_vertical_layout_common() {
     expect(std::fabs(layout43.play_center_y - layout16.play_center_y) < 1e-3f,
            "4:3 uses the same stack anchor; extra height goes to the logo");
     expect(layout43.copyright_bottom_y < layout16.copyright_bottom_y, "4:3 copyright sits nearer the taller bottom edge");
+
+    // 16:10 and ultrawide reuse the same stack anchor; taller/narrower canvases grow the logo band.
+    constexpr float kSixteenTenVerticalFit = (16.0f / 9.0f) / (16.0f / 10.0f);
+    galaxy::main_menu::VerticalLayoutInput input1610 = input16;
+    input1610.screen_half_height = kScreenHalf * kSixteenTenVerticalFit;
+    const galaxy::main_menu::VerticalLayout layout1610 = galaxy::main_menu::compute_vertical_layout(input1610);
+    assert_layout(layout1610, input1610.screen_half_height, "16:10");
+    expect(std::fabs(layout1610.play_center_y - layout16.play_center_y) < 1e-3f,
+           "16:10 keeps the play stack aligned with 16:9");
+
+    galaxy::main_menu::VerticalLayoutInput inputUw = input16;
+    inputUw.screen_half_height = kScreenHalf;
+    const galaxy::main_menu::VerticalLayout layoutUw = galaxy::main_menu::compute_vertical_layout(inputUw);
+    assert_layout(layoutUw, kScreenHalf, "ultrawide");
+    expect(layoutUw.logo_scale >= layout16.logo_scale - 1e-4f, "ultrawide logo matches 16:9 vertical band");
 }
 
 void test_vertical_layout_logo_lowers_stack() {
@@ -154,7 +179,7 @@ void test_vertical_layout_logo_lowers_stack() {
 void test_logo_and_copyright_pane_math() {
     constexpr float kLogoCenter = 110.0f;
     constexpr float kArtCenterOffset = -24.0f;
-    constexpr float kLogoScale = 0.82f;
+    constexpr float kLogoScale = galaxy::main_menu::kLogoPreferredScale;
     const float logo_translate =
         galaxy::main_menu::logo_pane_translate_y(kLogoCenter, kArtCenterOffset, kLogoScale);
     expect(std::fabs((logo_translate + kArtCenterOffset * kLogoScale) - kLogoCenter) < 1e-4f,

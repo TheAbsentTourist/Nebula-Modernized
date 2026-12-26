@@ -33,14 +33,14 @@ inline constexpr std::uint32_t kTitleChordR1 = 1u << 2;
 inline constexpr float kAuthoredScreenLines = 456.0f;
 inline constexpr float kLogoGapAbovePlay = 28.0f;
 inline constexpr float kLogoTopMargin = 18.0f;
-inline constexpr float kLogoPreferredScale = 0.82f;
+inline constexpr float kLogoPreferredScale = 1.10f;
 inline constexpr float kStackPillGap = 8.0f;
 inline constexpr float kQuitBottomMargin = 22.0f;
 inline constexpr float kCopyrightBottomMargin = 16.0f;
 inline constexpr float kQuitGapAboveCopyright = 14.0f;
 // Menu pill stack sits below the canvas origin so the logo keeps the upper band and
 // © Nintendo keeps a clear strip under Quit.
-inline constexpr float kStackCenterYOffset = -64.0f;
+inline constexpr float kStackCenterYOffset = -108.0f;
 
 [[nodiscard]] inline PlayLabel play_label(bool any_save_created) noexcept {
     return any_save_created ? PlayLabel::Play : PlayLabel::NewGame;
