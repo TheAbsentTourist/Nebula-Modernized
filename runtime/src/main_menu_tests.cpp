@@ -430,14 +430,40 @@ void test_menu_entrance_fades() {
 
     const galaxy::main_menu::EntranceVisuals first =
         galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::FirstFromTitle, 0);
-    expect(first.active && first.button_alpha == 0.0f && first.logo_glow_alpha == 0.0f, "first title entry starts faded");
-    const galaxy::main_menu::EntranceVisuals first_done =
-        galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kPressStartEndFrameCount);
-    expect(!first_done.active && first_done.button_alpha == 1.0f && first_done.logo_glow_alpha == 1.0f, "first title entry completes");
+    expect(first.active && first.button_alpha == 0.0f && first.logo_glow_alpha == 0.0f && first.logo_layout_alpha == 0.0f,
+           "first title entry starts with hidden logo and faded buttons");
+
+    const galaxy::main_menu::EntranceVisuals first_buttons_fading = galaxy::main_menu::menu_entrance_visuals(
+        galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kMenuButtonFadeFrames / 2);
+    expect(first_buttons_fading.logo_glow_alpha == 0.0f && first_buttons_fading.logo_layout_alpha == 0.0f,
+           "logo stays invisible while buttons are fading in");
+    expect(first_buttons_fading.button_alpha > 0.0f && first_buttons_fading.button_alpha < 1.0f,
+           "buttons are mid-fade during the logo delay");
+
+    const galaxy::main_menu::EntranceVisuals first_late_delay = galaxy::main_menu::menu_entrance_visuals(
+        galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kMenuLogoEntranceDelayFrames - 1);
+    expect(first_late_delay.logo_glow_alpha == 0.0f && first_late_delay.logo_layout_alpha == 0.0f,
+           "logo stays invisible through the end of the delay");
+    expect(first_late_delay.button_alpha == 1.0f, "buttons are already visible before the logo appears");
+
+    const galaxy::main_menu::EntranceVisuals first_logo_start = galaxy::main_menu::menu_entrance_visuals(
+        galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kMenuLogoEntranceDelayFrames);
+    expect(first_logo_start.logo_layout_alpha == 1.0f && first_logo_start.logo_glow_alpha == 0.0f,
+           "logo layout enables at glow start without a one-frame flash");
+
+    const galaxy::main_menu::EntranceVisuals first_done = galaxy::main_menu::menu_entrance_visuals(
+        galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kFirstFromTitleLogoGlowEndFrame);
+    expect(!first_done.active && first_done.button_alpha == 1.0f && first_done.logo_glow_alpha == 1.0f,
+           "first title entry completes after the delayed glow");
 
     const galaxy::main_menu::EntranceVisuals returning =
         galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::ReturnFromFileSelect, 0);
-    expect(returning.active && returning.uniform_alpha == 0.0f, "file select return fades in together");
+    expect(returning.active && returning.uniform_alpha == 0.0f && returning.button_alpha == 0.0f && returning.logo_glow_alpha == 0.0f,
+           "file select return fades in together from frame zero");
+    const galaxy::main_menu::EntranceVisuals returning_mid =
+        galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::ReturnFromFileSelect, 10);
+    expect(returning_mid.button_alpha == returning_mid.logo_glow_alpha && returning_mid.button_alpha == returning_mid.uniform_alpha,
+           "file select return keeps logo and buttons on the same fade");
     const galaxy::main_menu::EntranceVisuals returning_done = galaxy::main_menu::menu_entrance_visuals(
         galaxy::main_menu::MenuEntrance::ReturnFromFileSelect, galaxy::main_menu::kMenuUniformFadeFrames);
     expect(!returning_done.active && returning_done.uniform_alpha == 1.0f, "file select return completes");
