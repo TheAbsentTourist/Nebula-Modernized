@@ -45,6 +45,7 @@ public:
     void setLabels(const char16_t* pPlay, const char16_t* pSettings, const char16_t* pQuit);
     void showScreen();
     void hideScreen();
+    void setScreenAlpha(f32 alpha);
     void offerFocus();
     bool takeFocus(galaxy::main_menu::MenuButton button);
     bool takeDecided(galaxy::main_menu::MenuButton* pButton);
@@ -79,6 +80,7 @@ private:
     bool mHasHover;
     bool mHasFocus;
     bool mHasDecide;
+    f32 mScreenAlpha;
 };
 
 // Title -> Main Menu: logo, sky backdrop, and four actions before the file ring.
@@ -96,7 +98,8 @@ public:
     ~NebulaMainMenu();
 
     void init(FileSelector* pOwner);
-    void appear(bool resetFocusToPlay = true);
+    void appear(galaxy::main_menu::MenuEntrance entrance = galaxy::main_menu::MenuEntrance::None,
+                bool resetFocusToPlay = true);
     void disappear();
     void restoreFocus();
     void kill();
@@ -117,6 +120,8 @@ private:
     void refreshPlayLabelText();
     void applyPadNavigation();
     bool focusButton(galaxy::main_menu::MenuButton button);
+    void stepEntrance();
+    void finishEntrance();
 
     FileSelector* mOwner;
     NebulaMainMenuDetail::LogoLayout* mLogo;
@@ -124,6 +129,8 @@ private:
     galaxy::main_menu::MenuButton mFocused;
     Action mPendingAction;
     bool mActive;
+    galaxy::main_menu::MenuEntrance mEntrance;
+    std::int32_t mEntranceFrame;
     f32 mMeasuredLogoArtHeight;
     f32 mMeasuredLogoArtCenterY;
     f32 mMeasuredCopyrightHeight;

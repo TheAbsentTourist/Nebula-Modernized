@@ -418,6 +418,42 @@ void test_pill_height_ignores_appear_scale() {
     expect(stacked == 32.0f, "stack scale still sizes the pill");
 }
 
+void test_menu_entrance_fades() {
+    expect(galaxy::main_menu::press_start_end_sha_alpha_at_frame(0.0f) == 1.0f, "press start end begins opaque");
+    expect(galaxy::main_menu::press_start_end_sha_alpha_at_frame(static_cast<float>(galaxy::main_menu::kPressStartEndFrameCount)) == 0.0f,
+           "press start end finishes transparent");
+    expect(galaxy::main_menu::title_logo_glow_entrance_alpha(0.0f) == 0.0f, "logo glow entrance starts invisible");
+    expect(galaxy::main_menu::title_logo_glow_entrance_alpha(1.0f) == 1.0f, "logo glow entrance ends full");
+    expect(galaxy::main_menu::menu_button_fade_alpha(0) == 0.0f, "buttons start transparent");
+    expect(galaxy::main_menu::menu_button_fade_alpha(galaxy::main_menu::kMenuButtonFadeFrames) == 1.0f, "buttons finish opaque");
+    expect(galaxy::main_menu::menu_uniform_fade_alpha(galaxy::main_menu::kMenuUniformFadeFrames) == 1.0f, "uniform fade finishes opaque");
+
+    const galaxy::main_menu::EntranceVisuals first =
+        galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::FirstFromTitle, 0);
+    expect(first.active && first.button_alpha == 0.0f && first.logo_glow_alpha == 0.0f, "first title entry starts faded");
+    const galaxy::main_menu::EntranceVisuals first_done =
+        galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::FirstFromTitle, galaxy::main_menu::kPressStartEndFrameCount);
+    expect(!first_done.active && first_done.button_alpha == 1.0f && first_done.logo_glow_alpha == 1.0f, "first title entry completes");
+
+    const galaxy::main_menu::EntranceVisuals returning =
+        galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::ReturnFromFileSelect, 0);
+    expect(returning.active && returning.uniform_alpha == 0.0f, "file select return fades in together");
+    const galaxy::main_menu::EntranceVisuals returning_done = galaxy::main_menu::menu_entrance_visuals(
+        galaxy::main_menu::MenuEntrance::ReturnFromFileSelect, galaxy::main_menu::kMenuUniformFadeFrames);
+    expect(!returning_done.active && returning_done.uniform_alpha == 1.0f, "file select return completes");
+    expect(!galaxy::main_menu::menu_entrance_visuals(galaxy::main_menu::MenuEntrance::None, 0).active, "no entrance is idle");
+}
+
+void test_menu_focus_restore() {
+    expect(galaxy::main_menu::menu_focus_after_appear(true, galaxy::main_menu::MenuButton::Settings) == galaxy::main_menu::MenuButton::Play,
+           "appear resets focus to play when asked");
+    expect(galaxy::main_menu::menu_focus_after_appear(false, galaxy::main_menu::MenuButton::Settings) ==
+               galaxy::main_menu::MenuButton::Settings,
+           "appear keeps settings focus when returning from settings");
+    expect(galaxy::main_menu::menu_focus_after_appear(false, galaxy::main_menu::MenuButton::Quit) == galaxy::main_menu::MenuButton::Quit,
+           "appear keeps quit focus after quit modal");
+}
+
 void test_logo_1440p_pixel_margins() {
     // Map layout lines to 2560×1440 pixels (456 lines tall, +Y up from centre).
     // Measured menu pills are taller than the layout-file midpoint used in other tests.
@@ -477,6 +513,8 @@ int main() {
         test_github_corner_on_display_shapes();
         test_screen_layout_idempotent_appear_cycles();
         test_pill_height_ignores_appear_scale();
+        test_menu_entrance_fades();
+        test_menu_focus_restore();
         test_report_issue_url();
         test_star_pointer_mode_for_mouse_menu();
         std::cout << "main_menu_tests ok\n";

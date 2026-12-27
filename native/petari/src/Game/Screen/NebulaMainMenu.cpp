@@ -386,6 +386,15 @@ namespace {
         MR::convertLayoutPosToScreenPos(&screen, Vec2f(layoutX, layoutY));
         NebulaMenuFocus::offerTarget(pKey, screen);
     }
+
+    void applyLogoGlow(LayoutActor* pLogo, const f32 alpha) {
+        if (pLogo == nullptr) {
+            return;
+        }
+        MR::setPaneAlphaFloat(pLogo, "PicFlash", alpha);
+        MR::setPaneAlphaFloat(pLogo, "PicBloomA", alpha);
+        MR::setPaneAlphaFloat(pLogo, "PicBloomB", alpha);
+    }
 };  // namespace
 
 void NebulaMainMenuDetail::LogoLayout::setPlacement(const galaxy::main_menu::VerticalLayout& layout, const bool enabled) {
@@ -412,7 +421,8 @@ NebulaMainMenuScreen::NebulaMainMenuScreen()
     : LayoutActor("NebulaMainMenuScreen", true), mTextKit(nullptr), mButtonKit(nullptr), mRoot(nullptr), mPlay(nullptr), mSettings(nullptr),
       mQuit(nullptr), mGitHub(nullptr), mGitHubFace(nullptr), mGitHubMark(nullptr), mLayout(), mHovered(galaxy::main_menu::MenuButton::Play),
       mFocused(galaxy::main_menu::MenuButton::Play), mDecided(galaxy::main_menu::MenuButton::Play), mPrevHovered(galaxy::main_menu::MenuButton::Play),
-      mGitHubHighlight(0.0f), mPillWidth(galaxy::main_menu::kPillMinWidth), mBuilt(false), mHasHover(false), mHasFocus(false), mHasDecide(false) {
+      mGitHubHighlight(0.0f), mPillWidth(galaxy::main_menu::kPillMinWidth), mBuilt(false), mHasHover(false), mHasFocus(false), mHasDecide(false),
+      mScreenAlpha(1.0f) {
     lumacore::setClass(this, lumacore::kClassId< NebulaMainMenuScreen >);
 }
 
@@ -577,8 +587,16 @@ void NebulaMainMenuScreen::showScreen() {
 void NebulaMainMenuScreen::hideScreen() {
     mHasDecide = false;
     mHasHover = false;
+    mScreenAlpha = 1.0f;
     if (!MR::isDead(this)) {
         kill();
+    }
+}
+
+void NebulaMainMenuScreen::setScreenAlpha(const f32 alpha) {
+    mScreenAlpha = alpha;
+    if (mBuilt && mRoot != nullptr) {
+        mRoot->SetAlpha(alpha);
     }
 }
 
@@ -695,8 +713,8 @@ void NebulaMainMenuScreen::control() {
 
 NebulaMainMenu::NebulaMainMenu()
     : mOwner(nullptr), mLogo(nullptr), mScreen(nullptr), mFocused(galaxy::main_menu::MenuButton::Play), mPendingAction(Action::None), mActive(false),
-      mMeasuredLogoArtHeight(0.0f), mMeasuredLogoArtCenterY(0.0f), mMeasuredCopyrightHeight(0.0f), mCopyrightAuthoredScaleX(1.0f),
-      mCopyrightAuthoredScaleY(1.0f), mCopyrightAuthoredSaved(false), mScreenLayout() {}
+      mEntrance(galaxy::main_menu::MenuEntrance::None), mEntranceFrame(0), mMeasuredLogoArtHeight(0.0f), mMeasuredLogoArtCenterY(0.0f),
+      mMeasuredCopyrightHeight(0.0f), mCopyrightAuthoredScaleX(1.0f), mCopyrightAuthoredScaleY(1.0f), mCopyrightAuthoredSaved(false), mScreenLayout() {}
 
 NebulaMainMenu::~NebulaMainMenu() {
     kill();
@@ -812,22 +830,82 @@ void NebulaMainMenu::applyTitleLogoPlacement() {
     }
 }
 
-void NebulaMainMenu::appear(const bool resetFocusToPlay) {
+void NebulaMainMenu::finishEntrance() {
+    if (mEntrance == galaxy::main_menu::MenuEntrance::None) {
+        return;
+    }
+    mEntrance = galaxy::main_menu::MenuEntrance::None;
+    mEntranceFrame = 0;
+    if (mLogo != nullptr) {
+        MR::startAnim(mLogo, "Appear", 0);
+        MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+        MR::setLayoutAlphaFloat(mLogo, 1.0f);
+        applyLogoGlow(mLogo, 1.0f);
+        mLogo->calcAnim();
+    }
+    if (mScreen != nullptr) {
+        mScreen->setScreenAlpha(1.0f);
+    }
+}
+
+void NebulaMainMenu::stepEntrance() {
+    if (mEntrance == galaxy::main_menu::MenuEntrance::None) {
+        return;
+    }
+    const galaxy::main_menu::EntranceVisuals visuals = galaxy::main_menu::menu_entrance_visuals(mEntrance, mEntranceFrame);
+    if (mScreen != nullptr) {
+        const f32 buttonAlpha = mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect ? visuals.uniform_alpha : visuals.button_alpha;
+        mScreen->setScreenAlpha(buttonAlpha);
+    }
+    if (mLogo != nullptr) {
+        if (mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect) {
+            MR::setLayoutAlphaFloat(mLogo, visuals.uniform_alpha);
+        } else {
+            MR::setLayoutAlphaFloat(mLogo, 1.0f);
+            applyLogoGlow(mLogo, visuals.logo_glow_alpha);
+            if (MR::isAnimStopped(mLogo, 0)) {
+                MR::startAnim(mLogo, "Appear", 0);
+                MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+            }
+        }
+    }
+    if (!visuals.active) {
+        finishEntrance();
+        return;
+    }
+    mEntranceFrame++;
+}
+
+void NebulaMainMenu::appear(const galaxy::main_menu::MenuEntrance entrance, const bool resetFocusToPlay) {
     mActive = true;
     mPendingAction = Action::None;
-    if (resetFocusToPlay) {
-        mFocused = galaxy::main_menu::MenuButton::Play;
-    }
+    mEntrance = entrance;
+    mEntranceFrame = 0;
+    mFocused = galaxy::main_menu::menu_focus_after_appear(resetFocusToPlay, mFocused);
     refreshPlayLabelText();
     mLogo->appear();
     MR::startAnim(mLogo, "Appear", 0);
-    MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+    if (mEntrance == galaxy::main_menu::MenuEntrance::FirstFromTitle) {
+        applyLogoGlow(mLogo, 0.0f);
+        MR::setLayoutAlphaFloat(mLogo, 1.0f);
+    } else {
+        MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+        MR::setLayoutAlphaFloat(mLogo, mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect ? 0.0f : 1.0f);
+        applyLogoGlow(mLogo, 1.0f);
+    }
     mLogo->calcAnim();
     layoutAll();
     if (mScreen != nullptr) {
         mScreen->showScreen();
         mScreen->setLayout(mScreenLayout);
+        if (mEntrance == galaxy::main_menu::MenuEntrance::FirstFromTitle ||
+            mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect) {
+            mScreen->setScreenAlpha(0.0f);
+        } else {
+            mScreen->setScreenAlpha(1.0f);
+        }
     }
+    stepEntrance();
     focusButton(mFocused);
 }
 
@@ -842,6 +920,7 @@ void NebulaMainMenu::restoreFocus() {
 }
 
 void NebulaMainMenu::disappear() {
+    finishEntrance();
     mActive = false;
     mLogo->setPlacement(mScreenLayout.vertical, false);
     mLogo->kill();
@@ -890,17 +969,22 @@ void NebulaMainMenu::update(FileSelector* pOwner) {
     if (!mActive || mScreen == nullptr) {
         return;
     }
+    stepEntrance();
     mScreen->offerFocus();
     applyPadNavigation();
     galaxy::main_menu::MenuButton decided = galaxy::main_menu::MenuButton::Play;
     if (!mScreen->takeDecided(&decided)) {
         return;
     }
+    if (mEntrance != galaxy::main_menu::MenuEntrance::None) {
+        finishEntrance();
+    }
     switch (decided) {
     case galaxy::main_menu::MenuButton::Play:
         mPendingAction = Action::Play;
         break;
     case galaxy::main_menu::MenuButton::Settings:
+        mFocused = galaxy::main_menu::MenuButton::Settings;
         mPendingAction = Action::Settings;
         break;
     case galaxy::main_menu::MenuButton::Quit:

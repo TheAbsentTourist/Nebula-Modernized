@@ -142,7 +142,8 @@ namespace NrvFileSelector {
 FileSelector::FileSelector(const char* pName)
     : LiveActor(pName), mCameraController(), mSky(), mItems(), mOperationButton(), mBackButton(), mBrosButton(), mInfoMessage(), mSysInfoWindow(),
       mSelectedItem(), mDecidedItem(), mPointedItem(), mPointCandidate(), mUserFile(), mIsCompleteFile(), mTitle(), mMainMenu(),
-      mQuitFromMainMenu(false), mSkipMainMenuPrepareStep(false), mMainMenuSettingsFrames(-1), mMiiSelect(), mMiiId(new Mii::Id()), mManual(),
+      mQuitFromMainMenu(false), mSkipMainMenuPrepareStep(false), mMainMenuEntrance(0u), mMainMenuSettingsFrames(-1), mMiiSelect(),
+      mMiiId(new Mii::Id()), mManual(),
       mIsMiiSelectStartFirst(),
       mBgmState(), mSelectEffect()
       ,
@@ -1081,6 +1082,7 @@ void FileSelector::exeTitle() {
         return;
     }
 
+    mMainMenuEntrance = static_cast< u8 >(galaxy::main_menu::MenuEntrance::FirstFromTitle);
     if (::getMiiFacePartsHolder()->isInitEnd()) {
         if (::getMiiFacePartsHolder()->isError()) {
             setNerve(GET_NERVE(FileSelector, FileSelectorNrvMiiDataError));
@@ -1105,6 +1107,7 @@ void FileSelector::exeReturnToMainMenu() {
     }
 
     prepareMainMenuView();
+    mMainMenuEntrance = static_cast< u8 >(galaxy::main_menu::MenuEntrance::ReturnFromFileSelect);
     mSkipMainMenuPrepareStep = true;
     setNerve(GET_NERVE(FileSelector, FileSelectorNrvMainMenu));
 }
@@ -1120,7 +1123,8 @@ void FileSelector::exeMainMenu() {
             MR::resetCameraMan();
             MR::startStageBGM("MBGM_FILE_SELECT", false);
         }
-        mMainMenu->appear(true);
+        mMainMenu->appear(static_cast< galaxy::main_menu::MenuEntrance >(mMainMenuEntrance), true);
+        mMainMenuEntrance = static_cast< u8 >(galaxy::main_menu::MenuEntrance::None);
     } else if (mMainMenu != nullptr && mMainMenu->isActive()) {
         mMainMenu->syncLayout();
     }
@@ -1162,7 +1166,7 @@ bool FileSelector::updateMainMenuQuit() {
     const bool fromMainMenu = mQuitFromMainMenu;
     const bool holding = updateQuitQuestionModal();
     if (!holding && fromMainMenu && mMainMenu != nullptr && !mMainMenu->isActive()) {
-        mMainMenu->appear(false);
+        mMainMenu->appear(galaxy::main_menu::MenuEntrance::None, false);
     }
     return holding;
 }
