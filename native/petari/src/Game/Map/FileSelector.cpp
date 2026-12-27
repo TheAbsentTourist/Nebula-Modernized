@@ -8,6 +8,7 @@
 #include "Game/Map/FileSelectItemDelegator.hpp"
 #include "Game/Map/FileSelectSky.hpp"
 #include "Game/Map/NebulaFileSelectRing.hpp"
+#include <galaxy/file_select_ring.h>
 #include "Game/NPC/MiiFacePartsHolder.hpp"
 #include "Game/Scene/SceneFunction.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
@@ -282,7 +283,13 @@ void FileSelector::control() {
     for (int i = 0; i < mItems->getObjNum(); i++) {
         LiveActor* pActor = mItems->getActor(i);
         Vec3f& rPosition = pActor->mPosition;
-        rPosition = mItemPositions[i] * 0.05f + rPosition * 0.95f;
+        const Vec3f& rTarget = mItemPositions[i];
+        if (farRingCamera) {
+            galaxy::file_select_ring::ring_blend_and_clamp_item_position(rTarget.x, rTarget.y, rTarget.z, rPosition.x, rPosition.y,
+                                                                          rPosition.z);
+        } else {
+            rPosition = rTarget * galaxy::file_select_ring::kRingItemBlendTowardTarget + rPosition * galaxy::file_select_ring::kRingItemBlendKeepPrevious;
+        }
     }
 
     Vec3f* pEffectPosition;
