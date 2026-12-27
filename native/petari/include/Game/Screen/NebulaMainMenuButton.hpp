@@ -42,10 +42,12 @@ private:
     void layOutPill(f32 labelWidth, f32 scale);
     void layoutGitHubChrome(f32 diameter);
     void hideLabel();
+    void updateGitHubHighlight();
 
     ButtonPaneController* mButton;
     Ui::Picture* mCircleFace;
     Ui::Picture* mGitHubMark;
     Kind mKind;
     bool mIsDecided;
+    f32 mGitHubHighlight;
 };

@@ -17,7 +17,9 @@ using galaxy::file_select_ring::shortest_slot_delta;
 using galaxy::file_select_ring::slot_azimuth_rad;
 using galaxy::file_select_ring::slot_radius_in_xz;
 using galaxy::file_select_ring::slot_screen_x;
-using galaxy::file_select_ring::animation_end_focus_animated;
+using galaxy::file_select_ring::animation_end_focus_shortest;
+using galaxy::file_select_ring::canonicalize_resting_focus;
+using galaxy::file_select_ring::directional_focus_target;
 using galaxy::file_select_ring::normalize_animated_focus;
 using galaxy::file_select_ring::round_to_int;
 using galaxy::file_select_ring::focus_slot_from_animated;
@@ -160,22 +162,47 @@ void test_focus_slot_from_animated_negative_and_overflow() {
 void test_animation_end_focus_short_path() {
     const int count = 6;
     const float start0 = 0.0f;
-    const int endTo5 = animation_end_focus_animated(start0, 5, count);
-    expect(endTo5 - round_to_int(start0) == -1, "0 toward 5 animates -1 step not +5");
-    expect(normalize_animated_focus(static_cast<float>(endTo5), count) == 5.0f, "resting after -1 is slot 5");
+    const float endTo5 = animation_end_focus_shortest(start0, 5, count);
+    expect(round_to_int(endTo5) - round_to_int(start0) == -1, "0 toward 5 animates -1 step not +5");
+    expect(normalize_animated_focus(endTo5, count) == 5.0f, "resting after -1 is slot 5");
 
     const float start5 = 5.0f;
-    const int endTo0 = animation_end_focus_animated(start5, 0, count);
-    expect(endTo0 - round_to_int(start5) == 1, "5 toward 0 animates +1 step not -5");
-    expect(normalize_animated_focus(static_cast<float>(endTo0), count) == 0.0f, "resting after +1 from 5 is slot 0");
+    const float endTo0 = animation_end_focus_shortest(start5, 0, count);
+    expect(round_to_int(endTo0) - round_to_int(start5) == 1, "5 toward 0 animates +1 step not -5");
+    expect(normalize_animated_focus(endTo0, count) == 0.0f, "resting after +1 from 5 is slot 0");
 }
 
 void test_animation_end_focus_mid_flight() {
     const int count = 6;
-    expect(animation_end_focus_animated(0.35f, 2, count) == 2, "mid-flight 0.35 toward 2 ends at 2");
-    expect(animation_end_focus_animated(0.35f, 5, count) == -1, "mid-flight 0.35 toward 5 uses short path -1");
-    expect(animation_end_focus_animated(-0.6f, 0, count) == 0, "negative focus toward 0 lands at 0");
-    expect(animation_end_focus_animated(2.0f, 5, count) == 5, "idle at 2 toward 5 uses +3 steps to animated 5");
+    near(animation_end_focus_shortest(0.35f, 2, count), 2.0f, 0.001f, "mid-flight 0.35 toward 2 ends at 2");
+    near(animation_end_focus_shortest(0.35f, 5, count), -1.0f, 0.001f, "mid-flight 0.35 toward 5 uses short path -1");
+    near(animation_end_focus_shortest(-0.6f, 0, count), 0.0f, 0.001f, "negative focus toward 0 lands at 0");
+    near(animation_end_focus_shortest(2.0f, 5, count), 5.0f, 0.001f, "idle at 2 toward 5 uses +3 steps to animated 5");
+}
+
+void test_directional_focus_keeps_spinning_left() {
+    const int count = 6;
+    float target = 0.0f;
+    for (int i = 0; i < 5; ++i) {
+        target = directional_focus_target(target, -1);
+    }
+    expect(target == -5.0f, "five left presses accumulate -5 on the unwrapped target");
+    expect(focus_slot_from_animated(target, count) == 1, "unwrapped -5 places slot 2 at the bottom");
+    const float continued = directional_focus_target(target, -1);
+    expect(continued == -6.0f, "a sixth left press continues to -6 instead of reversing");
+    expect(focus_slot_from_animated(continued, count) == 0, "unwrapped -6 places slot 1 at the bottom");
+
+    float spinning = -1.0f;
+    spinning = directional_focus_target(spinning, -1);
+    expect(spinning == -2.0f, "left while already targeting -1 advances to -2, not the +5 shortcut");
+    near(animation_end_focus_shortest(0.35f, 5, count), -1.0f, 0.001f, "pointer pick still uses shortest path");
+}
+
+void test_canonicalize_resting_focus() {
+    const int count = 6;
+    near(canonicalize_resting_focus(-1.0f, count), 5.0f, 0.001f, "rest at -1 becomes 5");
+    near(canonicalize_resting_focus(6.0f, count), 0.0f, 0.001f, "rest at 6 becomes 0");
+    near(canonicalize_resting_focus(2.25f, count), 2.25f, 0.001f, "in-range fractional focus is unchanged");
 }
 
 }  // namespace
@@ -194,6 +221,8 @@ int main() {
         test_focus_slot_from_animated_negative_and_overflow();
         test_animation_end_focus_short_path();
         test_animation_end_focus_mid_flight();
+        test_directional_focus_keeps_spinning_left();
+        test_canonicalize_resting_focus();
         std::cout << "galaxy_file_select_ring_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {
