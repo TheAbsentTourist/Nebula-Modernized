@@ -20,6 +20,26 @@ namespace {
 
 int main() {
     using namespace NebulaModsPage;
+    // Inspector lane vs MODS clip (drawMenu): columns span the full content band; the list clip must not use mListRight on the MODS page.
+    {
+        const float padX = 21.0f;
+        const float panelW = 600.0f;
+        const float left = -panelW * 0.5f + padX;
+        const float right = panelW * 0.5f - padX;
+        const float content = right - left;
+        const float inspectorW = content * 0.38f;
+        const float inspectorGap = 12.0f;
+        const float listRight = right - inspectorW - inspectorGap;
+        const float modsGap = 26.0f;
+        const Columns cols = columns(left, right, modsGap);
+        expect(listRight > cols.left[1] && listRight < cols.right(1),
+               "the inspector list edge falls inside the enabled mods column", content, 0);
+        expect(listClipRight(true, listRight, right, false) < cols.right(1),
+               "a settings list clip for the inspector lane slices the enabled column", content, 0);
+        expect(listClipRight(true, listRight, right, true) >= cols.right(1),
+               "the MODS page list clip reaches the enabled column's right edge", content, 0);
+        expect(cols.right(0) + modsGap <= cols.left[1] + 0.01f, "the off and enabled columns share only the gap", content, 0);
+    }
     // The menu's own sizes (NebulaSettingsMenu.cpp): a button 30 high, 8 between rows, a mod 40, the frame's pads 10.
     const float button = 30.0f;
     const float rowGap = 8.0f;

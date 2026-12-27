@@ -5654,9 +5654,10 @@ f32 NebulaSettingsScreen::modButtonY(s32 i) const {
 // titles, each list scrolled to the selection, the mod picked up or dragged lifted from its place (a line where it
 // would land), and the buttons under the lists sharing the window's width.
 void NebulaSettingsScreen::placeMods(const NebulaSettingsView& rView) {
-    mModWidth = (mRight - mLeft - cModsGap) * 0.5f;
-    mModLeft[0] = mLeft;
-    mModLeft[1] = mRight - mModWidth;
+    const NebulaModsPage::Columns modCols = NebulaModsPage::columns(mLeft, mRight, cModsGap);
+    mModWidth = modCols.width;
+    mModLeft[0] = modCols.left[0];
+    mModLeft[1] = modCols.left[1];
     // A line over both lists that is in neither (a safe start's notice): across the window in lines that fit, the lists
     // under it.
     bool notice = false;
@@ -7129,7 +7130,8 @@ void NebulaSettingsScreen::drawMenu() const {
     draw();
     mList->SetVisible(true);
     if (!mHome && mPage->IsVisible()) {
-        const f32 listClipRight = mInspectorActive ? mListRight + 10.0f : mRight + 18.0f;
+        const f32 listClipRight =
+            NebulaModsPage::listClipRight(mInspectorActive, mListRight, mRight, hasModLists(mShown));
         drawClipped(mList, getLayoutManager()->mDrawInfo, mLeft - 4.0f, listClipRight, mClipTop, mClipBottom);
     }
     if (asking) {
