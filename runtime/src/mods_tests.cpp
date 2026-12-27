@@ -1350,8 +1350,8 @@ bool texture_names() {
         const std::vector<galaxy::mods::ModInfo> scanned = galaxy::mods::scan_mods();
         const auto hd_pack =
             std::find_if(scanned.begin(), scanned.end(), [](const galaxy::mods::ModInfo& m) { return m.id == "HD Pack"; });
-        ok &= expect(hd_pack != scanned.end() && hd_pack->textures && !hd_pack->loose && hd_pack->game_textures == 2u,
-                     "root layout and model pictures are a texture pack, not loose files");
+        ok &= expect(hd_pack != scanned.end() && hd_pack->textures && hd_pack->loose && hd_pack->game_textures == 2u,
+                     "root layout and model pictures are textures; a non-image root file keeps loose set");
         const galaxy::assets::AssetStore store;
         const galaxy::mods::ModPlan plan = galaxy::mods::plan_mod_changes(store, "RMGE01", "UsEnglish", scanned);
         ok &= expect(std::none_of(plan.notes.begin(), plan.notes.end(), [](const std::string& n) {
