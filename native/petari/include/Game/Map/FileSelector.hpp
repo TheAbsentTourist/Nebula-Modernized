@@ -188,6 +188,7 @@ public:
     NebulaMainMenu* mMainMenu;
     bool mQuitFromMainMenu;
     bool mSkipMainMenuPrepareStep;
+    u8 mMainMenuEntrance;
     s32 mMainMenuSettingsFrames;
     MiiSelect* mMiiSelect;
     MiiConfirmIcon* mMiiConfirmIcon;

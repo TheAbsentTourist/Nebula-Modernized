@@ -432,6 +432,94 @@ struct ScreenLayout {
     return out;
 }
 
+// Main Menu entrance after title (first visit), returning from file select, or no fade (settings / quit).
+enum class MenuEntrance : std::uint8_t {
+    None = 0,
+    FirstFromTitle = 1,
+    ReturnFromFileSelect = 2,
+};
+
+// PressStart layout, "End" animation length (frames at rate 1.0). ShaStart alpha fades out as 1 - (t^3).
+inline constexpr std::int32_t kPressStartEndFrameCount = 25;
+inline constexpr std::int32_t kMenuButtonFadeFrames = 22;
+inline constexpr std::int32_t kMenuUniformFadeFrames = 24;
+
+[[nodiscard]] inline float press_start_end_sha_alpha_at_frame(float frame) noexcept {
+    if (frame <= 0.0f) {
+        return 1.0f;
+    }
+    if (frame >= static_cast<float>(kPressStartEndFrameCount)) {
+        return 0.0f;
+    }
+    const float t = frame / static_cast<float>(kPressStartEndFrameCount);
+    return 1.0f - t * t * t;
+}
+
+// Reverse of PressStart.End glow fade-out: progress 0 → invisible, 1 → full ShaStart strength.
+[[nodiscard]] inline float title_logo_glow_entrance_alpha(float entrance_progress) noexcept {
+    const float clamped = entrance_progress <= 0.0f ? 0.0f : (entrance_progress >= 1.0f ? 1.0f : entrance_progress);
+    const float end_frame = (1.0f - clamped) * static_cast<float>(kPressStartEndFrameCount);
+    return press_start_end_sha_alpha_at_frame(end_frame);
+}
+
+[[nodiscard]] inline float menu_button_fade_alpha(std::int32_t frame) noexcept {
+    if (frame <= 0) {
+        return 0.0f;
+    }
+    if (frame >= kMenuButtonFadeFrames) {
+        return 1.0f;
+    }
+    const float t = static_cast<float>(frame) / static_cast<float>(kMenuButtonFadeFrames);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+[[nodiscard]] inline float menu_uniform_fade_alpha(std::int32_t frame) noexcept {
+    if (frame <= 0) {
+        return 0.0f;
+    }
+    if (frame >= kMenuUniformFadeFrames) {
+        return 1.0f;
+    }
+    const float t = static_cast<float>(frame) / static_cast<float>(kMenuUniformFadeFrames);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+struct EntranceVisuals {
+    float button_alpha = 1.0f;
+    float logo_glow_alpha = 1.0f;
+    float uniform_alpha = 1.0f;
+    bool active = false;
+};
+
+[[nodiscard]] inline EntranceVisuals menu_entrance_visuals(MenuEntrance kind, std::int32_t frame) noexcept {
+    EntranceVisuals out{};
+    switch (kind) {
+    case MenuEntrance::None:
+        return out;
+    case MenuEntrance::FirstFromTitle:
+        out.active = frame < kMenuButtonFadeFrames || frame < kPressStartEndFrameCount;
+        out.button_alpha = menu_button_fade_alpha(frame);
+        out.logo_glow_alpha = title_logo_glow_entrance_alpha(
+            static_cast<float>(frame) / static_cast<float>(kPressStartEndFrameCount));
+        out.uniform_alpha = 1.0f;
+        if (frame >= kMenuButtonFadeFrames && frame >= kPressStartEndFrameCount) {
+            out.active = false;
+        }
+        return out;
+    case MenuEntrance::ReturnFromFileSelect:
+        out.uniform_alpha = menu_uniform_fade_alpha(frame);
+        out.button_alpha = out.uniform_alpha;
+        out.logo_glow_alpha = out.uniform_alpha;
+        out.active = frame < kMenuUniformFadeFrames;
+        return out;
+    }
+    return out;
+}
+
+[[nodiscard]] inline MenuButton menu_focus_after_appear(bool reset_focus_to_play, MenuButton focused_before) noexcept {
+    return reset_focus_to_play ? MenuButton::Play : focused_before;
+}
+
 [[nodiscard]] inline bool screen_layout_equal(const ScreenLayout& a, const ScreenLayout& b) noexcept {
     return a.vertical.play_center_y == b.vertical.play_center_y && a.vertical.settings_center_y == b.vertical.settings_center_y &&
            a.vertical.quit_center_y == b.vertical.quit_center_y && a.vertical.logo_center_y == b.vertical.logo_center_y &&
