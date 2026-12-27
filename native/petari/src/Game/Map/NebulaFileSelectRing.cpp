@@ -120,18 +120,6 @@ namespace {
         sRing.mAnimStepsLeft = 0;
     }
 
-    FileSelectItem* itemForFocusKey(FileSelector* pSelector, const void* pKey) {
-        if (pSelector->mItems == nullptr || pKey == nullptr) {
-            return nullptr;
-        }
-        for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
-            FileSelectItem* pItem = static_cast< FileSelectItem* >(pSelector->mItems->getActor(i));
-            if (pItem == pKey) {
-                return pItem;
-            }
-        }
-        return nullptr;
-    }
 }  // namespace
 
 namespace NebulaFileSelectRing {
