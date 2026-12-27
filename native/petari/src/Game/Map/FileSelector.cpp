@@ -1095,7 +1095,7 @@ void FileSelector::exeTitle() {
 void FileSelector::exeReturnToMainMenu() {
     if (MR::isFirstStep(this)) {
         MR::deactivateDefaultGameLayout();
-        MR::startStarPointerModeTitle(this);
+        MR::startStarPointerModeFileSelect(this);
         MR::resetCameraMan();
         MR::startStageBGM("MBGM_FILE_SELECT", false);
     }
@@ -1116,7 +1116,7 @@ void FileSelector::exeMainMenu() {
         } else {
             prepareMainMenuView();
             MR::deactivateDefaultGameLayout();
-            MR::startStarPointerModeTitle(this);
+            MR::startStarPointerModeFileSelect(this);
             MR::resetCameraMan();
             MR::startStageBGM("MBGM_FILE_SELECT", false);
         }
