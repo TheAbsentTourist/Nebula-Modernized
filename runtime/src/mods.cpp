@@ -575,10 +575,20 @@ void convert_dolphin_textures(const fs::path& textures, const std::string& id) {
     for (const std::string& file : done.failed) std::fprintf(stderr, "[mods] %s: not converted: %s\n", id.c_str(), file.c_str());
 }
 
-// A texture pack without a textures/ folder, within a few folders of `dir`: a tex1_ file, a game folder (RMGE01, RMG)
-// or a converted pack's .dolphin/ folder.
+// A root-level pack replacement (.png/.dds), not a Dolphin name or a mod note beside the pack.
+bool is_pack_root_image(const fs::path& file) {
+    if (mod_note(file)) return false;
+    const std::string stem = lower(utf8_name(file.stem()));
+    if (stem.starts_with("tex1_")) return false;
+    const std::string extension = lower(utf8_name(file.extension()));
+    return extension == ".png" || extension == ".dds";
+}
+
+// A texture pack without a textures/ folder: a tex1_ file, a game folder (RMGE01, RMG), a converted pack's .dolphin/
+// folder, or replacement pictures (.png/.dds) in the tree.
 bool has_pack_textures(const fs::path& dir) {
     std::error_code error;
+    bool images = false;
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, error);
          !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
         if (it.depth() > 4) {
@@ -591,9 +601,11 @@ bool has_pack_textures(const fs::path& dir) {
             if (name == ".dolphin" || name == "rmg" || (name.size() == 6u && name.starts_with("rmg"))) return true;
             continue;
         }
+        if (!it->is_regular_file(kind)) continue;
         if (name.starts_with("tex1_") && (name.ends_with(".png") || name.ends_with(".dds"))) return true;
+        if (!images && is_pack_root_image(it->path())) images = true;
     }
-    return false;
+    return images;
 }
 
 // A string field of a resource pack's manifest.json ("name": "..."); a small reading, enough for its flat fields.
@@ -804,16 +816,19 @@ ModLayout layout_of(const fs::path& mod) {
     if (std::optional<fs::path> textures = child_any_case(mod, "textures", true)) layout.textures = *textures;
     if (std::optional<fs::path> movies = child_any_case(mod, "movies", true)) layout.movies = *movies;
     if (layout.xmls.empty() && layout.files_root.empty()) {
+        // A converted Dolphin pack may keep layout/UI pictures at the pack's root beside model folders; they are
+        // replacements by texture name, not loose disc files matched by find_names.
+        const bool pack = has_pack_textures(mod);
+        if (layout.textures.empty() && pack) layout.textures = mod;
         // Loose files beside nothing else: each goes where the disc has a file of its name.
         for (const auto& entry : entries_of(mod, &layout.unreadable)) {
-            if (entry.is_regular_file(error) && !mod_note(entry.path()) &&
-                !lower(utf8_name(entry.path())).starts_with("tex1_")) {
-                layout.loose.push_back(entry.path());
-            }
+            if (!entry.is_regular_file(error)) continue;
+            if (mod_note(entry.path())) continue;
+            if (lower(utf8_name(entry.path())).starts_with("tex1_")) continue;
+            if (pack && is_pack_root_image(entry.path())) continue;
+            layout.loose.push_back(entry.path());
         }
         std::sort(layout.loose.begin(), layout.loose.end());
-        // A texture pack without a textures/ folder (its RMGE01 or RMG folder, or tex1_ files themselves).
-        if (layout.textures.empty() && layout.loose.empty() && has_pack_textures(mod)) layout.textures = mod;
     }
     return layout;
 }
