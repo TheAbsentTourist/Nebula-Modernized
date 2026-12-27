@@ -35,4 +35,31 @@ namespace NebulaModsPage {
         out = out < 0.0f ? 0.0f : out;
         return out > over ? over : out;
     }
+
+    // The MODS page's two side-by-side lists in the settings content band (`left` .. `right`), with `gap` between them.
+    struct Columns {
+        float width;
+        float left[2];
+        float right(int list) const { return left[list] + width; }
+    };
+
+    inline Columns columns(float left, float right, float gap) {
+        Columns out;
+        const float span = right - left;
+        out.width = (span - gap) * 0.5f;
+        out.left[0] = left;
+        out.left[1] = right - out.width;
+        return out;
+    }
+
+    // Settings list draw clip (NebulaSettingsScreen::drawMenu): other pages leave the inspector lane when it is active;
+    // the MODS page uses the full content width because the inspector is hidden there.
+    inline float listClipRight(bool inspectorActive, float listRight, float contentRight, bool modPage) {
+        constexpr float kListPad = 18.0f;
+        constexpr float kInspectorPad = 10.0f;
+        if (modPage) {
+            return contentRight + kListPad;
+        }
+        return inspectorActive ? listRight + kInspectorPad : contentRight + kListPad;
+    }
 }  // namespace NebulaModsPage
