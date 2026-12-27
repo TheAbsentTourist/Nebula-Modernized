@@ -284,9 +284,11 @@ void FileSelector::control() {
         LiveActor* pActor = mItems->getActor(i);
         Vec3f& rPosition = pActor->mPosition;
         const Vec3f& rTarget = mItemPositions[i];
-        if (farRingCamera) {
-            galaxy::file_select_ring::ring_blend_and_clamp_item_position(rTarget.x, rTarget.y, rTarget.z, rPosition.x, rPosition.y,
-                                                                          rPosition.z);
+        const bool ringSpinBlend =
+            farRingCamera && (mSelectedItem == nullptr || static_cast< LiveActor* >(mSelectedItem) != pActor);
+        if (ringSpinBlend) {
+            galaxy::file_select_ring::ring_blend_item_position_polar(rTarget.x, rTarget.y, rTarget.z, rPosition.x, rPosition.y,
+                                                                     rPosition.z);
         } else {
             rPosition = rTarget * galaxy::file_select_ring::kRingItemBlendTowardTarget + rPosition * galaxy::file_select_ring::kRingItemBlendKeepPrevious;
         }

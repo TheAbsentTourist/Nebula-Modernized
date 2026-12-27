@@ -128,6 +128,116 @@ inline float slot_radius_in_xz(float x, float z) noexcept {
     return std::sqrt(x * x + z * z);
 }
 
+// Maximum slot-index lag (animated / target vs visual) before the ring pulls fully to kRingPlaneMinRadius.
+inline constexpr float kRingSpinLagSlotsForFullContraction = 1.0f;
+
+// Scalar ease toward `target` (same per-frame rate as the file-select item XZ/Y blend).
+inline float ease_scalar_toward(float current, float target, float rate) noexcept {
+    return current + (target - current) * rate;
+}
+
+// Spin lag in unwrapped slot space used to drive ring contraction while the visual angle catches up.
+inline float focus_spin_lag_slots(float animated_focus, float visual_focus, float target_focus_unwrapped) noexcept {
+    const float animated_lag = std::fabs(animated_focus - visual_focus);
+    const float target_lag = std::fabs(target_focus_unwrapped - visual_focus);
+    return animated_lag > target_lag ? animated_lag : target_lag;
+}
+
+// Target XZ radius from spin lag; rests at kRingPlaneRadius when lag is zero.
+inline float ring_radius_for_spin_lag(float lag_slots, int /*slot_count*/) noexcept {
+    float t = lag_slots / kRingSpinLagSlotsForFullContraction;
+    if (t > 1.0f) {
+        t = 1.0f;
+    }
+    if (t < 0.0f) {
+        t = 0.0f;
+    }
+    return kRingPlaneRadius - t * (kRingPlaneRadius - kRingPlaneMinRadius);
+}
+
+// True when directional spins have finished and the visual ring has caught the unwrapped target.
+inline bool ring_focus_fully_settled(float animated_focus, float target_focus_unwrapped, float visual_focus) noexcept {
+    const float animated_err = animated_focus - visual_focus;
+    const float target_err = target_focus_unwrapped - visual_focus;
+    return animated_err < 1.0e-4f && animated_err > -1.0e-4f && target_err < 1.0e-4f && target_err > -1.0e-4f;
+}
+
+// When the wheel has fully settled, shift animated, target, and visual focus by the same whole rotations.
+inline void canonicalize_resting_ring_focus(float& animated_focus, float& target_focus_unwrapped, float& visual_focus,
+                                            int slot_count) noexcept {
+    const float canonical = canonicalize_resting_focus(animated_focus, slot_count);
+    const float spin_shift = canonical - animated_focus;
+    animated_focus = canonical;
+    target_focus_unwrapped = target_focus_unwrapped + spin_shift;
+    visual_focus = visual_focus + spin_shift;
+}
+
+// Unwrapped azimuth (radians) for `slot_index` while the ring spins; increases monotonically with `visual_focus`.
+inline float slot_azimuth_unwrapped_rad(int slot_index, float visual_focus, int slot_count) noexcept {
+    return slot_azimuth_rad(slot_index, visual_focus, slot_count);
+}
+
+// One frame of visual-ring catch-up toward the animated focus and lag-driven radius (far camera ring spin).
+inline void step_visual_ring_focus_and_radius(float& visual_focus, float& visual_radius, float animated_focus,
+                                              float target_focus_unwrapped, int slot_count, bool animating) noexcept {
+    const float visual_goal = animating ? animated_focus : target_focus_unwrapped;
+    visual_focus = ease_scalar_toward(visual_focus, visual_goal, kRingItemBlendTowardTarget);
+    const float lag = focus_spin_lag_slots(animated_focus, visual_focus, target_focus_unwrapped);
+    const float target_radius = ring_radius_for_spin_lag(lag, slot_count);
+    visual_radius = ease_scalar_toward(visual_radius, target_radius, kRingItemBlendTowardTarget);
+    if (!animating && ring_focus_fully_settled(animated_focus, target_focus_unwrapped, visual_focus)) {
+        canonicalize_resting_ring_focus(animated_focus, target_focus_unwrapped, visual_focus, slot_count);
+    }
+}
+
+// Place a ring item in XZ from unwrapped visual focus and eased radius; Y is set separately.
+inline void ring_item_position_from_visual(float radius, float visual_focus, int slot_index, int slot_count, float vertical_y,
+                                           float& x, float& y, float& z) noexcept {
+    const float azimuth = slot_azimuth_unwrapped_rad(slot_index, visual_focus, slot_count);
+    ring_plane_position(radius, azimuth, x, z);
+    y = vertical_y;
+}
+
+// Smooth blend toward a ring layout target without XZ radius clamp (layout already uses polar visual focus).
+inline void ring_blend_item_position(float target_x, float target_y, float target_z, float& position_x, float& position_y,
+                                     float& position_z) noexcept {
+    position_x = target_x * kRingItemBlendTowardTarget + position_x * kRingItemBlendKeepPrevious;
+    position_y = target_y * kRingItemBlendTowardTarget + position_y * kRingItemBlendKeepPrevious;
+    position_z = target_z * kRingItemBlendTowardTarget + position_z * kRingItemBlendKeepPrevious;
+}
+
+// Align a wrapped atan2 azimuth into the same unwrapped branch as `target_azimuth_unwrapped`.
+inline float align_azimuth_to_unwrapped_branch(float azimuth_wrapped, float target_azimuth_unwrapped) noexcept {
+    float aligned = azimuth_wrapped;
+    float branch_delta = aligned - target_azimuth_unwrapped;
+    while (branch_delta > kPi) {
+        aligned -= kTwoPi;
+        branch_delta = aligned - target_azimuth_unwrapped;
+    }
+    while (branch_delta < -kPi) {
+        aligned += kTwoPi;
+        branch_delta = aligned - target_azimuth_unwrapped;
+    }
+    return aligned;
+}
+
+// Far-ring spin blend: Y Cartesian; XZ polar toward a layout target (monotonic when targets move smoothly on the ring).
+inline void ring_blend_item_position_polar(float target_x, float target_y, float target_z, float& position_x,
+                                           float& position_y, float& position_z) noexcept {
+    position_y = target_y * kRingItemBlendTowardTarget + position_y * kRingItemBlendKeepPrevious;
+
+    const float target_radius = slot_radius_in_xz(target_x, target_z);
+    const float position_radius = slot_radius_in_xz(position_x, position_z);
+    const float target_azimuth = std::atan2(target_z, target_x);
+    const float position_azimuth_unwrapped =
+        align_azimuth_to_unwrapped_branch(std::atan2(position_z, position_x), target_azimuth);
+    const float blended_radius =
+        target_radius * kRingItemBlendTowardTarget + position_radius * kRingItemBlendKeepPrevious;
+    const float blended_azimuth =
+        position_azimuth_unwrapped + (target_azimuth - position_azimuth_unwrapped) * kRingItemBlendTowardTarget;
+    ring_plane_position(blended_radius, blended_azimuth, position_x, position_z);
+}
+
 // Raises a blended XZ position to at least kRingPlaneMinRadius from the origin; uses the target direction when radius is ~0.
 inline void ring_clamp_position_radius_in_xz(float target_x, float target_z, float& x, float& z) noexcept {
     float radius = slot_radius_in_xz(x, z);
@@ -150,12 +260,10 @@ inline void ring_clamp_position_radius_in_xz(float target_x, float target_z, flo
     z *= scale;
 }
 
-// Smooth 5% blend toward a ring target, then clamp XZ radius (the blend alone cuts chords inside the 6900 circle while spinning).
+// Deprecated: Cartesian blend plus XZ clamp; breaks monotonic spin when focus lag exceeds half a turn.
 inline void ring_blend_and_clamp_item_position(float target_x, float target_y, float target_z, float& position_x, float& position_y,
                                                float& position_z) noexcept {
-    position_x = target_x * kRingItemBlendTowardTarget + position_x * kRingItemBlendKeepPrevious;
-    position_y = target_y * kRingItemBlendTowardTarget + position_y * kRingItemBlendKeepPrevious;
-    position_z = target_z * kRingItemBlendTowardTarget + position_z * kRingItemBlendKeepPrevious;
+    ring_blend_item_position(target_x, target_y, target_z, position_x, position_y, position_z);
     ring_clamp_position_radius_in_xz(target_x, target_z, position_x, position_z);
 }
 
