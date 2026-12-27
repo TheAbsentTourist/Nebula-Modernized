@@ -10,7 +10,6 @@
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/System/NebulaText.hpp"
 #include "Game/Util/LayoutUtil.hpp"
-#include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
 #include <Game/Ui/Layout.hpp>
@@ -44,6 +43,18 @@ namespace {
 
     void fromUtf8(MR::Text16& rDst, u32 used, const char* pSrc) {
         MR::utf8ToText16(rDst.grow(used, used + MR::utf8ToText16(nullptr, pSrc)) + used, pSrc);
+    }
+
+    void copyBounded(char* pDst, size_t size, const char* pSrc) {
+        if (size == 0) {
+            return;
+        }
+        size_t i = 0;
+        while (i + 1 < size && pSrc[i] != 0) {
+            pDst[i] = pSrc[i];
+            ++i;
+        }
+        pDst[i] = 0;
     }
 };  // namespace
 
@@ -215,7 +226,7 @@ private:
             mPercentShown = percent;
             MR::Text16 outText;
             if (useReadout) {
-                std::snprintf(mReadoutShown, sizeof(mReadoutShown), "%s", pReadout);
+                copyBounded(mReadoutShown, sizeof(mReadoutShown), pReadout);
                 fromUtf8(outText, 0, pReadout);
             } else {
                 mReadoutShown[0] = 0;
