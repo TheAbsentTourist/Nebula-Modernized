@@ -303,7 +303,7 @@ namespace NebulaMenuFocus {
             sHadEntries = true;
             holdCurrent(&sRepeat);
             if (wantsDefaultPadFocus()) {
-                const Entry* const pStart = findLeftmost();
+                const Entry* const pStart = pFocus != nullptr ? pFocus : findLeftmost();
                 if (pStart != nullptr) {
                     sFocus = getKey(*pStart);
                     sActive = true;
