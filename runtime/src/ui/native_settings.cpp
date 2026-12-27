@@ -368,6 +368,33 @@ std::string native_settings_row_text(
 std::recursive_mutex s_native_settings_mutex;
 
 std::atomic<bool> s_native_settings_visible{false};
+std::atomic<bool> s_game_open_guard_armed{false};
+std::atomic<std::uint16_t> s_game_open_guard_hold{0};
+
+void arm_game_open_guard() noexcept {
+    galaxy::input::NativeSettingsGameOpenGuard guard{};
+    galaxy::input::native_settings_game_open_guard_arm(guard, galaxy::host::menu_pad_buttons_snapshot());
+    s_game_open_guard_hold.store(guard.hold, std::memory_order_relaxed);
+    s_game_open_guard_armed.store(guard.armed, std::memory_order_release);
+}
+
+void disarm_game_open_guard() noexcept {
+    s_game_open_guard_armed.store(false, std::memory_order_release);
+    s_game_open_guard_hold.store(0u, std::memory_order_relaxed);
+}
+
+bool game_open_guard_blocks_window_key(std::uintptr_t key) noexcept {
+    galaxy::input::NativeSettingsGameOpenGuard guard{
+        s_game_open_guard_armed.load(std::memory_order_acquire),
+        s_game_open_guard_hold.load(std::memory_order_relaxed)};
+    galaxy::input::native_settings_game_open_guard_poll(guard, galaxy::host::menu_pad_buttons_snapshot());
+    if (!guard.armed) {
+        disarm_game_open_guard();
+        return false;
+    }
+    return galaxy::input::native_settings_game_open_guard_blocks_window_key(guard, key);
+}
+
 galaxy::ui::HomeMenuModel s_home_menu;
 bool handle_home_menu_key(std::uintptr_t key, bool was_down) {
     using galaxy::ui::HomeAction;
@@ -2020,8 +2047,10 @@ void set_native_settings_visible(bool visible) {
         // The renderer check, started with the window (open_game_window); here for a hidden window, which does not.
         (void)renderer_check();
 #endif
+        arm_game_open_guard();
     }
     if (!visible) {
+        disarm_game_open_guard();
         s_preview_erase_confirm.reset();
         ui::benchmark_menu::close();
         if (!galaxy::preview_rec::running()) {
@@ -9292,6 +9321,12 @@ bool native_settings_handle_window_key(
     // Shift+Tab: the page before, as Page Up (every page, Windows and SDL alike).
     if (virtual_key == VK_TAB && galaxy::ui::settings_tab_key_step(virtual_key, shift) < 0) {
         virtual_key = VK_PRIOR;
+    }
+    // File Select's Menu/A can also arrive as a window F1 or Escape while the pad button is
+    // still held. Pad keys use native_settings_pad_key; this path is the keyboard/mapper.
+    if (!was_down && game_open_guard_blocks_window_key(virtual_key)) {
+        s_window_keys_done.fetch_add(1u, std::memory_order_release);
+        return true;
     }
     const bool taken = handle_native_settings_key(virtual_key, was_down);
     s_window_keys_done.fetch_add(1u, std::memory_order_release);

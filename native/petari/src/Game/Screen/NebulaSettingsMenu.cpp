@@ -4819,17 +4819,21 @@ bool NebulaSettingsScreen::readInput(f32* pX, f32* pY) {
     }
     mTouchDown = false;
     mTouchLiftDue = false;
+    mPressed = MR::isPressedJump(PLAYER_1);
+    mHeld = MR::isHeldJump(PLAYER_1);
     if (!MR::isPointerInScreen(PLAYER_1)) {
-        mHeld = false;
         mPointerDown = false;
+        if (mSwallowOpenPointer && !mHeld) {
+            mSwallowOpenPointer = false;
+        }
+        mPressed = false;
+        mHeld = false;
         return false;
     }
     // The player's pointer as StarPointerController maps it to the screen.
     Vec2f pointer;
     MR::getPointerPastPos(&pointer, 0, PLAYER_1);
     toMenu(pointer.x, pointer.y, pX, pY);
-    mPressed = MR::isPressedJump(PLAYER_1);
-    mHeld = MR::isHeldJump(PLAYER_1);
     if (mPressed) {
         mPointerDown = true;
         mPointerDownX = *pX;
@@ -6934,7 +6938,9 @@ void NebulaSettingsScreen::step(const NebulaSettingsView& rView, s32 homeView) {
                 mTouchDown = false;
                 mTouchLiftDue = false;
             }
-            mSwallowOpenPointer = MR::isHeldJump(PLAYER_1);
+            // Arm even when A is already up: the opening click can finish before this appear, and the
+            // star pointer can still sit on Back. Swallow until the confirm is up, including that case.
+            mSwallowOpenPointer = true;
             mPointerDown = false;
             mGlide = 0.0f;
             mModGlide[0] = 0.0f;

@@ -137,6 +137,7 @@ std::atomic<float> g_edr_headroom{1.0f};
 std::mutex g_menu_keys_mutex;
 std::deque<std::uintptr_t> g_menu_keys;
 galaxy::input::NativeSettingsPadState g_menu_pad{};
+std::atomic<std::uint16_t> g_menu_pad_buttons_snapshot{0u};
 std::optional<galaxy::input::DeviceKey> g_capture_device;
 std::optional<galaxy::input::InputSource> g_capture_result;
 std::uint32_t g_capture_previous = 0u;
@@ -1570,6 +1571,7 @@ void pump_events(int timeout_ms) noexcept {
             }
             // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button).
             const std::uint16_t buttons = galaxy::input::settings_pad_buttons(sample.scheme, sample.buttons);
+            galaxy::sdl::g_menu_pad_buttons_snapshot.store(buttons, std::memory_order_relaxed);
             const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
                 g_menu_pad, buttons, sample.axes[0], sample.axes[1],
                 galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
@@ -1580,6 +1582,16 @@ void pump_events(int timeout_ms) noexcept {
                     step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
             }
             break;
+        }
+        bool any_pad = false;
+        for (const galaxy::input::PadSample& sample : state.pads) {
+            if (sample.connected) {
+                any_pad = true;
+                break;
+            }
+        }
+        if (!any_pad) {
+            galaxy::sdl::g_menu_pad_buttons_snapshot.store(0u, std::memory_order_relaxed);
         }
     }
     hold_display_for_pads();
@@ -2155,6 +2167,11 @@ void native_settings_post_keyboard_key(std::uintptr_t virtual_key) noexcept {
     galaxy::sdl::g_menu_keys.push_back(virtual_key | kMenuKeyKeyboard);
 }
 
+void native_settings_pad_hide_held_buttons(const std::uint16_t buttons) noexcept {
+    const std::uint16_t held = buttons != 0u ? buttons : galaxy::sdl::g_menu_pad.previous;
+    galaxy::input::native_settings_pad_hide_held(galaxy::sdl::g_menu_pad, held);
+}
+
 }  // namespace galaxy::render
 
 namespace galaxy::host {
@@ -2192,6 +2209,20 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
         return input::DeviceKey{static_cast<input::ControlScheme>(last - galaxy::sdl::kLastPad), 0u};
     }
     return std::nullopt;
+}
+
+std::uint16_t menu_pad_buttons_snapshot() noexcept {
+    return galaxy::sdl::g_menu_pad_buttons_snapshot.load(std::memory_order_relaxed);
+}
+
+bool pads_drop_injected_window_keys() noexcept {
+    const galaxy::sdl::InputState state = galaxy::sdl::input_state();
+    for (const galaxy::input::PadSample& pad : state.pads) {
+        if (pad.connected) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool menu_controller_led() noexcept {

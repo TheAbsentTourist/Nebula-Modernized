@@ -159,6 +159,53 @@ bool settings_pad_file_select_open_does_not_close() {
     return ok;
 }
 
+// File Select's Menu/A can also arrive as a window F1 or Escape (Steam desktop layout) on
+// the window thread, which never runs native_settings_pad_step. PR #144 swallowed the pad
+// edge and dropped injected keys from the game sample; Settings still closed from WM_KEYDOWN.
+bool settings_game_open_guard_blocks_mapper_close() {
+    namespace pad = galaxy::input::settings_pad;
+    bool ok = true;
+
+    galaxy::input::NativeSettingsGameOpenGuard start_open{};
+    galaxy::input::native_settings_game_open_guard_arm(start_open, pad::kStart);
+    ok &= expect(start_open.armed, "Menu held at game-open arms the window-key guard");
+    ok &= expect(galaxy::input::native_settings_game_open_guard_blocks_window_key(start_open, pad::kKeyToggle),
+                 "F1 while opening Menu is held does not toggle Settings closed");
+    ok &= expect(galaxy::input::native_settings_game_open_guard_blocks_window_key(start_open, pad::kKeyClose),
+                 "Escape while opening Menu is held does not close Settings");
+    ok &= expect(galaxy::input::native_settings_game_open_guard_blocks_window_key(start_open, pad::kKeyMenu),
+                 "Apps/Menu key while opening Menu is held does not close Settings");
+    ok &= expect(!galaxy::input::native_settings_game_open_guard_blocks_window_key(start_open, pad::kKeyDown),
+                 "navigation keys still reach Settings while the opening Menu is held");
+    galaxy::input::native_settings_game_open_guard_poll(start_open, pad::kStart);
+    ok &= expect(start_open.armed, "still-held Menu keeps the guard armed");
+    galaxy::input::native_settings_game_open_guard_poll(start_open, 0u);
+    ok &= expect(!start_open.armed, "releasing Menu disarms the guard");
+    ok &= expect(!galaxy::input::native_settings_game_open_guard_blocks_window_key(start_open, pad::kKeyClose),
+                 "a later Escape closes Settings");
+
+    galaxy::input::NativeSettingsGameOpenGuard confirm_open{};
+    galaxy::input::native_settings_game_open_guard_arm(confirm_open, pad::kA);
+    ok &= expect(galaxy::input::native_settings_game_open_guard_blocks_window_key(confirm_open, pad::kKeyClose),
+                 "Escape while opening A is held does not close Settings");
+    galaxy::input::native_settings_game_open_guard_poll(confirm_open, 0u);
+    ok &= expect(!confirm_open.armed, "releasing A disarms the guard");
+
+    galaxy::input::NativeSettingsGameOpenGuard keyboard_open{};
+    galaxy::input::native_settings_game_open_guard_arm(keyboard_open, 0u);
+    ok &= expect(!keyboard_open.armed, "keyboard F1 with no pad button held does not arm the guard");
+    ok &= expect(!galaxy::input::native_settings_game_open_guard_blocks_window_key(keyboard_open, pad::kKeyToggle),
+                 "keyboard F1 still toggles Settings");
+
+    ok &= expect(galaxy::input::native_settings_drop_injected_window_key(true, true),
+                 "injected window keys are dropped while a pad is in use");
+    ok &= expect(!galaxy::input::native_settings_drop_injected_window_key(true, false),
+                 "injected keys still reach Settings when no pad is in use");
+    ok &= expect(!galaxy::input::native_settings_drop_injected_window_key(false, true),
+                 "physical keyboard keys still reach Settings with a pad attached");
+    return ok;
+}
+
 bool settings_pad_unified_pointer_routing() {
     namespace pad = galaxy::input::settings_pad;
     using galaxy::input::NativeSettingsOverlayMotion;
@@ -608,6 +655,7 @@ int main(int argc, char** argv) {
         ok &= settings_pad_toggles_navigates_and_hides_buttons();
         ok &= settings_pad_hide_held_on_overlay_open();
         ok &= settings_pad_file_select_open_does_not_close();
+        ok &= settings_game_open_guard_blocks_mapper_close();
         ok &= settings_pad_unified_pointer_routing();
     }
     ok &= normalizes_xinput_axes();
