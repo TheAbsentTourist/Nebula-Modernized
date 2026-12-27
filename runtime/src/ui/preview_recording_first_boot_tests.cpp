@@ -46,9 +46,10 @@ int main() {
     ok &= expect(view.footer == galaxy::render::NativeSettingsFooter::None, "footer hidden during first-boot preview");
     ok &= expect(view.locked != 0, "preview card locked during first boot");
 
-    progress_eta_tracks::reset_preview_recording();
-    progress_eta_tracks::on_preview_recording_progress(5000u, false);
-    ok &= expect(!progress_eta_tracks::preview_recording_readout().empty(), "preview ETA readout formatted");
+    galaxy::progress_eta_tracks::reset_preview_recording();
+    galaxy::progress_eta_tracks::on_preview_recording_progress(5000u, false);
+    ok &= expect(!galaxy::progress_eta_tracks::preview_recording_readout().empty(),
+                 "preview ETA readout formatted");
 
     galaxy::preview_rec::g_running.store(false, std::memory_order_relaxed);
     galaxy::ui::preview_recorder_menu::close();
