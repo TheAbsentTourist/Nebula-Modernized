@@ -95,6 +95,12 @@ void test_menu_navigation() {
     expect(menu_neighbor(MenuButton::Quit, 1) == MenuButton::GitHub, "down to github");
     expect(menu_neighbor(MenuButton::GitHub, -1) == MenuButton::Quit, "up from github");
     expect(menu_neighbor(MenuButton::Play, -1) == MenuButton::Play, "up from play stays");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::Play, 1, 0) == MenuButton::GitHub, "right from play to github");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::Settings, 1, 0) == MenuButton::GitHub, "right from settings to github");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::Quit, 1, 0) == MenuButton::GitHub, "right from quit to github");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::GitHub, -1, 0) == MenuButton::Quit, "left from github to quit");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::Play, -1, 0) == MenuButton::Play, "left from play stays");
+    expect(galaxy::main_menu::menu_neighbor(MenuButton::GitHub, 1, 0) == MenuButton::GitHub, "right from github stays");
 }
 
 void test_vertical_layout_common() {
@@ -312,6 +318,99 @@ void test_return_from_file_select_keeps_logo_metrics() {
            "cleared copyright metrics leave the title copyright band");
 }
 
+void assert_github_inside(const galaxy::main_menu::GitHubPlacement& github, float screen_width, float screen_height,
+                          const char* label) {
+    (void)label;
+    const float half_w = screen_width * 0.5f;
+    const float half_h = screen_height * 0.5f;
+    expect(github.highlight_left >= -half_w - 1e-3f, "github highlight stays inside the left edge");
+    expect(github.highlight_right <= half_w + 1e-3f, "github highlight stays inside the right edge");
+    expect(github.highlight_bottom >= -half_h - 1e-3f, "github highlight stays inside the bottom edge");
+    expect(github.highlight_top <= half_h + 1e-3f, "github highlight stays inside the top edge");
+    expect(github.highlight_right <= half_w - galaxy::main_menu::kGitHubCornerMargin + 1e-3f,
+           "github highlight keeps the corner margin on the right");
+    expect(github.highlight_bottom >= -half_h + galaxy::main_menu::kGitHubCornerMargin - 1e-3f,
+           "github highlight keeps the corner margin on the bottom");
+    expect(std::fabs((github.rest_left + github.rest_right) * 0.5f - github.center_x) < 1e-4f,
+           "github rest bounds are centred on the circle");
+    expect(std::fabs((github.highlight_left + github.highlight_right) * 0.5f - github.center_x) < 1e-4f,
+           "github highlight scales around the circle centre");
+    const float rest_w = github.rest_right - github.rest_left;
+    const float highlight_w = github.highlight_right - github.highlight_left;
+    expect(std::fabs(highlight_w - rest_w * galaxy::main_menu::kGitHubHighlightScale) < 1e-3f,
+           "github highlight is 1.1 times the rest diameter");
+}
+
+galaxy::main_menu::ScreenLayoutInput nominal_screen_input(float aspect) {
+    galaxy::main_menu::ScreenLayoutInput input{};
+    input.screen_width = galaxy::main_menu::canvas_width_for_aspect(aspect);
+    input.screen_height = galaxy::main_menu::canvas_height_for_aspect(aspect);
+    input.vertical.screen_half_height = input.screen_height * 0.5f;
+    input.vertical.pill_height = galaxy::main_menu::kPillHeight;
+    input.vertical.stack_gap = galaxy::main_menu::stack_gap_for_pill(input.vertical.pill_height);
+    input.vertical.logo_art_height = 160.0f;
+    input.vertical.copyright_height = 18.0f;
+    input.pill_width = 220.0f;
+    input.github_diameter = galaxy::main_menu::kPillHeight;
+    return input;
+}
+
+void test_screen_layout_pills_and_logo() {
+    const galaxy::main_menu::ScreenLayout layout =
+        galaxy::main_menu::compute_screen_layout(nominal_screen_input(16.0f / 9.0f));
+    expect(layout.play.center_x == 0.0f && layout.settings.center_x == 0.0f && layout.quit.center_x == 0.0f,
+           "stack pills stay centred");
+    expect(layout.settings.center_y == layout.vertical.settings_center_y, "settings rect tracks the vertical slot");
+    expect(layout.quit.center_y == layout.vertical.quit_center_y, "quit rect tracks the vertical slot");
+    expect(layout.play.center_y > layout.settings.center_y && layout.settings.center_y > layout.quit.center_y,
+           "play sits above settings above quit");
+    expect(layout.vertical.logo_bottom_y > layout.play.center_y + layout.pill_height * 0.5f, "logo stays above play");
+    expect(layout.vertical.copyright_top_y < layout.quit.center_y - layout.pill_height * 0.5f, "copyright stays below quit");
+
+    galaxy::main_menu::MenuButton hit = galaxy::main_menu::MenuButton::Play;
+    expect(galaxy::main_menu::hit_menu_button(layout, 0.0f, layout.play.center_y, &hit) && hit == galaxy::main_menu::MenuButton::Play,
+           "pointer on play hits play");
+    expect(galaxy::main_menu::hit_menu_button(layout, layout.github.center_x, layout.github.center_y, &hit) &&
+               hit == galaxy::main_menu::MenuButton::GitHub,
+           "pointer on the github circle hits github");
+    expect(!galaxy::main_menu::hit_menu_button(layout, 0.0f, layout.vertical.logo_center_y, &hit), "logo is not a button");
+}
+
+void test_github_corner_on_display_shapes() {
+    const float aspects[] = {16.0f / 9.0f, 4.0f / 3.0f, 21.0f / 9.0f};
+    const char* labels[] = {"16:9", "4:3", "21:9"};
+    for (int i = 0; i < 3; ++i) {
+        const galaxy::main_menu::ScreenLayout layout = galaxy::main_menu::compute_screen_layout(nominal_screen_input(aspects[i]));
+        assert_github_inside(layout.github, nominal_screen_input(aspects[i]).screen_width,
+                             nominal_screen_input(aspects[i]).screen_height, labels[i]);
+        expect(layout.github.center_x > 0.0f, "github stays on the right half");
+        expect(layout.github.center_y < 0.0f, "github stays in the lower half");
+    }
+
+    const galaxy::main_menu::ScreenLayout wide = galaxy::main_menu::compute_screen_layout(nominal_screen_input(21.0f / 9.0f));
+    const galaxy::main_menu::ScreenLayout narrow = galaxy::main_menu::compute_screen_layout(nominal_screen_input(16.0f / 9.0f));
+    expect(wide.github.center_x > narrow.github.center_x, "ultrawide github follows the wider right edge");
+    const galaxy::main_menu::ScreenLayout four_three = galaxy::main_menu::compute_screen_layout(nominal_screen_input(4.0f / 3.0f));
+    expect(four_three.github.center_y < narrow.github.center_y, "4:3 github follows the taller bottom edge");
+}
+
+void test_screen_layout_idempotent_appear_cycles() {
+    const galaxy::main_menu::ScreenLayoutInput input = nominal_screen_input(16.0f / 9.0f);
+    const galaxy::main_menu::ScreenLayout first = galaxy::main_menu::compute_screen_layout(input);
+    galaxy::main_menu::ScreenLayout previous = first;
+    for (int cycle = 0; cycle < 8; ++cycle) {
+        const galaxy::main_menu::ScreenLayout again = galaxy::main_menu::compute_screen_layout(input);
+        expect(galaxy::main_menu::screen_layout_equal(first, again), "repeated appear keeps the same screen layout");
+        expect(galaxy::main_menu::screen_layout_equal(previous, again), "return from file select does not drift");
+        previous = again;
+    }
+
+    galaxy::main_menu::ScreenLayoutInput returned = input;
+    returned.vertical.logo_art_height = galaxy::main_menu::retained_measure(input.vertical.logo_art_height, 0.0f, false);
+    const galaxy::main_menu::ScreenLayout after_return = galaxy::main_menu::compute_screen_layout(returned);
+    expect(galaxy::main_menu::screen_layout_equal(first, after_return), "failed logo remeasure keeps the appear layout");
+}
+
 void test_pill_height_ignores_appear_scale() {
     const float authored = galaxy::main_menu::pill_height_from_authored(40.0f, 1.0f, 1.0f);
     const float stacked = galaxy::main_menu::pill_height_from_authored(40.0f, 1.0f, 0.8f);
@@ -374,6 +473,9 @@ int main() {
         test_logo_art_height_clamps_to_preferred_scale();
         test_logo_1440p_pixel_margins();
         test_return_from_file_select_keeps_logo_metrics();
+        test_screen_layout_pills_and_logo();
+        test_github_corner_on_display_shapes();
+        test_screen_layout_idempotent_appear_cycles();
         test_pill_height_ignores_appear_scale();
         test_report_issue_url();
         test_star_pointer_mode_for_mouse_menu();

@@ -95,9 +95,6 @@ namespace {
         {"NebulaBackButton", "SButton", FitFlipSlide},
         {"NebulaSettingsButton", "StartButton", FitRight | FitBottom},
         {"NebulaSettingsButton", "SButton", FitFlipSlide},
-        // Main menu GitHub: same bottom-right corner inset as file select Settings (layout applied in code).
-        {"NebulaGitHubButton", "StartButton", FitRight | FitBottom},
-        {"NebulaGitHubButton", "SButton", FitFlipSlide},
         {"P2Manual", "BG", FitWidth | FitHeight},
         {"PauseMenu", "BG", FitWidth | FitHeight},
         {"PauseMenu", "PicStagebase", FitWidth | FitExtendUp},

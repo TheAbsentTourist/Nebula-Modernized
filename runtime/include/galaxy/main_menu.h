@@ -88,9 +88,19 @@ inline constexpr std::int32_t kInputModeWiiRemote = 3;
     return !menu_navigation_controller_led(input_mode, host_controller_led);
 }
 
-// Vertical pad navigation between the four menu targets; GitHub is below Quit.
-[[nodiscard]] inline MenuButton menu_neighbor(MenuButton from, int delta_y) noexcept {
-    if (delta_y == 0) {
+// Pad navigation between the four menu targets. Vertical: Play / Settings / Quit / GitHub.
+// Horizontal: GitHub sits in the bottom-right corner, so Right from the stack reaches it and Left returns to Quit.
+[[nodiscard]] inline MenuButton menu_neighbor(MenuButton from, int delta_x, int delta_y) noexcept {
+    if (delta_x == 0 && delta_y == 0) {
+        return from;
+    }
+    if (delta_x != 0 && delta_y == 0) {
+        if (delta_x > 0) {
+            return from == MenuButton::GitHub ? from : MenuButton::GitHub;
+        }
+        return from == MenuButton::GitHub ? MenuButton::Quit : from;
+    }
+    if (delta_x != 0) {
         return from;
     }
     switch (from) {
@@ -104,6 +114,10 @@ inline constexpr std::int32_t kInputModeWiiRemote = 3;
         return delta_y < 0 ? MenuButton::Quit : from;
     }
     return from;
+}
+
+[[nodiscard]] inline MenuButton menu_neighbor(MenuButton from, int delta_y) noexcept {
+    return menu_neighbor(from, 0, delta_y);
 }
 
 struct VerticalLayoutInput {
@@ -268,6 +282,190 @@ inline void place_logo_in_upper_band(VerticalLayout& out, const VerticalLayoutIn
     out.play_top_y = play_top;
     out.quit_bottom_y = out.quit_center_y - in.pill_height * 0.5f;
     return out;
+}
+
+inline constexpr float kGitHubHighlightScale = 1.1f;
+inline constexpr float kGitHubCornerMargin = 18.0f;
+inline constexpr float kPillFocusScale = 1.06f;
+inline constexpr float kPillMinWidth = 168.0f;
+inline constexpr float kPillLabelPad = 36.0f;
+inline constexpr float kPillHeight = 52.0f;
+inline constexpr float kPillTextSize = 20.0f;
+
+// Square canvas sizes used by NebulaUi::readScreen: 16:9 is 810.67 x 456; 4:3 grows taller; 21:9 grows wider.
+inline constexpr float kSquareCanvasWidth16x9 = 608.0f * (4.0f / 3.0f);
+
+[[nodiscard]] inline float canvas_width_for_aspect(float aspect) noexcept {
+    const float design = 16.0f / 9.0f;
+    const float layout_width = 608.0f * (aspect > design ? aspect / design : 1.0f);
+    return layout_width * (4.0f / 3.0f);
+}
+
+[[nodiscard]] inline float canvas_height_for_aspect(float aspect) noexcept {
+    const float design = 16.0f / 9.0f;
+    return kAuthoredScreenLines * (aspect < design ? design / aspect : 1.0f);
+}
+
+struct HitRect {
+    float center_x = 0.0f;
+    float center_y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
+[[nodiscard]] inline bool hit_rect_contains(const HitRect& rect, float x, float y) noexcept {
+    const float half_w = rect.width * 0.5f;
+    const float half_h = rect.height * 0.5f;
+    return x >= rect.center_x - half_w && x <= rect.center_x + half_w && y >= rect.center_y - half_h &&
+           y <= rect.center_y + half_h;
+}
+
+struct GitHubPlacement {
+    float center_x = 0.0f;
+    float center_y = 0.0f;
+    float diameter = 0.0f;
+    float highlight_scale = kGitHubHighlightScale;
+    float rest_left = 0.0f;
+    float rest_right = 0.0f;
+    float rest_bottom = 0.0f;
+    float rest_top = 0.0f;
+    float highlight_left = 0.0f;
+    float highlight_right = 0.0f;
+    float highlight_bottom = 0.0f;
+    float highlight_top = 0.0f;
+};
+
+// Bottom-right circle. The 1.1x highlight is scaled around the circle's own centre and stays inside the live
+// canvas with kGitHubCornerMargin, including 4:3 and ultrawide.
+[[nodiscard]] inline GitHubPlacement place_github_corner(float screen_width, float screen_height, float diameter) noexcept {
+    GitHubPlacement out{};
+    out.diameter = diameter > 0.0f ? diameter : kPillHeight;
+    out.highlight_scale = kGitHubHighlightScale;
+    const float half_w = screen_width * 0.5f;
+    const float half_h = screen_height * 0.5f;
+    const float rest_r = out.diameter * 0.5f;
+    const float highlight_r = rest_r * out.highlight_scale;
+    float cx = half_w - kGitHubCornerMargin - highlight_r;
+    float cy = -half_h + kGitHubCornerMargin + highlight_r;
+    const float min_x = -half_w + highlight_r;
+    const float max_x = half_w - highlight_r;
+    const float min_y = -half_h + highlight_r;
+    const float max_y = half_h - highlight_r;
+    if (cx < min_x) {
+        cx = min_x;
+    }
+    if (cx > max_x) {
+        cx = max_x;
+    }
+    if (cy < min_y) {
+        cy = min_y;
+    }
+    if (cy > max_y) {
+        cy = max_y;
+    }
+    out.center_x = cx;
+    out.center_y = cy;
+    out.rest_left = cx - rest_r;
+    out.rest_right = cx + rest_r;
+    out.rest_bottom = cy - rest_r;
+    out.rest_top = cy + rest_r;
+    out.highlight_left = cx - highlight_r;
+    out.highlight_right = cx + highlight_r;
+    out.highlight_bottom = cy - highlight_r;
+    out.highlight_top = cy + highlight_r;
+    return out;
+}
+
+[[nodiscard]] inline bool github_contains(const GitHubPlacement& github, float x, float y) noexcept {
+    const float dx = x - github.center_x;
+    const float dy = y - github.center_y;
+    const float r = github.diameter * 0.5f;
+    return dx * dx + dy * dy <= r * r;
+}
+
+struct ScreenLayoutInput {
+    VerticalLayoutInput vertical{};
+    float screen_width = kSquareCanvasWidth16x9;
+    float screen_height = kAuthoredScreenLines;
+    float pill_width = kPillMinWidth;
+    float github_diameter = kPillHeight;
+};
+
+struct ScreenLayout {
+    VerticalLayout vertical{};
+    HitRect play{};
+    HitRect settings{};
+    HitRect quit{};
+    GitHubPlacement github{};
+    float pill_width = kPillMinWidth;
+    float pill_height = kPillHeight;
+};
+
+[[nodiscard]] inline HitRect pill_rect(float center_y, float width, float height) noexcept {
+    HitRect rect{};
+    rect.center_x = 0.0f;
+    rect.center_y = center_y;
+    rect.width = width;
+    rect.height = height;
+    return rect;
+}
+
+[[nodiscard]] inline ScreenLayout compute_screen_layout(ScreenLayoutInput in) noexcept {
+    ScreenLayout out{};
+    if (in.screen_height > 0.0f) {
+        in.vertical.screen_half_height = in.screen_height * 0.5f;
+    }
+    if (in.vertical.pill_height <= 0.0f) {
+        in.vertical.pill_height = kPillHeight;
+    }
+    if (in.vertical.stack_gap <= 0.0f) {
+        in.vertical.stack_gap = stack_gap_for_pill(in.vertical.pill_height);
+    }
+    out.pill_height = in.vertical.pill_height;
+    out.pill_width = in.pill_width > kPillMinWidth ? in.pill_width : kPillMinWidth;
+    out.vertical = compute_vertical_layout(in.vertical);
+    out.play = pill_rect(out.vertical.play_center_y, out.pill_width, out.pill_height);
+    out.settings = pill_rect(out.vertical.settings_center_y, out.pill_width, out.pill_height);
+    out.quit = pill_rect(out.vertical.quit_center_y, out.pill_width, out.pill_height);
+    const float diameter = in.github_diameter > 0.0f ? in.github_diameter : out.pill_height;
+    out.github = place_github_corner(in.screen_width, in.screen_height, diameter);
+    return out;
+}
+
+[[nodiscard]] inline bool screen_layout_equal(const ScreenLayout& a, const ScreenLayout& b) noexcept {
+    return a.vertical.play_center_y == b.vertical.play_center_y && a.vertical.settings_center_y == b.vertical.settings_center_y &&
+           a.vertical.quit_center_y == b.vertical.quit_center_y && a.vertical.logo_center_y == b.vertical.logo_center_y &&
+           a.vertical.logo_scale == b.vertical.logo_scale && a.vertical.copyright_center_y == b.vertical.copyright_center_y &&
+           a.play.center_y == b.play.center_y && a.settings.center_y == b.settings.center_y && a.quit.center_y == b.quit.center_y &&
+           a.github.center_x == b.github.center_x && a.github.center_y == b.github.center_y && a.github.diameter == b.github.diameter;
+}
+
+[[nodiscard]] inline bool hit_menu_button(const ScreenLayout& layout, float x, float y, MenuButton* pOut) noexcept {
+    if (hit_rect_contains(layout.play, x, y)) {
+        if (pOut != nullptr) {
+            *pOut = MenuButton::Play;
+        }
+        return true;
+    }
+    if (hit_rect_contains(layout.settings, x, y)) {
+        if (pOut != nullptr) {
+            *pOut = MenuButton::Settings;
+        }
+        return true;
+    }
+    if (hit_rect_contains(layout.quit, x, y)) {
+        if (pOut != nullptr) {
+            *pOut = MenuButton::Quit;
+        }
+        return true;
+    }
+    if (github_contains(layout.github, x, y)) {
+        if (pOut != nullptr) {
+            *pOut = MenuButton::GitHub;
+        }
+        return true;
+    }
+    return false;
 }
 
 }  // namespace galaxy::main_menu

@@ -1,9 +1,18 @@
 #pragma once
 
+#include "Game/Screen/LayoutActor.hpp"
 #include <galaxy/main_menu.h>
 
 class FileSelector;
-class NebulaMainMenuButton;
+class NebulaPaneKit;
+namespace NebulaUi {
+    struct Chip;
+    struct Kits;
+}  // namespace NebulaUi
+namespace Ui {
+    class Pane;
+    class Picture;
+}  // namespace Ui
 #include "Game/Screen/TitleSequenceProduct.hpp"
 
 namespace NebulaMainMenuDetail {
@@ -22,6 +31,55 @@ private:
     bool mPlacementEnabled = false;
 };
 }  // namespace NebulaMainMenuDetail
+
+// Scene LayoutActor for Play / Settings / Quit / GitHub. Built with NebulaUi screen units; not a FileSelect clone.
+class NebulaMainMenuScreen : public LayoutActor {
+public:
+    NebulaMainMenuScreen();
+
+    virtual void init(const TableIter& rIter) override;
+    virtual void control() override;
+    virtual void calcAnim() override;
+
+    void setLayout(const galaxy::main_menu::ScreenLayout& layout);
+    void setLabels(const char16_t* pPlay, const char16_t* pSettings, const char16_t* pQuit);
+    void showScreen();
+    void hideScreen();
+    void offerFocus();
+    bool takeFocus(galaxy::main_menu::MenuButton button);
+    bool takeDecided(galaxy::main_menu::MenuButton* pButton);
+    bool isBuilt() const { return mBuilt; }
+    f32 pillHeight() const;
+    f32 pillWidth() const { return mPillWidth; }
+
+private:
+    void layoutControls();
+    void updateHighlight();
+    void readPointer(f32* pX, f32* pY, bool* pValid) const;
+    void placeChip(NebulaUi::Chip& rChip, const galaxy::main_menu::HitRect& rRect, bool focused);
+    void decide(galaxy::main_menu::MenuButton button);
+
+    NebulaPaneKit* mTextKit;
+    NebulaPaneKit* mButtonKit;
+    Ui::Pane* mRoot;
+    NebulaUi::Chip* mPlay;
+    NebulaUi::Chip* mSettings;
+    NebulaUi::Chip* mQuit;
+    Ui::Pane* mGitHub;
+    Ui::Picture* mGitHubFace;
+    Ui::Picture* mGitHubMark;
+    galaxy::main_menu::ScreenLayout mLayout;
+    galaxy::main_menu::MenuButton mHovered;
+    galaxy::main_menu::MenuButton mFocused;
+    galaxy::main_menu::MenuButton mDecided;
+    galaxy::main_menu::MenuButton mPrevHovered;
+    f32 mGitHubHighlight;
+    f32 mPillWidth;
+    bool mBuilt;
+    bool mHasHover;
+    bool mHasFocus;
+    bool mHasDecide;
+};
 
 // Title -> Main Menu: logo, sky backdrop, and four actions before the file ring.
 class NebulaMainMenu {
@@ -53,22 +111,16 @@ public:
 
 private:
     void layoutAll();
-    void layoutMenuButtons();
-    void layoutGitHubButton();
     void measureLogoArt();
-    void recomputeVerticalLayout();
+    void recomputeScreenLayout();
     void applyTitleLogoPlacement();
     void refreshPlayLabelText();
-    void offerFocus();
     void applyPadNavigation();
     bool focusButton(galaxy::main_menu::MenuButton button);
 
     FileSelector* mOwner;
     NebulaMainMenuDetail::LogoLayout* mLogo;
-    NebulaMainMenuButton* mPlay;
-    NebulaMainMenuButton* mSettings;
-    NebulaMainMenuButton* mQuit;
-    NebulaMainMenuButton* mGitHub;
+    NebulaMainMenuScreen* mScreen;
     galaxy::main_menu::MenuButton mFocused;
     Action mPendingAction;
     bool mActive;
@@ -78,5 +130,5 @@ private:
     f32 mCopyrightAuthoredScaleX;
     f32 mCopyrightAuthoredScaleY;
     bool mCopyrightAuthoredSaved;
-    galaxy::main_menu::VerticalLayout mVerticalLayout;
+    galaxy::main_menu::ScreenLayout mScreenLayout;
 };

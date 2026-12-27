@@ -9,7 +9,7 @@ contentType: reference
 
 This page lists every class of the game that derives from `NameObj`, with its parent class and its header. Use it to find a class for a `like` row or a hook.
 
-1060 classes derive from NameObj. A luma.json `object_classes` row's `like` names one of them; a mod's code reads the same rows through LumaCore (class count, row, is-a).
+1061 classes derive from NameObj. A luma.json `object_classes` row's `like` names one of them; a mod's code reads the same rows through LumaCore (class count, row, is-a).
 
 ## Classes
 
@@ -662,7 +662,10 @@ This page lists every class of the game that derives from `NameObj`, with its pa
 | NebulaAchievementToast | LayoutActor | Game/Screen/NebulaAchievementToast.hpp |
 | NebulaFileSelectButton | LayoutActor | Game/Screen/NebulaFileSelectButton.hpp |
 | NebulaFileSelectCenterStar | LiveActor | Game/Map/NebulaFileSelectCenterStar.hpp |
-| NebulaMainMenuButton | LayoutActor | Game/Screen/NebulaMainMenuButton.hpp |
+| SimpleLayout | LayoutActor | Game/Screen/SimpleLayout.hpp |
+| TitleSequenceProductSub::LogoLayout | SimpleLayout | Game/Screen/TitleSequenceProduct.hpp |
+| NebulaMainMenuDetail::LogoLayout | TitleSequenceProductSub::LogoLayout | Game/Screen/NebulaMainMenu.hpp |
+| NebulaMainMenuScreen | LayoutActor | Game/Screen/NebulaMainMenu.hpp |
 | NebulaPauseSettingsButton | LayoutActor | Game/Screen/NebulaPauseSettingsButton.hpp |
 | NeedlePlant | MapObjActor | Game/MapObj/NeedlePlant.hpp |
 | NokonokoLand | LiveActor | Game/Enemy/NokonokoLand.hpp |
@@ -793,7 +796,6 @@ This page lists every class of the game that derives from `NameObj`, with its pa
 | RockCreator | LiveActor | Game/MapObj/RockCreator.hpp |
 | Rosetta | NPCActor | Game/NPC/Rosetta.hpp |
 | RosettaChair | LiveActor | Game/MapObj/RosettaChair.hpp |
-| SimpleLayout | LayoutActor | Game/Screen/SimpleLayout.hpp |
 | RosettaMonologue | SimpleLayout | Game/NPC/RosettaDemoAstroDome.hpp |
 | RosettaPictureBook | LiveActor | Game/MapObj/RosettaPictureBook.hpp |
 | RosettaReading | LiveActor | Game/NPC/RosettaReading.hpp |
@@ -995,7 +997,6 @@ This page lists every class of the game that derives from `NameObj`, with its pa
 | TimeUpLayout | LayoutActor | Game/Screen/TimeLimitLayout.hpp |
 | TimerMoveWall | MapObjActor | Game/MapObj/TimerMoveWall.hpp |
 | TimerSwitch | LiveActor | Game/Map/TimerSwitch.hpp |
-| TitleSequenceProductSub::LogoLayout | SimpleLayout | Game/Screen/TitleSequenceProduct.hpp |
 | TombSpider | LiveActor | Game/Boss/TombSpider.hpp |
 | TombSpiderGland | PartsModel | Game/Boss/TombSpiderGland.hpp |
 | TombSpiderThreadAttacher | LiveActor | Game/Boss/TombSpiderThreadAttacher.hpp |
