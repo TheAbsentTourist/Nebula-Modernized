@@ -178,8 +178,8 @@ inline float slot_azimuth_unwrapped_rad(int slot_index, float visual_focus, int 
 }
 
 // One frame of visual-ring catch-up toward the animated focus and lag-driven radius (far camera ring spin).
-inline void step_visual_ring_focus_and_radius(float& visual_focus, float& visual_radius, float animated_focus,
-                                              float target_focus_unwrapped, int slot_count, bool animating) noexcept {
+inline void step_visual_ring_focus_and_radius(float& visual_focus, float& visual_radius, float& animated_focus,
+                                              float& target_focus_unwrapped, int slot_count, bool animating) noexcept {
     const float visual_goal = animating ? animated_focus : target_focus_unwrapped;
     visual_focus = ease_scalar_toward(visual_focus, visual_goal, kRingItemBlendTowardTarget);
     const float lag = focus_spin_lag_slots(animated_focus, visual_focus, target_focus_unwrapped);

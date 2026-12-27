@@ -35,6 +35,7 @@ using galaxy::file_select_ring::ring_blend_item_position;
 using galaxy::file_select_ring::ring_blend_item_position_polar;
 using galaxy::file_select_ring::ring_item_position_from_visual;
 using galaxy::file_select_ring::slot_azimuth_unwrapped_rad;
+using galaxy::file_select_ring::ring_focus_fully_settled;
 using galaxy::file_select_ring::ring_radius_for_spin_lag;
 using galaxy::file_select_ring::step_visual_ring_focus_and_radius;
 using galaxy::file_select_ring::ring_blend_and_clamp_item_position;
@@ -486,6 +487,80 @@ void test_rapid_left_spin_monotonic_six_and_twelve() {
     }
 }
 
+bool focus_within_resting_slot_span(float focus, int slot_count) noexcept {
+    return focus >= -1.0e-4f && focus <= static_cast<float>(slot_count) - 1.0e-4f;
+}
+
+void run_rapid_spins_until_settled(RingWheelSim& wheel, float& px, float& py, float& pz, int press_count, int pad_delta,
+                                  int press_interval_steps) {
+    start_slot0_on_ring(px, py, pz);
+    int presses_remaining = press_count;
+    const int max_frames = press_count * kReplayRotateAnimSteps + 1200;
+    for (int step = 0; step < max_frames; ++step) {
+        if (presses_remaining > 0 && step > 0 && step % press_interval_steps == 0) {
+            if (pad_delta > 0) {
+                wheel.press_right();
+            } else {
+                wheel.press_left();
+            }
+            presses_remaining--;
+        }
+        blend_slot0_frame(wheel, px, py, pz, false);
+        if (presses_remaining == 0 && !wheel.animating &&
+            ring_focus_fully_settled(wheel.animated, wheel.target, wheel.visual_focus)) {
+            break;
+        }
+    }
+    for (int settle = 0; settle < 900; ++settle) {
+        blend_slot0_frame(wheel, px, py, pz, false);
+        if (ring_focus_fully_settled(wheel.animated, wheel.target, wheel.visual_focus)) {
+            break;
+        }
+    }
+}
+
+void assert_idle_focus_and_radius_stable_after_laps(int press_count, int pad_delta) {
+    RingWheelSim wheel;
+    float px = 0.0f;
+    float py = 0.0f;
+    float pz = 0.0f;
+    run_rapid_spins_until_settled(wheel, px, py, pz, press_count, pad_delta, 1);
+    expect(focus_within_resting_slot_span(wheel.animated, kReplaySlotCount), "animated focus in resting span before idle");
+    expect(focus_within_resting_slot_span(wheel.target, kReplaySlotCount), "target focus in resting span before idle");
+    expect(focus_within_resting_slot_span(wheel.visual_focus, kReplaySlotCount), "visual focus in resting span before idle");
+    near(wheel.animated, wheel.target, 1.0e-3f, "animated matches target before idle");
+    near(wheel.target, wheel.visual_focus, 1.0e-3f, "target matches visual before idle");
+    near(wheel.visual_radius, kRingPlaneRadius, 2.0f, "visual radius at full ring before idle");
+
+    for (int idle = 0; idle < 1200; ++idle) {
+        wheel.step_animation();
+        float tx = 0.0f;
+        float ty = 0.0f;
+        float tz = 0.0f;
+        wheel.layout_slot0_target(tx, ty, tz);
+        ring_blend_item_position_polar(tx, ty, tz, px, py, pz);
+        expect(focus_within_resting_slot_span(wheel.animated, kReplaySlotCount),
+               "animated focus stays in resting span during idle");
+        expect(focus_within_resting_slot_span(wheel.target, kReplaySlotCount),
+               "target focus stays in resting span during idle");
+        expect(focus_within_resting_slot_span(wheel.visual_focus, kReplaySlotCount),
+               "visual focus stays in resting span during idle");
+        near(wheel.animated, wheel.target, 1.0e-3f, "animated and target stay matched during idle");
+        near(wheel.target, wheel.visual_focus, 1.0e-3f, "target and visual stay matched during idle");
+        near(wheel.visual_radius, kRingPlaneRadius, 2.0f, "visual radius does not pulse inward during idle");
+    }
+}
+
+void test_idle_no_pulse_after_six_and_twelve_right_spins() {
+    assert_idle_focus_and_radius_stable_after_laps(6, pad_delta_for_screen_right());
+    assert_idle_focus_and_radius_stable_after_laps(12, pad_delta_for_screen_right());
+}
+
+void test_idle_no_pulse_after_six_and_twelve_left_spins() {
+    assert_idle_focus_and_radius_stable_after_laps(6, pad_delta_for_screen_left());
+    assert_idle_focus_and_radius_stable_after_laps(12, pad_delta_for_screen_left());
+}
+
 void test_legacy_clamp_reverses_during_twelve_rapid_right() {
     const RapidSpinReplayResult legacy =
         replay_rapid_directional_spins(12, 1, pad_delta_for_screen_right(), true);
@@ -518,6 +593,8 @@ int main() {
         test_ring_radius_helpers_contract_with_lag();
         test_rapid_right_spin_monotonic_six_and_twelve();
         test_rapid_left_spin_monotonic_six_and_twelve();
+        test_idle_no_pulse_after_six_and_twelve_right_spins();
+        test_idle_no_pulse_after_six_and_twelve_left_spins();
         test_legacy_clamp_reverses_during_twelve_rapid_right();
         std::cout << "galaxy_file_select_ring_tests: passed\n";
         return 0;
