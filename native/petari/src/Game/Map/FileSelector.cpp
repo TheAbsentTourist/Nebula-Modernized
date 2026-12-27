@@ -1121,7 +1121,7 @@ void FileSelector::exeMainMenu() {
             MR::startStageBGM("MBGM_FILE_SELECT", false);
         }
         mMainMenu->appear(true);
-    } else if (mMainMenu != nullptr && mMainMenu->isActive() && MR::isStep(this, 1)) {
+    } else if (mMainMenu != nullptr && mMainMenu->isActive()) {
         mMainMenu->syncLayout();
     }
 

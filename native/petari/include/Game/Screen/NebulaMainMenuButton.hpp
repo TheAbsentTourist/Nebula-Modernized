@@ -21,6 +21,7 @@ public:
 
     virtual void init(const TableIter& rIter) override;
     virtual void control() override;
+    virtual void calcAnim() override;
 
     void setLabel(const char16_t* pLabel);
     [[nodiscard]] f32 labelMiddleWidth(f32 scale) const;
@@ -42,10 +43,16 @@ private:
     void layOutPill(f32 labelWidth, f32 scale);
     void layoutGitHubChrome(f32 diameter);
     void hideLabel();
+    void resetRootPane();
+    void applyLaidOutPlacement();
 
     ButtonPaneController* mButton;
     Ui::Picture* mCircleFace;
     Ui::Picture* mGitHubMark;
     Kind mKind;
     bool mIsDecided;
+    bool mStackLaidOut;
+    Vec2f mStackCentre;
+    f32 mStackMiddleWidth;
+    f32 mStackScale;
 };

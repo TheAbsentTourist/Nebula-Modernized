@@ -273,6 +273,52 @@ void test_logo_art_height_clamps_to_preferred_scale() {
            "scaled art height fits the upper band");
 }
 
+void test_return_from_file_select_keeps_logo_metrics() {
+    constexpr float kInitialHeight = 160.0f;
+    constexpr float kInitialCenter = -12.0f;
+    const float kept_height = galaxy::main_menu::retained_measure(kInitialHeight, 0.0f, false);
+    const float kept_center = galaxy::main_menu::retained_measure(kInitialCenter, 0.0f, false);
+    expect(kept_height == kInitialHeight, "failed remeasure keeps the last logo art height");
+    expect(kept_center == kInitialCenter, "failed remeasure keeps the last logo art centre");
+    const float updated = galaxy::main_menu::retained_measure(kInitialHeight, 158.0f, true);
+    expect(updated == 158.0f, "successful remeasure replaces the stored logo art height");
+
+    constexpr float kNominalPillHeight = 42.0f;
+    constexpr float kScreenHalf = galaxy::main_menu::kAuthoredScreenLines * 0.5f;
+    galaxy::main_menu::VerticalLayoutInput initial{};
+    initial.screen_half_height = kScreenHalf;
+    initial.pill_height = kNominalPillHeight;
+    initial.stack_gap = galaxy::main_menu::stack_gap_for_pill(kNominalPillHeight);
+    initial.logo_art_height = kInitialHeight;
+    initial.copyright_height = 18.0f;
+    galaxy::main_menu::VerticalLayoutInput returned = initial;
+    returned.logo_art_height = kept_height;
+    const galaxy::main_menu::VerticalLayout first = galaxy::main_menu::compute_vertical_layout(initial);
+    const galaxy::main_menu::VerticalLayout again = galaxy::main_menu::compute_vertical_layout(returned);
+    expect(again.logo_scale == first.logo_scale, "return layout keeps the initial logo scale");
+    expect(again.logo_center_y == first.logo_center_y, "return layout keeps the initial logo centre");
+    expect(again.play_center_y == first.play_center_y, "return layout keeps the initial Play slot");
+    expect(again.settings_center_y == first.settings_center_y, "return layout keeps the initial Settings slot");
+    expect(again.quit_center_y == first.quit_center_y, "return layout keeps the initial Quit slot");
+    expect(again.copyright_center_y == first.copyright_center_y, "return layout keeps the copyright band");
+
+    galaxy::main_menu::VerticalLayoutInput wiped = initial;
+    wiped.logo_art_height = 0.0f;
+    wiped.copyright_height = 0.0f;
+    const galaxy::main_menu::VerticalLayout lost = galaxy::main_menu::compute_vertical_layout(wiped);
+    expect(lost.logo_scale == galaxy::main_menu::kLogoPreferredScale,
+           "cleared logo metrics leave the title-scale logo the return path used to show");
+    expect(lost.copyright_center_y != first.copyright_center_y,
+           "cleared copyright metrics leave the title copyright band");
+}
+
+void test_pill_height_ignores_appear_scale() {
+    const float authored = galaxy::main_menu::pill_height_from_authored(40.0f, 1.0f, 1.0f);
+    const float stacked = galaxy::main_menu::pill_height_from_authored(40.0f, 1.0f, 0.8f);
+    expect(authored == 40.0f, "authored pill height");
+    expect(stacked == 32.0f, "stack scale still sizes the pill");
+}
+
 void test_logo_1440p_pixel_margins() {
     // Map layout lines to 2560×1440 pixels (456 lines tall, +Y up from centre).
     // Measured menu pills are taller than the layout-file midpoint used in other tests.
@@ -327,6 +373,8 @@ int main() {
         test_inflated_logo_span_shrinks_scale();
         test_logo_art_height_clamps_to_preferred_scale();
         test_logo_1440p_pixel_margins();
+        test_return_from_file_select_keeps_logo_metrics();
+        test_pill_height_ignores_appear_scale();
         test_report_issue_url();
         test_star_pointer_mode_for_mouse_menu();
         std::cout << "main_menu_tests ok\n";

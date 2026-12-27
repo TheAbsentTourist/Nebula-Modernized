@@ -125,6 +125,40 @@ bool settings_pad_hide_held_on_overlay_open() {
     return expect(step.key_count == 0u && state.menu_acted, "held Menu on game-open overlay does not close immediately");
 }
 
+// File Select opens Settings after the frame's pad poll. The next poll sees the overlay
+// already open with Menu still held. PR #136 hid buttons from a snapshot that could be
+// empty, which cleared `previous` and made that held Menu look like a close.
+bool settings_pad_file_select_open_does_not_close() {
+    namespace pad = galaxy::input::settings_pad;
+    bool ok = true;
+
+    galaxy::input::NativeSettingsPadState start_open{};
+    auto s = galaxy::input::native_settings_pad_step(start_open, pad::kStart, 0.0f, 0.0f, false, 0u);
+    ok &= expect(s.key_count == 0u && s.game_buttons == pad::kStart, "file select: Menu reaches the game");
+    galaxy::input::native_settings_pad_hide_held(start_open, 0u);
+    ok &= expect((start_open.previous & pad::kStart) != 0u, "empty hide_held snapshot keeps the held Menu");
+    s = galaxy::input::native_settings_pad_step(start_open, pad::kStart, 0.0f, 0.0f, true, 16u);
+    ok &= expect(s.key_count == 0u, "held Menu after file-select open does not close Settings");
+    s = galaxy::input::native_settings_pad_step(start_open, pad::kStart, 0.0f, 0.0f, true, 32u);
+    ok &= expect(s.key_count == 0u, "still-held Menu stays swallowed");
+    s = galaxy::input::native_settings_pad_step(start_open, 0u, 0.0f, 0.0f, true, 48u);
+    s = galaxy::input::native_settings_pad_step(start_open, pad::kStart, 0.0f, 0.0f, true, 64u);
+    ok &= expect(s.key_count == 1u && s.keys[0] == pad::kKeyMenu, "a fresh Menu press still closes Settings");
+
+    galaxy::input::NativeSettingsPadState minus_open{};
+    s = galaxy::input::native_settings_pad_step(minus_open, pad::kBack, 0.0f, 0.0f, false, 0u);
+    galaxy::input::native_settings_pad_hide_held(minus_open, 0u);
+    s = galaxy::input::native_settings_pad_step(minus_open, pad::kBack, 0.0f, 0.0f, true, 16u);
+    ok &= expect(s.key_count == 0u, "held View/Minus after file-select open does not close Settings");
+
+    galaxy::input::NativeSettingsPadState confirm_open{};
+    s = galaxy::input::native_settings_pad_step(confirm_open, pad::kA, 0.0f, 0.0f, false, 0u);
+    galaxy::input::native_settings_pad_hide_held(confirm_open, 0u);
+    s = galaxy::input::native_settings_pad_step(confirm_open, pad::kA, 0.0f, 0.0f, true, 16u);
+    ok &= expect(s.key_count == 0u, "held A after confirming Settings does not accept a row");
+    return ok;
+}
+
 bool settings_pad_unified_pointer_routing() {
     namespace pad = galaxy::input::settings_pad;
     using galaxy::input::NativeSettingsOverlayMotion;
@@ -573,6 +607,7 @@ int main(int argc, char** argv) {
     if (!base_only) {
         ok &= settings_pad_toggles_navigates_and_hides_buttons();
         ok &= settings_pad_hide_held_on_overlay_open();
+        ok &= settings_pad_file_select_open_does_not_close();
         ok &= settings_pad_unified_pointer_routing();
     }
     ok &= normalizes_xinput_axes();

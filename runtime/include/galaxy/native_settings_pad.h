@@ -72,6 +72,7 @@ struct NativeSettingsPadState {
     std::uint64_t repeat_at_ms{};
     std::uint64_t repeat_since_ms{};  // when the repeating direction was pressed
     bool menu_acted{};                // Menu, still held, has been given to the open menu
+    bool overlay_visible{};           // overlay was visible on the previous poll
 };
 
 // Pad word for edge detection: physical buttons plus stick-derived directions (not kRows* in buttons).
@@ -102,14 +103,19 @@ struct NativeSettingsPadState {
 
 // When the overlay opens from a game-side OPEN (not View+Menu), swallow held buttons so Menu
 // does not immediately toggle the overlay closed on the same press.
+// An empty button word must not wipe `previous`: the opening press is still held, and treating it
+// as a new edge on the next poll would close the overlay.
 inline void native_settings_pad_hide_held(NativeSettingsPadState& state, std::uint16_t buttons, float stick_x = 0.0f,
                                           float stick_y = 0.0f, float right_stick_y = 0.0f) noexcept {
-    state.hidden = buttons;
-    if ((buttons & settings_pad::kStart) != 0u) {
+    const std::uint16_t held = native_settings_pad_held_mask(buttons, stick_x, stick_y, right_stick_y);
+    state.hidden = static_cast<std::uint16_t>(state.hidden | buttons);
+    if (((buttons | state.previous) & settings_pad::kStart) != 0u) {
         state.menu_acted = true;
     }
     state.repeat = 0u;
-    state.previous = native_settings_pad_held_mask(buttons, stick_x, stick_y, right_stick_y);
+    if (held != 0u) {
+        state.previous = held;
+    }
 }
 
 struct NativeSettingsPadStep {
@@ -179,6 +185,27 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
         }
     };
     const std::uint16_t held = native_settings_pad_held_mask(buttons, stick_x, stick_y, right_stick_y);
+    // Overlay open is a rising edge of its own: buttons already held to open Settings (Menu, A, View)
+    // are not new presses. Callers used to hide them from a snapshot that could be empty, which
+    // cleared `previous` and made the held Menu look like a close on the next poll.
+    if (overlay_visible && !state.overlay_visible) {
+        state.overlay_visible = true;
+        state.previous = held;
+        state.hidden = static_cast<std::uint16_t>(state.hidden | buttons);
+        state.repeat = 0u;
+        if ((held & kStart) != 0u) {
+            state.menu_acted = true;
+        }
+        step.game_neutral = !keep_gameplay_motion;
+        if (unified_pointer) {
+            step.game_buttons = static_cast<std::uint16_t>(buttons & kA);
+            step.game_neutral = false;
+        }
+        return step;
+    }
+    if (!overlay_visible) {
+        state.overlay_visible = false;
+    }
     const auto pressed = static_cast<std::uint16_t>(held & ~state.previous);
     state.previous = held;
     if ((held & kStart) == 0u) state.menu_acted = false;

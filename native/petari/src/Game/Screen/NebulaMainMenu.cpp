@@ -342,8 +342,9 @@ void NebulaMainMenu::measureLogoArt() {
     if (pLogoPane != nullptr) {
         f32 artHeight = 0.0f;
         f32 artCenterY = 0.0f;
-        if (measureTitleLogoArt(pLogoPane, &artHeight, &artCenterY)) {
-            mMeasuredLogoArtHeight = artHeight;
+        const bool measured = measureTitleLogoArt(pLogoPane, &artHeight, &artCenterY);
+        mMeasuredLogoArtHeight = galaxy::main_menu::retained_measure(mMeasuredLogoArtHeight, artHeight, measured);
+        if (measured) {
             mMeasuredLogoArtCenterY = artCenterY;
         }
     }
@@ -359,8 +360,9 @@ void NebulaMainMenu::measureLogoArt() {
             mCopyrightAuthoredScaleY = pNintendo->mScale.y;
             const PaneScreenXform parent = parentScreenXform(pNintendo);
             const f32 drawHeight = pNintendo->GetDrawSize().height * parent.mScaleY * pNintendo->mScale.y;
-            mMeasuredCopyrightHeight = drawHeight > 0.0f ? drawHeight : 0.0f;
-            mCopyrightAuthoredSaved = true;
+            mMeasuredCopyrightHeight =
+                galaxy::main_menu::retained_measure(mMeasuredCopyrightHeight, drawHeight, drawHeight > 0.0f);
+            mCopyrightAuthoredSaved = mMeasuredCopyrightHeight > 0.0f;
             if (pLogoPane != nullptr) {
                 pLogoPane->mTranslate = savedLogoTranslate;
                 pLogoPane->mScale = savedLogoScale;
@@ -383,10 +385,16 @@ void NebulaMainMenu::recomputeVerticalLayout() {
 }
 
 void NebulaMainMenu::layoutMenuButtons() {
-    if (LayoutManager* pManager = mPlay->getLayoutManager()) {
-        if (pManager->mLayout != nullptr && pManager->mLayout->mpRootPane != nullptr) {
-            pManager->mLayout->mpRootPane->mTranslate.set(0.0f, 0.0f, 0.0f);
-            pManager->mLayout->mpRootPane->mScale.set(1.0f, 1.0f);
+    NebulaMainMenuButton* const stackButtons[] = {mPlay, mSettings, mQuit};
+    for (NebulaMainMenuButton* pButton : stackButtons) {
+        if (pButton == nullptr) {
+            continue;
+        }
+        if (LayoutManager* pManager = pButton->getLayoutManager()) {
+            if (pManager->mLayout != nullptr && pManager->mLayout->mpRootPane != nullptr) {
+                pManager->mLayout->mpRootPane->mTranslate.set(0.0f, 0.0f, 0.0f);
+                pManager->mLayout->mpRootPane->mScale.set(1.0f, 1.0f);
+            }
         }
     }
     const f32 scale = mPlay->stackScale();
@@ -442,6 +450,7 @@ void NebulaMainMenu::appear(const bool resetFocusToPlay) {
     mLogo->appear();
     MR::startAnim(mLogo, "Appear", 0);
     MR::setAnimFrameAndStopAtEnd(mLogo, 0);
+    mLogo->calcAnim();
     layoutAll();
     mPlay->appearButton();
     mSettings->appearButton();
@@ -461,12 +470,6 @@ void NebulaMainMenu::restoreFocus() {
 
 void NebulaMainMenu::disappear() {
     mActive = false;
-    mMeasuredLogoArtHeight = 0.0f;
-    mMeasuredLogoArtCenterY = 0.0f;
-    mMeasuredCopyrightHeight = 0.0f;
-    mCopyrightAuthoredScaleX = 1.0f;
-    mCopyrightAuthoredScaleY = 1.0f;
-    mCopyrightAuthoredSaved = false;
     mLogo->setPlacement(mVerticalLayout, false);
     mLogo->kill();
     mPlay->disappearButton();
