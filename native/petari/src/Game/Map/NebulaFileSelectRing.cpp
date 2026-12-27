@@ -158,7 +158,7 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
     sFarRingItemFacing = false;
 }
 
-void onAppear(FileSelector* /*pSelector*/) {
+void onAppear(FileSelector* pSelector) {
     sRing.mAnimatedFocus = 0.0f;
     sRing.mTargetFocusUnwrapped = 0.0f;
     sRing.mAnimating = false;
