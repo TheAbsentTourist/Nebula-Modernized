@@ -66,6 +66,9 @@ void install_native_settings_pad_hooks(
     NativeSettingsKeySink sink) noexcept;
 // Last combined menu-pad buttons word (settings_pad layout) from the most recent host poll.
 [[nodiscard]] std::uint16_t menu_pad_buttons_snapshot() noexcept;
+// True while a controller is in use and injected keys/mouse from a mapper such as Steam's
+// desktop layout must not reach the game or the settings overlay.
+[[nodiscard]] bool pads_drop_injected_window_keys() noexcept;
 void publish_native_window_key_press(std::uint32_t key) noexcept;
 void clear_native_window_key_presses() noexcept;
 // Window-thread key level (down on WM_KEYDOWN, up on WM_KEYUP); cleared with

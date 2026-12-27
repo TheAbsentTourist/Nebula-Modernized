@@ -264,4 +264,42 @@ inline void neutralize_native_settings_overlay_motion(NativeSettingsOverlayMotio
     return step;
 }
 
+// File Select opens Settings from Menu/Start, View/Back, or A. Steam's desktop layout (and
+// other mappers) can deliver that same press as a window F1, Escape, or Apps key on the
+// window thread, which never goes through native_settings_pad_step. While those opening
+// buttons stay held, those window keys are the opening press, not a close.
+inline constexpr std::uint16_t kNativeSettingsGameOpenHold =
+    static_cast<std::uint16_t>(settings_pad::kStart | settings_pad::kBack | settings_pad::kA);
+
+struct NativeSettingsGameOpenGuard {
+    bool armed{};
+    std::uint16_t hold{};
+};
+
+inline void native_settings_game_open_guard_arm(NativeSettingsGameOpenGuard& guard, std::uint16_t held) noexcept {
+    guard.hold = static_cast<std::uint16_t>(held & kNativeSettingsGameOpenHold);
+    guard.armed = guard.hold != 0u;
+}
+
+inline void native_settings_game_open_guard_poll(NativeSettingsGameOpenGuard& guard, std::uint16_t held) noexcept {
+    if (guard.armed && (held & guard.hold) == 0u) {
+        guard.armed = false;
+        guard.hold = 0u;
+    }
+}
+
+[[nodiscard]] inline bool native_settings_game_open_guard_blocks_window_key(const NativeSettingsGameOpenGuard& guard,
+                                                                            std::uintptr_t key) noexcept {
+    if (!guard.armed) {
+        return false;
+    }
+    return key == settings_pad::kKeyToggle || key == settings_pad::kKeyClose || key == settings_pad::kKeyMenu;
+}
+
+// Injected window keys (SendInput / Steam desktop layout) must not open, close, or toggle
+// Settings while a pad is in use: the pad path already owns that press.
+[[nodiscard]] inline constexpr bool native_settings_drop_injected_window_key(bool injected, bool pads_in_use) noexcept {
+    return injected && pads_in_use;
+}
+
 }  // namespace galaxy::input

@@ -36,6 +36,7 @@
 #include "galaxy/game_paths.h"
 #include "galaxy/host_text.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/input/host_input.h"
 #include "galaxy/platform_time.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/ui/home_menu_model.h"
@@ -1145,7 +1146,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             handled_key = galaxy::input::normalize_native_window_key(raw, shift, (static_cast<UINT>(lp) & (1u << 24u)) != 0u);
         }
         static galaxy::input::MenuTakenKeys s_menu_keys;
-        const bool taken = native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        // Steam's desktop layout injects F1/Escape for the same Menu/A press that opens Settings
+        // from File Select. Those keys never go through native_settings_pad_step, so dropping
+        // them from the game sample is not enough: the window thread would close the overlay.
+        const bool drop_injected_settings =
+            galaxy::input::native_settings_drop_injected_window_key(input_message_injected(),
+                                                                    galaxy::host::pads_drop_injected_window_keys());
+        const bool taken = !drop_injected_settings &&
+                           native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
         const bool menus = s_menu_keys.keeps(static_cast<std::uint32_t>(wp), was_down, taken);
         if (taken) {
             return 0;

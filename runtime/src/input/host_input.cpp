@@ -78,6 +78,7 @@ NativeSettingsPadState g_native_settings_pad_state{};
 
 namespace {
 std::atomic<std::uint16_t> g_menu_pad_buttons_snapshot{0u};
+std::atomic<bool> g_pads_drop_injected_window_keys{false};
 }
 
 namespace galaxy::host {
@@ -1350,6 +1351,7 @@ galaxy::input::PlayerInput build_live_input(
     // stick into keys and mouse motion. Only physical keyboard and mouse input counts then.
     // Steam's desktop layout injects keys for the same pad buttons in Auto and in Controller mode.
     const bool drop_injected = use_pads;
+    g_pads_drop_injected_window_keys.store(drop_injected, std::memory_order_release);
     if (drop_injected) {
         keyboard_levels = keyboard_sample.physical;
         if (!keyboard_sample.positions_available)
@@ -1557,6 +1559,10 @@ bool present_gyro(float& x, float& y) noexcept {
 
 std::uint16_t menu_pad_buttons_snapshot() noexcept {
     return g_menu_pad_buttons_snapshot.load(std::memory_order_relaxed);
+}
+
+bool pads_drop_injected_window_keys() noexcept {
+    return g_pads_drop_injected_window_keys.load(std::memory_order_acquire);
 }
 
 }  // namespace galaxy::host
