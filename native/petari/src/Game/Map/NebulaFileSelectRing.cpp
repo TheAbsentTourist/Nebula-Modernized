@@ -18,11 +18,12 @@
 
 namespace {
     using galaxy::file_select_ring::animation_end_focus_shortest;
-    using galaxy::file_select_ring::canonicalize_resting_focus;
+    using galaxy::file_select_ring::canonicalize_resting_ring_focus;
     using galaxy::file_select_ring::directional_focus_target;
     using galaxy::file_select_ring::focus_slot_from_animated;
+    using galaxy::file_select_ring::ring_item_position_from_visual;
     using galaxy::file_select_ring::rotation_ease;
-    using galaxy::file_select_ring::slot_azimuth_rad;
+    using galaxy::file_select_ring::step_visual_ring_focus_and_radius;
 
     const f32 cItemPosRadius = galaxy::file_select_ring::kRingPlaneRadius;
     const f32 cStarHeight = 0.0f;
@@ -32,6 +33,8 @@ namespace {
         NebulaFileSelectCenterStar* mCenterStar = nullptr;
         f32 mAnimatedFocus = 0.0f;
         f32 mTargetFocusUnwrapped = 0.0f;
+        f32 mVisualFocus = 0.0f;
+        f32 mVisualRadius = cItemPosRadius;
         f32 mAnimStartFocus = 0.0f;
         f32 mAnimEndFocus = 0.0f;
         s32 mAnimStepsLeft = 0;
@@ -41,9 +44,18 @@ namespace {
     RingState sRing;
     bool sFarRingItemFacing = false;
 
-    void applyFlatRingPlacement(Vec3f& rPosition, f32 azimuthRad, f32 verticalOffset) {
-        galaxy::file_select_ring::ring_plane_position(cItemPosRadius, azimuthRad, rPosition.x, rPosition.z);
-        rPosition.y = verticalOffset;
+    void stepVisualRing() {
+        step_visual_ring_focus_and_radius(sRing.mVisualFocus, sRing.mVisualRadius, sRing.mAnimatedFocus, sRing.mTargetFocusUnwrapped,
+                                          NebulaFileSelectRing::kSlotCount, sRing.mAnimating);
+    }
+
+    void applyVisualRingPlacement(Vec3f& rPosition, s32 slotIndex, f32 verticalOffset) {
+        f32 x = 0.0f;
+        f32 y = 0.0f;
+        f32 z = 0.0f;
+        ring_item_position_from_visual(sRing.mVisualRadius, sRing.mVisualFocus, slotIndex, NebulaFileSelectRing::kSlotCount,
+                                       verticalOffset, x, y, z);
+        rPosition.set(x, y, z);
     }
 
     FileSelectItem* itemAtSlot(FileSelector* pSelector, s32 slotIndex) {
@@ -74,8 +86,8 @@ namespace {
 
     void beginFocusAnimationTo(f32 endFocus) {
         if (endFocus == sRing.mAnimatedFocus && !sRing.mAnimating) {
-            sRing.mAnimatedFocus = canonicalize_resting_focus(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
-            sRing.mTargetFocusUnwrapped = sRing.mAnimatedFocus;
+            canonicalize_resting_ring_focus(sRing.mAnimatedFocus, sRing.mTargetFocusUnwrapped, sRing.mVisualFocus,
+                                            NebulaFileSelectRing::kSlotCount);
             return;
         }
         sRing.mAnimStartFocus = sRing.mAnimatedFocus;
@@ -116,6 +128,8 @@ namespace {
         const f32 resting = static_cast< f32 >(slotIndex);
         sRing.mAnimatedFocus = resting;
         sRing.mTargetFocusUnwrapped = resting;
+        sRing.mVisualFocus = resting;
+        sRing.mVisualRadius = cItemPosRadius;
         sRing.mAnimating = false;
         sRing.mAnimStepsLeft = 0;
     }
@@ -145,6 +159,8 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
 void onAppear(FileSelector* pSelector) {
     sRing.mAnimatedFocus = 0.0f;
     sRing.mTargetFocusUnwrapped = 0.0f;
+    sRing.mVisualFocus = 0.0f;
+    sRing.mVisualRadius = cItemPosRadius;
     sRing.mAnimating = false;
     sRing.mAnimStepsLeft = 0;
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
@@ -165,6 +181,7 @@ void hideForMainMenu(FileSelector* /*pSelector*/) {
 }
 
 void stepAnimation(FileSelector* pSelector) {
+    stepVisualRing();
     if (!sRing.mAnimating || sRing.mAnimStepsLeft <= 0) {
         sRing.mAnimating = false;
         return;
@@ -175,9 +192,6 @@ void stepAnimation(FileSelector* pSelector) {
     sRing.mAnimStepsLeft--;
     if (sRing.mAnimStepsLeft <= 0) {
         sRing.mAnimatedFocus = sRing.mAnimEndFocus;
-        const f32 canonical = canonicalize_resting_focus(sRing.mAnimatedFocus, kSlotCount);
-        sRing.mAnimatedFocus = canonical;
-        sRing.mTargetFocusUnwrapped = canonical;
         sRing.mAnimating = false;
         syncMenuFocusToAnimatedSlot(pSelector);
     } else {
@@ -202,9 +216,8 @@ void layoutItemPositions(FileSelector* pSelector, f32 verticalOffset) {
         if (pSelector->mSelectedItem != nullptr && pSelector->mSelectedItem == pSelector->mItems->getActor(i)) {
             continue;
         }
-        const f32 azimuth = slot_azimuth_rad(i, sRing.mAnimatedFocus, kSlotCount);
         Vec3f& rPosition = pSelector->mItemPositions[i];
-        ::applyFlatRingPlacement(rPosition, azimuth, verticalOffset);
+        ::applyVisualRingPlacement(rPosition, i, verticalOffset);
     }
 }
 
