@@ -45,12 +45,14 @@ private:
     void hideLabel();
     void resetRootPane();
     void applyLaidOutPlacement();
+    void updateGitHubHighlight();
 
     ButtonPaneController* mButton;
     Ui::Picture* mCircleFace;
     Ui::Picture* mGitHubMark;
     Kind mKind;
     bool mIsDecided;
+    f32 mGitHubHighlight;
     bool mStackLaidOut;
     Vec2f mStackCentre;
     f32 mStackMiddleWidth;

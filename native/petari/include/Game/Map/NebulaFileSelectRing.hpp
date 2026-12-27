@@ -28,6 +28,7 @@ void requestFocusItem(FileSelector* pSelector, const FileSelectItem* pItem);
 void snapFocusToItem(FileSelector* pSelector, const FileSelectItem* pItem);
 [[nodiscard]] bool isAnimating();
 bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press, const void* pFocusBeforePress);
+void syncMenuFocusToAnimatedSlot(FileSelector* pSelector);
 
 void syncCenterStarHeight(FileSelector* pSelector, f32 verticalOffset);
 void syncCenterStarObservatoryStage(FileSelector* pSelector);

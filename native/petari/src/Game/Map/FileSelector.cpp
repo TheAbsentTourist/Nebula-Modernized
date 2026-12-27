@@ -1262,9 +1262,6 @@ void FileSelector::exeFileSelect() {
         updateFileInfo();
     }
 
-    if (!NebulaFileSelectPad::hidePointerMoveBanner()) {
-        MR::requestFileSelectGuidance();
-    }
 }
 
 void FileSelector::exeFileConfirmStart() {

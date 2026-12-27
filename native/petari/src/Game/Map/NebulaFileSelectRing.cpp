@@ -17,13 +17,11 @@
 #include <galaxy/file_select_ring.h>
 
 namespace {
-    using galaxy::file_select_ring::animation_end_focus_animated;
-    using galaxy::file_select_ring::normalize_animated_focus;
-    using galaxy::file_select_ring::round_to_int;
+    using galaxy::file_select_ring::animation_end_focus_shortest;
+    using galaxy::file_select_ring::canonicalize_resting_focus;
+    using galaxy::file_select_ring::directional_focus_target;
     using galaxy::file_select_ring::focus_slot_from_animated;
-    using galaxy::file_select_ring::ring_plane_position;
     using galaxy::file_select_ring::rotation_ease;
-    using galaxy::file_select_ring::shortest_slot_delta;
     using galaxy::file_select_ring::slot_azimuth_rad;
 
     const f32 cItemPosRadius = galaxy::file_select_ring::kRingPlaneRadius;
@@ -33,6 +31,7 @@ namespace {
     struct RingState {
         NebulaFileSelectCenterStar* mCenterStar = nullptr;
         f32 mAnimatedFocus = 0.0f;
+        f32 mTargetFocusUnwrapped = 0.0f;
         f32 mAnimStartFocus = 0.0f;
         f32 mAnimEndFocus = 0.0f;
         s32 mAnimStepsLeft = 0;
@@ -73,43 +72,54 @@ namespace {
         return NebulaFileSelectAstroCoreVisual::openedDomeNumFromHolder(rUserFile.mGameDataHolder);
     }
 
-    void beginFocusAnimation(s32 toSlot) {
-        if (toSlot < 0 || toSlot >= NebulaFileSelectRing::kSlotCount) {
-            return;
-        }
-        const s32 endAnim = animation_end_focus_animated(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
-        const s32 startAnim = static_cast< s32 >(round_to_int(sRing.mAnimatedFocus));
-        if (endAnim == startAnim && !sRing.mAnimating) {
-            sRing.mAnimatedFocus = normalize_animated_focus(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
+    void beginFocusAnimationTo(f32 endFocus) {
+        if (endFocus == sRing.mAnimatedFocus && !sRing.mAnimating) {
+            sRing.mAnimatedFocus = canonicalize_resting_focus(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
+            sRing.mTargetFocusUnwrapped = sRing.mAnimatedFocus;
             return;
         }
         sRing.mAnimStartFocus = sRing.mAnimatedFocus;
-        sRing.mAnimEndFocus = static_cast< f32 >(endAnim);
+        sRing.mAnimEndFocus = endFocus;
+        sRing.mTargetFocusUnwrapped = endFocus;
         sRing.mAnimStepsLeft = cRotateAnimSteps;
         sRing.mAnimating = true;
+    }
+
+    void beginFocusAnimationShortest(s32 toSlot) {
+        if (toSlot < 0 || toSlot >= NebulaFileSelectRing::kSlotCount) {
+            return;
+        }
+        const f32 endFocus = animation_end_focus_shortest(sRing.mAnimatedFocus, toSlot, NebulaFileSelectRing::kSlotCount);
+        beginFocusAnimationTo(endFocus);
+    }
+
+    void advanceDirectionalFocus(s32 padDelta) {
+        const f32 endFocus = directional_focus_target(sRing.mTargetFocusUnwrapped, padDelta);
+        beginFocusAnimationTo(endFocus);
+    }
+
+    void syncMenuFocusToAnimatedSlot(FileSelector* pSelector) {
+        const s32 slot = focus_slot_from_animated(sRing.mAnimatedFocus, NebulaFileSelectRing::kSlotCount);
+        FileSelectItem* pFocusItem = itemAtSlot(pSelector, slot);
+        if (pFocusItem != nullptr && NebulaMenuFocus::isActive()) {
+            NebulaMenuFocus::setTargetFocus(pFocusItem);
+        }
+        if (pSelector != nullptr) {
+            pSelector->mPointCandidate = pFocusItem;
+        }
     }
 
     void snapFocusToSlot(s32 slotIndex) {
         if (slotIndex < 0 || slotIndex >= NebulaFileSelectRing::kSlotCount) {
             return;
         }
-        sRing.mAnimatedFocus = normalize_animated_focus(static_cast< f32 >(slotIndex), NebulaFileSelectRing::kSlotCount);
+        const f32 resting = static_cast< f32 >(slotIndex);
+        sRing.mAnimatedFocus = resting;
+        sRing.mTargetFocusUnwrapped = resting;
         sRing.mAnimating = false;
         sRing.mAnimStepsLeft = 0;
     }
 
-    FileSelectItem* itemForFocusKey(FileSelector* pSelector, const void* pKey) {
-        if (pSelector->mItems == nullptr || pKey == nullptr) {
-            return nullptr;
-        }
-        for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
-            FileSelectItem* pItem = static_cast< FileSelectItem* >(pSelector->mItems->getActor(i));
-            if (pItem == pKey) {
-                return pItem;
-            }
-        }
-        return nullptr;
-    }
 }  // namespace
 
 namespace NebulaFileSelectRing {
@@ -134,6 +144,7 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
 
 void onAppear(FileSelector* pSelector) {
     sRing.mAnimatedFocus = 0.0f;
+    sRing.mTargetFocusUnwrapped = 0.0f;
     sRing.mAnimating = false;
     sRing.mAnimStepsLeft = 0;
     if (sRing.mCenterStar != nullptr && sRing.mCenterStar->isLoaded()) {
@@ -153,7 +164,7 @@ void hideForMainMenu(FileSelector* /*pSelector*/) {
     }
 }
 
-void stepAnimation(FileSelector* /*pSelector*/) {
+void stepAnimation(FileSelector* pSelector) {
     if (!sRing.mAnimating || sRing.mAnimStepsLeft <= 0) {
         sRing.mAnimating = false;
         return;
@@ -163,8 +174,14 @@ void stepAnimation(FileSelector* /*pSelector*/) {
     sRing.mAnimatedFocus = sRing.mAnimStartFocus + (sRing.mAnimEndFocus - sRing.mAnimStartFocus) * rate;
     sRing.mAnimStepsLeft--;
     if (sRing.mAnimStepsLeft <= 0) {
-        sRing.mAnimatedFocus = normalize_animated_focus(sRing.mAnimEndFocus, kSlotCount);
+        sRing.mAnimatedFocus = sRing.mAnimEndFocus;
+        const f32 canonical = canonicalize_resting_focus(sRing.mAnimatedFocus, kSlotCount);
+        sRing.mAnimatedFocus = canonical;
+        sRing.mTargetFocusUnwrapped = canonical;
         sRing.mAnimating = false;
+        syncMenuFocusToAnimatedSlot(pSelector);
+    } else {
+        syncMenuFocusToAnimatedSlot(pSelector);
     }
 }
 
@@ -221,13 +238,9 @@ void requestFocusSlot(FileSelector* pSelector, s32 slotIndex) {
     if (slotIndex < 0 || slotIndex >= kSlotCount) {
         return;
     }
-    beginFocusAnimation(slotIndex);
+    beginFocusAnimationShortest(slotIndex);
     layoutItemPositions(pSelector, 0.0f);
-    const s32 focusSlot = focusSlotIndex(pSelector);
-    FileSelectItem* pFocusItem = itemAtSlot(pSelector, focusSlot);
-    if (pFocusItem != nullptr && NebulaMenuFocus::isActive()) {
-        NebulaMenuFocus::setTargetFocus(pFocusItem);
-    }
+    syncMenuFocusToAnimatedSlot(pSelector);
 }
 
 void requestFocusItem(FileSelector* pSelector, const FileSelectItem* pItem) {
@@ -261,25 +274,16 @@ bool applyPadRotation(FileSelector* pSelector, NebulaMenuFocus::Direction press,
         return false;
     }
 
-    s32 fromSlot = focusSlotIndex(pSelector);
-    FileSelectItem* const pBeforeItem = itemForFocusKey(pSelector, pFocusBeforePress);
-    if (pBeforeItem != nullptr) {
-        const s32 beforeSlot = slotIndexOfItem(pSelector, pBeforeItem);
-        if (beforeSlot >= 0) {
-            fromSlot = beforeSlot;
-        }
-    }
-
     const s32 delta =
-        press == NebulaMenuFocus::Direction_Right ? galaxy::file_select_ring::pad_delta_for_screen_right() : galaxy::file_select_ring::pad_delta_for_screen_left();
-    const s32 toSlot = galaxy::file_select_ring::wrap_slot(fromSlot, delta, kSlotCount);
-    beginFocusAnimation(toSlot);
-    FileSelectItem* pFocusItem = itemAtSlot(pSelector, toSlot);
-    if (pFocusItem != nullptr) {
-        NebulaMenuFocus::setTargetFocus(pFocusItem);
-        pSelector->mPointCandidate = pFocusItem;
-    }
+        press == NebulaMenuFocus::Direction_Right ? galaxy::file_select_ring::pad_delta_for_screen_right()
+                                                  : galaxy::file_select_ring::pad_delta_for_screen_left();
+    advanceDirectionalFocus(delta);
+    syncMenuFocusToAnimatedSlot(pSelector);
     return true;
+}
+
+void syncMenuFocusToAnimatedSlot(FileSelector* pSelector) {
+    ::syncMenuFocusToAnimatedSlot(pSelector);
 }
 
 NebulaFileSelectCenterStar* centerStar(const FileSelector* /*pSelector*/) {

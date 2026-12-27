@@ -165,7 +165,7 @@ namespace {
 
 NebulaMainMenuButton::NebulaMainMenuButton(const char* pName, Kind kind)
     : LayoutActor(pName, true), mButton(nullptr), mCircleFace(nullptr), mGitHubMark(nullptr), mKind(kind), mIsDecided(false),
-      mStackLaidOut(false), mStackCentre(0.0f, 0.0f), mStackMiddleWidth(0.0f), mStackScale(1.0f) {
+      mGitHubHighlight(0.0f), mStackLaidOut(false), mStackCentre(0.0f, 0.0f), mStackMiddleWidth(0.0f), mStackScale(1.0f) {
     lumacore::setClass(this, lumacore::kClassId< NebulaMainMenuButton >);
 }
 
@@ -398,6 +398,27 @@ void NebulaMainMenuButton::disappearButton() {
     }
 }
 
+void NebulaMainMenuButton::updateGitHubHighlight() {
+    const bool highlighted =
+        mButton->isPointing() || (NebulaMenuFocus::isActive() && NebulaMenuFocus::isFocused(mButton));
+    const f32 target = highlighted ? 1.0f : 0.0f;
+    mGitHubHighlight += (target - mGitHubHighlight) * 0.22f;
+    if (mGitHubHighlight < 0.001f && target == 0.0f) {
+        mGitHubHighlight = 0.0f;
+    } else if (mGitHubHighlight > 0.999f && target == 1.0f) {
+        mGitHubHighlight = 1.0f;
+    }
+    const f32 scale = 1.0f + 0.1f * mGitHubHighlight;
+    if (Ui::Pane* pStart = MR::getPane(this, "StartButton")) {
+        pStart->mScale.set(scale, scale);
+    }
+    if (mCircleFace != nullptr) {
+        const f32 glow = 1.0f + 0.06f * mGitHubHighlight;
+        mCircleFace->SetAlpha(0.88f + 0.12f * mGitHubHighlight);
+        mCircleFace->mScale.set(glow, glow);
+    }
+}
+
 void NebulaMainMenuButton::control() {
     if (mButton->isPointingTrigger()) {
         MR::startSystemSE("SE_SY_BUTTON_CURSOR_ON");
@@ -406,6 +427,9 @@ void NebulaMainMenuButton::control() {
         mIsDecided = true;
     }
     mButton->update();
+    if (mKind == Kind_GitHub) {
+        updateGitHubHighlight();
+    }
 }
 
 bool NebulaMainMenuButton::isDecided() const {
