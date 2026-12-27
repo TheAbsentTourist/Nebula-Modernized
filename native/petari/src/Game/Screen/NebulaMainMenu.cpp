@@ -861,7 +861,7 @@ void NebulaMainMenu::stepEntrance() {
         if (mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect) {
             MR::setLayoutAlphaFloat(mLogo, visuals.uniform_alpha);
         } else {
-            MR::setLayoutAlphaFloat(mLogo, 1.0f);
+            MR::setLayoutAlphaFloat(mLogo, visuals.logo_layout_alpha);
             applyLogoGlow(mLogo, visuals.logo_glow_alpha);
             if (MR::isAnimStopped(mLogo, 0)) {
                 MR::startAnim(mLogo, "Appear", 0);
@@ -887,7 +887,7 @@ void NebulaMainMenu::appear(const galaxy::main_menu::MenuEntrance entrance, cons
     MR::startAnim(mLogo, "Appear", 0);
     if (mEntrance == galaxy::main_menu::MenuEntrance::FirstFromTitle) {
         applyLogoGlow(mLogo, 0.0f);
-        MR::setLayoutAlphaFloat(mLogo, 1.0f);
+        MR::setLayoutAlphaFloat(mLogo, 0.0f);
     } else {
         MR::setAnimFrameAndStopAtEnd(mLogo, 0);
         MR::setLayoutAlphaFloat(mLogo, mEntrance == galaxy::main_menu::MenuEntrance::ReturnFromFileSelect ? 0.0f : 1.0f);

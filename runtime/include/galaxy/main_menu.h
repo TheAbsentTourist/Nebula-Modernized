@@ -443,6 +443,10 @@ enum class MenuEntrance : std::uint8_t {
 inline constexpr std::int32_t kPressStartEndFrameCount = 25;
 inline constexpr std::int32_t kMenuButtonFadeFrames = 22;
 inline constexpr std::int32_t kMenuUniformFadeFrames = 24;
+// First visit from title: logo glow starts after buttons begin fading (~0.7 s at 60 Hz, rate 1.0).
+inline constexpr std::int32_t kMenuLogoEntranceDelayFrames = 42;
+inline constexpr std::int32_t kFirstFromTitleLogoGlowEndFrame =
+    kMenuLogoEntranceDelayFrames + kPressStartEndFrameCount;
 
 [[nodiscard]] inline float press_start_end_sha_alpha_at_frame(float frame) noexcept {
     if (frame <= 0.0f) {
@@ -487,6 +491,7 @@ inline constexpr std::int32_t kMenuUniformFadeFrames = 24;
 struct EntranceVisuals {
     float button_alpha = 1.0f;
     float logo_glow_alpha = 1.0f;
+    float logo_layout_alpha = 1.0f;
     float uniform_alpha = 1.0f;
     bool active = false;
 };
@@ -497,12 +502,18 @@ struct EntranceVisuals {
     case MenuEntrance::None:
         return out;
     case MenuEntrance::FirstFromTitle:
-        out.active = frame < kMenuButtonFadeFrames || frame < kPressStartEndFrameCount;
+        out.active = frame < kMenuButtonFadeFrames || frame < kFirstFromTitleLogoGlowEndFrame;
         out.button_alpha = menu_button_fade_alpha(frame);
-        out.logo_glow_alpha = title_logo_glow_entrance_alpha(
-            static_cast<float>(frame) / static_cast<float>(kPressStartEndFrameCount));
+        out.logo_layout_alpha = frame >= kMenuLogoEntranceDelayFrames ? 1.0f : 0.0f;
+        if (frame < kMenuLogoEntranceDelayFrames) {
+            out.logo_glow_alpha = 0.0f;
+        } else {
+            const std::int32_t logo_frame = frame - kMenuLogoEntranceDelayFrames;
+            out.logo_glow_alpha = title_logo_glow_entrance_alpha(
+                static_cast<float>(logo_frame) / static_cast<float>(kPressStartEndFrameCount));
+        }
         out.uniform_alpha = 1.0f;
-        if (frame >= kMenuButtonFadeFrames && frame >= kPressStartEndFrameCount) {
+        if (frame >= kMenuButtonFadeFrames && frame >= kFirstFromTitleLogoGlowEndFrame) {
             out.active = false;
         }
         return out;
