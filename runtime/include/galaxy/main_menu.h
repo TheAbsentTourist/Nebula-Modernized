@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "galaxy/pointer_control.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace galaxy::main_menu {
+
+// NebulaMainMenu uses file-select star pointer mode: title mode hides and invalidates 1P pointer hit-testing.
+inline constexpr std::int32_t kStarPointerMode = galaxy::input::kStarPointerModeFileSelect;
 
 inline constexpr char kReportIssueUrl[] =
     "https://github.com/TheAbsentTourist/Nebula-Modernized/issues/new";

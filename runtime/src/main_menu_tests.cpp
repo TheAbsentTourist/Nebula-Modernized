@@ -1,4 +1,6 @@
 #include "galaxy/main_menu.h"
+#include "galaxy/pointer_control.h"
+#include "galaxy/render/cursor_visibility.h"
 
 #include <cmath>
 #include <cstring>
@@ -65,6 +67,26 @@ void test_title_input_mode_switching() {
 void test_report_issue_url() {
     expect(std::strstr(galaxy::main_menu::kReportIssueUrl, "TheAbsentTourist/Nebula-Modernized/issues/new") != nullptr,
            "report issue URL");
+}
+
+void test_star_pointer_mode_for_mouse_menu() {
+    using galaxy::input::PointerSource;
+    using galaxy::input::kStarPointerModeTitle;
+    using galaxy::main_menu::kStarPointerMode;
+    using galaxy::render::os_arrow_cursor_for_host_menu_input;
+
+    expect(kStarPointerMode == galaxy::input::kStarPointerModeFileSelect,
+           "main menu uses file-select pointer mode, not title");
+    expect(galaxy::input::menu_star_pointer_file_select(kStarPointerMode),
+           "main menu mode enables stick pointer like file select");
+    expect(!galaxy::input::star_pointer_mode_suppresses_drawn_pointer(kStarPointerMode),
+           "main menu draws the in-game pointer for mouse hit-testing");
+    expect(galaxy::input::star_pointer_mode_suppresses_drawn_pointer(kStarPointerModeTitle),
+           "title mode would suppress pointer (regression check)");
+    expect(!os_arrow_cursor_for_host_menu_input(false, false, false, kStarPointerMode, PointerSource::Mouse),
+           "file-select mode uses in-game pointer, not OS arrow, for mouse");
+    expect(!os_arrow_cursor_for_host_menu_input(false, false, false, kStarPointerModeTitle, PointerSource::Stick),
+           "title mode with controller-led input shows neither OS nor in-game pointer");
 }
 
 void test_menu_navigation() {
@@ -306,6 +328,7 @@ int main() {
         test_logo_art_height_clamps_to_preferred_scale();
         test_logo_1440p_pixel_margins();
         test_report_issue_url();
+        test_star_pointer_mode_for_mouse_menu();
         std::cout << "main_menu_tests ok\n";
         return 0;
     } catch (const std::exception& exception) {
