@@ -162,6 +162,20 @@ struct VerticalLayout {
     return pill_height + kStackPillGap;
 }
 
+// Pill height from authored pane sizes. ButtonAppear/Wait may scale StartButton; that scale is
+// not the stacked pill's layout height.
+[[nodiscard]] inline float pill_height_from_authored(float middle_height, float picture_scale_y,
+                                                     float stack_scale) noexcept {
+    return middle_height * picture_scale_y * stack_scale;
+}
+
+// Keep the last successful logo measure when a later measure fails (kill/appear on return from
+// file select). Zeroing metrics is what leaves the title-scale logo on that path: the first
+// Main Menu visit still had init's measure, the return visit did not.
+[[nodiscard]] inline float retained_measure(float previous, float measured, bool measured_ok) noexcept {
+    return measured_ok && measured > 0.0f ? measured : previous;
+}
+
 inline void place_copyright_band(VerticalLayout& out, const VerticalLayoutInput& in) noexcept {
     if (in.copyright_height > 0.0f) {
         const float copyright_half = in.copyright_height * 0.5f;

@@ -18,6 +18,7 @@
 #include <nebula_cooked_texture.h>
 #include "Game/System/LumaCore.hpp"
 #include "NebulaGitHubOctocat.inc"
+#include <galaxy/main_menu.h>
 
 namespace {
     const char cStackLayoutName[] = "NebulaMainMenuButton";
@@ -163,7 +164,8 @@ namespace {
 };  // namespace
 
 NebulaMainMenuButton::NebulaMainMenuButton(const char* pName, Kind kind)
-    : LayoutActor(pName, true), mButton(nullptr), mCircleFace(nullptr), mGitHubMark(nullptr), mKind(kind), mIsDecided(false), mGitHubHighlight(0.0f) {
+    : LayoutActor(pName, true), mButton(nullptr), mCircleFace(nullptr), mGitHubMark(nullptr), mKind(kind), mIsDecided(false),
+      mGitHubHighlight(0.0f), mStackLaidOut(false), mStackCentre(0.0f, 0.0f), mStackMiddleWidth(0.0f), mStackScale(1.0f) {
     lumacore::setClass(this, lumacore::kClassId< NebulaMainMenuButton >);
 }
 
@@ -269,11 +271,10 @@ void NebulaMainMenuButton::layOutPill(f32 labelWidth, f32 scale) {
 f32 NebulaMainMenuButton::pillHeight() const {
     Ui::Pane* pPicture = MR::getPane(this, "PicSButton");
     Ui::Pane* pMiddle = MR::getPane(this, "PicCButton");
-    Ui::Pane* pStart = MR::getPane(this, "StartButton");
-    if (pPicture == nullptr || pMiddle == nullptr || pStart == nullptr) {
+    if (pPicture == nullptr || pMiddle == nullptr) {
         return 40.0f;
     }
-    return pMiddle->mSize.height * pPicture->mScale.y * pStart->mScale.y;
+    return galaxy::main_menu::pill_height_from_authored(pMiddle->mSize.height, pPicture->mScale.y, stackScale());
 }
 
 f32 NebulaMainMenuButton::labelMiddleWidth(f32 /*scale*/) const {
@@ -317,12 +318,26 @@ f32 NebulaMainMenuButton::stackScale() const {
     return pSecondary->mFontSize.height / pLabel->mFontSize.height;
 }
 
+void NebulaMainMenuButton::resetRootPane() {
+    if (LayoutManager* pManager = getLayoutManager()) {
+        if (pManager->mLayout != nullptr && pManager->mLayout->mpRootPane != nullptr) {
+            pManager->mLayout->mpRootPane->mTranslate.set(0.0f, 0.0f, 0.0f);
+            pManager->mLayout->mpRootPane->mScale.set(1.0f, 1.0f);
+        }
+    }
+}
+
 void NebulaMainMenuButton::layOutStackAt(const Vec2f& rCentre, f32 uniformMiddleWidth, f32 scale) {
     Ui::Pane* pStart = MR::getPane(this, "StartButton");
     Ui::Pane* pButton = MR::getPane(this, "SButton");
     if (pStart == nullptr) {
         return;
     }
+    mStackLaidOut = true;
+    mStackCentre = rCentre;
+    mStackMiddleWidth = uniformMiddleWidth;
+    mStackScale = scale;
+    resetRootPane();
     layOutPill(uniformMiddleWidth, scale);
     pStart->mTranslate.set(0.0f, rCentre.y, 0.0f);
     pStart->mScale.set(scale, scale);
@@ -350,11 +365,26 @@ void NebulaMainMenuButton::layOutGitHubCorner(f32 diameter) {
         pBound->mSize.width = diameter;
         pBound->mSize.height = diameter;
     }
+    mStackLaidOut = false;
     pStart->mScale.set(1.0f, 1.0f);
     pStart->mTranslate.y = -pRoot->mSize.height * 0.5f + inset + diameter * 0.5f;
     pStart->mTranslate.x = startX;
     pButton->mTranslate.x = pRoot->mSize.width * 0.5f - inset - diameter * 0.5f - startX;
     pButton->mTranslate.y = 0.0f;
+}
+
+void NebulaMainMenuButton::applyLaidOutPlacement() {
+    if (mKind == Kind_GitHub) {
+        return;
+    }
+    if (mStackLaidOut) {
+        layOutStackAt(mStackCentre, mStackMiddleWidth, mStackScale);
+    }
+}
+
+void NebulaMainMenuButton::calcAnim() {
+    LayoutActor::calcAnim();
+    applyLaidOutPlacement();
 }
 
 void NebulaMainMenuButton::appearButton() {

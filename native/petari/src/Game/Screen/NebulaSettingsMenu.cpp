@@ -2089,6 +2089,8 @@ private:
     bool mPointerDown = false;
     f32 mPointerDownX = 0.0f;
     f32 mPointerDownY = 0.0f;
+    // The click or A that opened the menu, still held: none of the menu's until it is let go.
+    bool mSwallowOpenPointer = false;
     // The finger, while it is the pointer: the touch taken last, whether this menu has it down, whether it was lifted
     // before this menu saw it down (it is lifted at the next step), whether it went past the touch slop (a drag, never a
     // tap), whether it came down on a gliding list (it stops the list and does nothing else), its speed as it was lifted
@@ -4836,6 +4838,14 @@ bool NebulaSettingsScreen::readInput(f32* pX, f32* pY) {
         mPointerDown = false;
         mTapped = __builtin_fabsf(*pX - mPointerDownX) <= cDragStart && __builtin_fabsf(*pY - mPointerDownY) <= cDragStart;
     }
+    if (mSwallowOpenPointer) {
+        mPressed = false;
+        mTapped = false;
+        mPointerDown = false;
+        if (!mHeld) {
+            mSwallowOpenPointer = false;
+        }
+    }
     return true;
 }
 
@@ -6924,6 +6934,8 @@ void NebulaSettingsScreen::step(const NebulaSettingsView& rView, s32 homeView) {
                 mTouchDown = false;
                 mTouchLiftDue = false;
             }
+            mSwallowOpenPointer = MR::isHeldJump(PLAYER_1);
+            mPointerDown = false;
             mGlide = 0.0f;
             mModGlide[0] = 0.0f;
             mModGlide[1] = 0.0f;

@@ -884,11 +884,14 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         }
         return true;
     }
+    const NativeSettingsVisibleProvider visible_provider =
+        g_native_settings_visible.load(std::memory_order_acquire);
+    const bool overlay_visible = visible_provider != nullptr ? visible_provider()
+                                                             : galaxy::render::native_settings_overlay_visible();
     if (!all.connected) {
-        s_overlay_visible_prior = galaxy::render::native_settings_overlay_visible();
+        s_overlay_visible_prior = overlay_visible;
         return false;
     }
-    const bool overlay_visible = galaxy::render::native_settings_overlay_visible();
     if (overlay_visible && !s_overlay_visible_prior) {
         galaxy::input::native_settings_pad_hide_held(galaxy::input::g_native_settings_pad_state, all.buttons, all.stick_x,
                                                      all.stick_y, all.right_y);
@@ -1345,7 +1348,8 @@ galaxy::input::PlayerInput build_live_input(
     // With a controller attached, keys and mouse input synthesised by SendInput would double every
     // press and drag the pointer: Steam's desktop controller layout turns the same buttons and right
     // stick into keys and mouse motion. Only physical keyboard and mouse input counts then.
-    const bool drop_injected = use_pads && input_mode == galaxy::RuntimeInputMode::Auto;
+    // Steam's desktop layout injects keys for the same pad buttons in Auto and in Controller mode.
+    const bool drop_injected = use_pads;
     if (drop_injected) {
         keyboard_levels = keyboard_sample.physical;
         if (!keyboard_sample.positions_available)
@@ -1560,7 +1564,9 @@ std::uint16_t menu_pad_buttons_snapshot() noexcept {
 namespace galaxy::render {
 
 void native_settings_pad_hide_held_buttons(const std::uint16_t buttons) noexcept {
-    galaxy::input::native_settings_pad_hide_held(galaxy::input::g_native_settings_pad_state, buttons);
+    galaxy::input::NativeSettingsPadState& state = galaxy::input::g_native_settings_pad_state;
+    const std::uint16_t held = buttons != 0u ? buttons : state.previous;
+    galaxy::input::native_settings_pad_hide_held(state, held);
 }
 
 }  // namespace galaxy::render
