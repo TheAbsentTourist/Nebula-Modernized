@@ -1336,6 +1336,45 @@ bool texture_names() {
         fs::remove_all(again, ec);
     }
 
+    // A converted Dolphin pack keeps layout/UI textures at the pack root; they index by name, not as loose disc files.
+    {
+        const fs::path mods = galaxy::test_temp_path("nebula_hd_pack_root");
+        fs::remove_all(mods, ec);
+        const fs::path hd = mods / "mods" / "HD Pack";
+        fs::create_directories(hd / ".dolphin", ec);
+        write(hd / "IconB.dds", "ui");
+        write(hd / "Kuribo" / "KuriboBody.dds", "world");
+        write(hd / "StagePatch.arc", "not a texture");
+        write(mods / "mods.ini", "[HD Pack]\nenabled=1\norder=1\n");
+        galaxy::mods::set_mods_folder(mods / "mods", mods / "mods.ini", "RMGE01");
+        const std::vector<galaxy::mods::ModInfo> scanned = galaxy::mods::scan_mods();
+        const auto hd_pack =
+            std::find_if(scanned.begin(), scanned.end(), [](const galaxy::mods::ModInfo& m) { return m.id == "HD Pack"; });
+        ok &= expect(hd_pack != scanned.end() && hd_pack->textures && !hd_pack->loose && hd_pack->game_textures == 2u,
+                     "root layout and model pictures are a texture pack, not loose files");
+        const galaxy::assets::AssetStore store;
+        const galaxy::mods::ModPlan plan = galaxy::mods::plan_mod_changes(store, "RMGE01", "UsEnglish", scanned);
+        ok &= expect(std::none_of(plan.notes.begin(), plan.notes.end(), [](const std::string& n) {
+                         return n.find("IconB.dds: no file of that name in the game") != std::string::npos;
+                     }),
+                     "root layout textures are not matched as disc files");
+        ok &= expect(std::any_of(plan.notes.begin(), plan.notes.end(), [](const std::string& n) {
+                         return n.find("StagePatch.arc: no file of that name in the game") != std::string::npos;
+                     }),
+                     "a non-texture loose file at the root is still matched as a disc file");
+        fs::remove_all(mods, ec);
+        fs::create_directories(mods / "mods" / "Plain Pack" / "Icons", ec);
+        write(mods / "mods" / "Plain Pack" / "IconA.dds", "a");
+        write(mods / "mods.ini", "[Plain Pack]\nenabled=1\norder=1\n");
+        galaxy::mods::set_mods_folder(mods / "mods", mods / "mods.ini", "RMGE01");
+        const std::vector<galaxy::mods::ModInfo> plain_scan = galaxy::mods::scan_mods();
+        const auto plain_pack = std::find_if(plain_scan.begin(), plain_scan.end(),
+                                             [](const galaxy::mods::ModInfo& m) { return m.id == "Plain Pack"; });
+        ok &= expect(plain_pack != plain_scan.end() && plain_pack->textures && !plain_pack->loose,
+                     "a pack of pictures without .dolphin is still a texture pack");
+        fs::remove_all(mods, ec);
+    }
+
     // An installed mod's Dolphin pack is converted when the mods are first read.
     const fs::path mods = galaxy::test_temp_path("nebula_tex1_mods");
     fs::remove_all(mods, ec);
