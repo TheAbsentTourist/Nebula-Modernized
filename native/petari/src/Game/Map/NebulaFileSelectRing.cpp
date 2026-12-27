@@ -20,12 +20,8 @@ namespace {
     using galaxy::file_select_ring::animation_end_focus_shortest;
     using galaxy::file_select_ring::canonicalize_resting_focus;
     using galaxy::file_select_ring::directional_focus_target;
-    using galaxy::file_select_ring::normalize_animated_focus;
-    using galaxy::file_select_ring::round_to_int;
     using galaxy::file_select_ring::focus_slot_from_animated;
-    using galaxy::file_select_ring::ring_plane_position;
     using galaxy::file_select_ring::rotation_ease;
-    using galaxy::file_select_ring::shortest_slot_delta;
     using galaxy::file_select_ring::slot_azimuth_rad;
 
     const f32 cItemPosRadius = galaxy::file_select_ring::kRingPlaneRadius;
