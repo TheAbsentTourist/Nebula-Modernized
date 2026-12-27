@@ -10,6 +10,7 @@ std::string s_modal;
 std::string s_pipeline_footer;
 std::string s_startup_prepare;
 std::string s_benchmark;
+std::string s_preview_recording;
 std::string s_mod_import_row;
 
 [[nodiscard]] double fraction(std::uint64_t done, std::uint64_t total) noexcept {
@@ -82,11 +83,21 @@ void on_benchmark_progress(const std::uint32_t progress_10000, const bool finish
     assign(s_benchmark, instance().benchmark.update_10000(progress_10000, finished));
 }
 
+void reset_preview_recording() noexcept {
+    s_preview_recording.clear();
+    instance().preview_recording.begin_job(0.0);
+}
+
+void on_preview_recording_progress(const std::uint32_t progress_10000, const bool finished) noexcept {
+    assign(s_preview_recording, instance().preview_recording.update_10000(progress_10000, finished));
+}
+
 const std::string& first_boot_readout() noexcept { return s_first_boot; }
 const std::string& modal_readout() noexcept { return s_modal; }
 const std::string& pipeline_footer_readout() noexcept { return s_pipeline_footer; }
 const std::string& startup_prepare_readout() noexcept { return s_startup_prepare; }
 const std::string& benchmark_readout() noexcept { return s_benchmark; }
+const std::string& preview_recording_readout() noexcept { return s_preview_recording; }
 const std::string& mod_import_row_readout() noexcept { return s_mod_import_row; }
 
 }  // namespace galaxy::progress_eta_tracks

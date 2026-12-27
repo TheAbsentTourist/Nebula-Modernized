@@ -472,6 +472,14 @@ namespace {
         return clamp(static_cast< f32 >(scaled) / 10000.0f, 0.0f, 1.0f);
     }
 
+    bool previewRecordingHasProgress(u32 status, s32 number) {
+        return status == NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING && number > 0;
+    }
+
+    f32 previewRecordingProgress(s32 number) {
+        return clamp(static_cast< f32 >(number) / 10000.0f, 0.0f, 1.0f);
+    }
+
     bool questionHasProgressBar(s32 question) {
         if (question < 0) {
             return false;
@@ -6424,7 +6432,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         const f32 headerRoom = header ? static_cast< f32 >(NEBULA_ABOUT_HEADER_ROWS) * cLicenseTextSize * NebulaRichPage::cLineGap : 0.0f;
         // The send asked from the results window: its question and screens in the window's place, at its size.
         const bool inResults = isSendScreen(rView.status) && (rView.status_number & NEBULA_BENCHMARK_FROM_RESULTS) != 0;
-        const bool bar = isDownloading(rView.status);
+        const bool bar = isDownloading(rView.status) || previewRecordingHasProgress(rView.status, rView.status_number);
         const bool readout = progressReadoutShown(rView, bar);
         const f32 barBlock = progressBarBlock(bar, readout);
         // The benchmark's questions: as wide and as tall as fillLongQuestion measured them, inside the menu's window.
@@ -6500,7 +6508,9 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         if (bar) {
             const f32 barWidth = panelWidth - cQuestionMargin * 2.0f;
             const f32 barY = roomMiddle - (cCapHeight * (cTextSize + 1.0f) + cBarGap) * 0.5f;
-            const f32 percent = clamp(static_cast< f32 >(rView.status_number), 0.0f, 100.0f) / 100.0f;
+            const f32 percent = previewRecordingHasProgress(rView.status, rView.status_number)
+                                    ? previewRecordingProgress(rView.status_number)
+                                    : clamp(static_cast< f32 >(rView.status_number), 0.0f, 100.0f) / 100.0f;
             const f32 fill = barWidth * percent > cSliderHeight ? barWidth * percent : cSliderHeight;
             shape(mProgressTrack, 0.0f, barY, barWidth, cSliderHeight, cSliderHeight * 0.5f);
             shape(mProgressFill, -barWidth * 0.5f + fill * 0.5f, barY, fill, cSliderHeight, cSliderHeight * 0.5f);

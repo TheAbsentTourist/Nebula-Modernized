@@ -124,6 +124,8 @@ int main() {
     ok &= expect(galaxy::first_boot::initial_stage(eligible) == Stage::Complete, "ineligible start skips flow");
 
     ok &= expect(galaxy::first_boot::blocks_boot(Stage::HdTextures), "HD textures block boot");
+    ok &= expect(!galaxy::first_boot::blocks_boot(Stage::SettingPreviews),
+                 "preview recording does not hold boot (needs title reset)");
     ok &= expect(!galaxy::first_boot::blocks_boot(Stage::Complete), "complete does not block boot");
     ok &= expect(galaxy::first_boot::blocks_title_previews(Stage::Cutscenes), "cutscene step blocks title previews");
     ok &= expect(!galaxy::first_boot::blocks_title_previews(Stage::Complete), "complete allows title previews");

@@ -834,7 +834,8 @@ enum {
     NEBULA_SETTINGS_STATUS_DENOISER_RESTART, /* it is installed: restart now? yes: APPLY, later: CLOSE */
     NEBULA_SETTINGS_STATUS_DENOISER_NOT_INSTALLED, /* it is not, and nothing was applied: `status_number` 1 without an
                                                 internet connection. OK: APPLY or CLOSE */
-    NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local setting preview recording (`status_text` progress). Skip: CLOSE */
+    NEBULA_SETTINGS_STATUS_PREVIEW_RECORDING, /* local preview recording: `status_text` clip line; `status_number` 0..10000
+                                                   run progress for the bar; `progress_readout` percent and ETA. Skip: CLOSE */
     NEBULA_SETTINGS_STATUS_INPUT_RECORDING, /* debug input script recording HUD (`status_text`, `status_number` phase) */
     NEBULA_SETTINGS_STATUS_FIRST_BOOT,        /* first-boot prompts as a compact question popup: `status_number` phase, `status_text`
                                                 while importing or upscaling; no tabs or footer */

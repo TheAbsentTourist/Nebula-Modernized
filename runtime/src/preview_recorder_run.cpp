@@ -2,6 +2,7 @@
 #include "galaxy/preview_recorder_run.h"
 
 #include "galaxy/atomic_file.h"
+#include "galaxy/progress_eta_tracks.h"
 #include "galaxy/preview_scene_pose.h"
 #include "galaxy/render/galaxy_select.h"
 #include "galaxy/benchmark_cover.h"
@@ -97,6 +98,7 @@ std::atomic<bool> g_play{false};
 std::atomic<std::uint32_t> g_resets_asked{0u};
 std::atomic<bool> g_ending{false};
 std::atomic<bool> g_finishing{false};
+std::atomic<std::uint32_t> g_progress_shown{0u};
 std::string g_capture_path;
 
 void log_phase(const char* text) noexcept {
@@ -247,6 +249,45 @@ void drain_capture(Run& r) {
     }
 }
 
+std::uint32_t clip_phase_progress_10000(const Run& r) noexcept {
+    if (r.clips.empty()) {
+        return 0u;
+    }
+    switch (r.phase) {
+    case Phase::Done:
+        return 10000u;
+    case Phase::NextClip:
+        return 10000u;
+    case Phase::Record: {
+        const ClipScript& clip = r.clips[std::min(r.clip_index, r.clips.size() - 1u)];
+        const std::uint32_t duration = std::max(clip.duration_frames, 1u);
+        return std::min(10000u, r.record_frame * 10000u / duration);
+    }
+    case Phase::Warm:
+    case Phase::ApplyStart:
+        return 6000u;
+    case Phase::Arrive:
+    case Phase::Travel:
+        return 2500u;
+    case Phase::Title:
+        return 1000u;
+    case Phase::Reset:
+    case Phase::Failed:
+        break;
+    }
+    return 0u;
+}
+
+std::uint32_t overall_progress_10000(const Run& r) noexcept {
+    if (r.clips.empty()) {
+        return 0u;
+    }
+    const std::size_t count = r.clips.size();
+    const std::size_t index = std::min(r.clip_index, count - 1u);
+    const std::uint64_t raw = index * 10000u + clip_phase_progress_10000(r);
+    return static_cast<std::uint32_t>(std::min(raw / count, 10000ull));
+}
+
 void begin_clip(Run& r) {
     const ClipScript& clip = r.clips[r.clip_index];
     apply_clip_settings(clip);
@@ -305,6 +346,10 @@ FinishTail finish_run_prepare(bool complete) {
     const bool here = g_run.options.here;
     g_hide_scene_overlays.store(false, std::memory_order_release);
     g_running.store(false, std::memory_order_release);
+    const std::uint32_t final_progress =
+        complete ? 10000u : std::max(g_progress_shown.load(std::memory_order_relaxed), overall_progress_10000(g_run));
+    progress_eta_tracks::on_preview_recording_progress(final_progress, true);
+    g_progress_shown.store(0u, std::memory_order_relaxed);
     {
         const std::lock_guard<std::mutex> capture(g_capture_mutex);
         g_capture_path.clear();
@@ -363,6 +408,12 @@ bool live_progress(LiveProgress& out) noexcept {
     out.clip_count = g_run.clips.size();
     out.clip = g_run.clips[out.clip_index].target;
     out.line = galaxy::ui::preview_recorder::progress_line(out.clip_index, out.clip_count, out.clip);
+    const std::uint32_t measured = overall_progress_10000(g_run);
+    const std::uint32_t shown =
+        std::max(g_progress_shown.load(std::memory_order_relaxed), std::max(measured, g_run.phase == Phase::Done ? 10000u : 0u));
+    g_progress_shown.store(shown, std::memory_order_relaxed);
+    out.progress_10000 = shown;
+    progress_eta_tracks::on_preview_recording_progress(shown, g_run.phase == Phase::Done);
     return true;
 }
 
@@ -388,6 +439,8 @@ bool start(const Options& options) {
     galaxy::bench::g_cover_level.store(255u, std::memory_order_relaxed);
     g_stop_asked.store(false, std::memory_order_relaxed);
     g_finishing.store(false, std::memory_order_relaxed);
+    g_progress_shown.store(0u, std::memory_order_relaxed);
+    progress_eta_tracks::reset_preview_recording();
     g_here.store(options.here, std::memory_order_relaxed);
     g_running.store(true, std::memory_order_release);
     if (options.here) {

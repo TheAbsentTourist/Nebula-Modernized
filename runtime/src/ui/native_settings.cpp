@@ -6024,7 +6024,7 @@ void fill_screen_view(NativeSettingsView& view) {
                   static_cast<unsigned>(ui::SettingsFooter::Back) == static_cast<unsigned>(NativeSettingsFooter::Back) &&
                   static_cast<unsigned>(ui::SettingsFooter::None) == static_cast<unsigned>(NativeSettingsFooter::None));
     const ui::SettingsFlow flow = settings_flow();
-    view.locked = ui::settings_locked(flow) || ui::first_boot_menu::up();
+    view.locked = ui::settings_locked(flow) || ui::first_boot_menu::standalone();
     view.pending = pending_settings_changes() != 0u;
     if (ui::first_boot_menu::standalone()) {
         return;

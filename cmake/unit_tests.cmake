@@ -86,6 +86,7 @@ galaxy_test(galaxy_nebula_first_boot_tests SOURCES ${rt}/nebula_first_boot_tests
     ${rt}/texture_categories.cpp ${rt}/dolphin_pack.cpp ${rt}/asset_store.cpp
     LIBS galaxy_atomic_file galaxy_runtime_settings nebula_archive)
 galaxy_test(galaxy_first_boot_settings_locked_tests SOURCES ${rt}/ui/first_boot_settings_locked_tests.cpp LIBS galaxy_render)
+galaxy_test(galaxy_preview_recording_first_boot_tests SOURCES ${rt}/ui/preview_recording_first_boot_tests.cpp LIBS galaxy_render)
 if(NOT TARGET galaxy_picture_codecs)
     include("${galaxy_root}/third_party/libwebp.cmake")
     add_library(galaxy_picture_codecs STATIC ${render_src}/texture_pack_codecs.cpp ${render_src}/texture_pack_dds.cpp)
