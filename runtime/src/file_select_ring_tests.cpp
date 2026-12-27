@@ -24,12 +24,11 @@ using galaxy::file_select_ring::normalize_animated_focus;
 using galaxy::file_select_ring::round_to_int;
 using galaxy::file_select_ring::focus_slot_from_animated;
 using galaxy::file_select_ring::wrap_slot;
+using galaxy::file_select_ring::kRingItemBlendKeepPrevious;
+using galaxy::file_select_ring::kRingItemBlendTowardTarget;
 using galaxy::file_select_ring::kRingPlaneMinRadius;
 using galaxy::file_select_ring::kRingPlaneRadius;
-using galaxy::file_select_ring::kRingSpinFullPullChaseSlots;
-using galaxy::file_select_ring::kRingSpinFullPullDeltaSlots;
-using galaxy::file_select_ring::ring_placement_radius;
-using galaxy::file_select_ring::ring_spin_pull01;
+using galaxy::file_select_ring::ring_blend_and_clamp_item_position;
 
 constexpr float kTestRingRadius = kRingPlaneRadius;
 
@@ -210,41 +209,136 @@ void test_canonicalize_resting_focus() {
     near(canonicalize_resting_focus(2.25f, count), 2.25f, 0.001f, "in-range fractional focus is unchanged");
 }
 
-void test_ring_placement_radius_at_rest() {
-    near(ring_placement_radius(2.0f, 2.0f, 2.0f), kRingPlaneRadius, 0.01f, "idle wheel uses the full ring radius");
-    near(ring_spin_pull01(0.0f, 0.0f, 0.0f), 0.0f, 0.001f, "no chase and no motion means no inward pull");
+constexpr int kReplaySlotCount = 6;
+// Matches NebulaFileSelectRing: NebulaFrameClock::stepsOfSeconds(1) / 2 at 60 Hz.
+constexpr int kReplayRotateAnimSteps = 30;
+
+struct RingWheelSim {
+    float animated = 0.0f;
+    float target = 0.0f;
+    float anim_start = 0.0f;
+    float anim_end = 0.0f;
+    int steps_left = 0;
+    bool animating = false;
+
+    void step_animation() {
+        if (!animating || steps_left <= 0) {
+            animating = false;
+            return;
+        }
+        const int step = kReplayRotateAnimSteps - steps_left;
+        const float rate = rotation_ease(static_cast<float>(step) / static_cast<float>(kReplayRotateAnimSteps));
+        animated = anim_start + (anim_end - anim_start) * rate;
+        steps_left--;
+        if (steps_left <= 0) {
+            animated = anim_end;
+            animated = canonicalize_resting_focus(animated, kReplaySlotCount);
+            target = animated;
+            animating = false;
+        }
+    }
+
+    void press_right() {
+        const float end_focus = directional_focus_target(target, pad_delta_for_screen_right());
+        if (end_focus == animated && !animating) {
+            animated = canonicalize_resting_focus(animated, kReplaySlotCount);
+            target = animated;
+            return;
+        }
+        anim_start = animated;
+        anim_end = end_focus;
+        target = end_focus;
+        steps_left = kReplayRotateAnimSteps;
+        animating = true;
+    }
+
+    void layout_slot0_target(float& tx, float& ty, float& tz) const {
+        const float azimuth = slot_azimuth_rad(0, animated, kReplaySlotCount);
+        ring_plane_position(kRingPlaneRadius, azimuth, tx, tz);
+        ty = 0.0f;
+    }
+};
+
+void blend_slot0_frame(RingWheelSim& wheel, float& px, float& py, float& pz, bool clamp_radius) {
+    wheel.step_animation();
+    float tx = 0.0f;
+    float ty = 0.0f;
+    float tz = 0.0f;
+    wheel.layout_slot0_target(tx, ty, tz);
+    if (clamp_radius) {
+        ring_blend_and_clamp_item_position(tx, ty, tz, px, py, pz);
+    } else {
+        px = tx * kRingItemBlendTowardTarget + px * kRingItemBlendKeepPrevious;
+        py = ty * kRingItemBlendTowardTarget + py * kRingItemBlendKeepPrevious;
+        pz = tz * kRingItemBlendTowardTarget + pz * kRingItemBlendKeepPrevious;
+    }
 }
 
-void test_ring_placement_radius_clamps_extreme_spin() {
-    const int count = 6;
-    float target = 0.0f;
-    for (int i = 0; i < 24; ++i) {
-        target = directional_focus_target(target, pad_delta_for_screen_right());
-    }
-    expect(target == 24.0f, "rapid right presses accumulate a far-ahead unwrapped target");
-    const float animated = 0.1f;
-    const float prev = 0.05f;
-    const float radius = ring_placement_radius(animated, target, prev);
-    expect(radius >= kRingPlaneMinRadius - 0.01f, "extreme chase never contracts inside the minimum clearance floor");
-    near(radius, kRingPlaneMinRadius, 0.5f, "sustained rapid spin hits the contracted floor");
+void start_slot0_on_ring(float& px, float& py, float& pz) {
+    ring_plane_position(kRingPlaneRadius, slot_azimuth_rad(0, 0.0f, kReplaySlotCount), px, pz);
+    py = 0.0f;
+}
 
-    const float delta_radius = ring_placement_radius(1.0f, 1.0f, 0.82f);
-    expect(delta_radius >= kRingPlaneMinRadius - 0.01f, "a large per-frame focus step respects the floor");
-    expect(ring_spin_pull01(1.0f, 1.0f, 1.0f - kRingSpinFullPullDeltaSlots * 2.0f) >= 1.0f, "double the full pull delta saturates inward pull");
-
-    auto radius_at_step = [&](float animated_value) {
-        return ring_placement_radius(animated_value, target, animated_value - kRingSpinFullPullDeltaSlots * 1.5f);
-    };
-    for (float spin = -8.0f; spin <= 8.0f; spin += 0.37f) {
-        const float chase_radius = ring_placement_radius(spin, spin + kRingSpinFullPullChaseSlots * 3.0f, spin);
-        expect(chase_radius >= kRingPlaneMinRadius - 0.01f, "wide chase sweep stays above the floor");
-        const float step_radius = radius_at_step(spin);
-        expect(step_radius >= kRingPlaneMinRadius - 0.01f, "wide delta sweep stays above the floor");
-        float x = 0.0f;
-        float z = 0.0f;
-        ring_plane_position(step_radius, slot_azimuth_rad(focus_slot_from_animated(spin, count), spin, count), x, z);
-        expect(slot_radius_in_xz(x, z) >= kRingPlaneMinRadius - 1.0f, "layout samples sit on the clamped circle");
+float replay_twelve_rapid_right_spins(int press_interval_steps, bool clamp_radius) {
+    RingWheelSim wheel;
+    float px = 0.0f;
+    float py = 0.0f;
+    float pz = 0.0f;
+    start_slot0_on_ring(px, py, pz);
+    float min_radius = kRingPlaneRadius;
+    int presses_remaining = 12;
+    for (int step = 0; step < 400; ++step) {
+        if (presses_remaining > 0 && step > 0 && step % press_interval_steps == 0) {
+            wheel.press_right();
+            presses_remaining--;
+        }
+        blend_slot0_frame(wheel, px, py, pz, clamp_radius);
+        const float radius = slot_radius_in_xz(px, pz);
+        if (radius < min_radius) {
+            min_radius = radius;
+        }
+        if (presses_remaining == 0 && !wheel.animating) {
+            break;
+        }
     }
+    for (int settle = 0; settle < 240; ++settle) {
+        blend_slot0_frame(wheel, px, py, pz, clamp_radius);
+    }
+    return min_radius;
+}
+
+void test_rapid_spin_cartesian_blend_without_clamp_cuts_inside_star() {
+    const float min_radius = replay_twelve_rapid_right_spins(10, false);
+    expect(min_radius < 200.0f, "uncapped 5% blend during 12 rapid right spins collapses far inside the star");
+}
+
+void test_rapid_spin_blend_respects_min_radius_floor() {
+    const float min_every_step = replay_twelve_rapid_right_spins(1, true);
+    expect(min_every_step >= kRingPlaneMinRadius - 0.5f, "press every step: blended radius stays above the floor");
+    const float min_every_three = replay_twelve_rapid_right_spins(3, true);
+    expect(min_every_three >= kRingPlaneMinRadius - 0.5f, "press every 3 steps: blended radius stays above the floor");
+    const float min_every_ten = replay_twelve_rapid_right_spins(10, true);
+    expect(min_every_ten >= kRingPlaneMinRadius - 0.5f, "press every 10 steps: blended radius stays above the floor");
+}
+
+void test_rapid_spin_blend_settles_to_full_radius() {
+    RingWheelSim wheel;
+    float px = 0.0f;
+    float py = 0.0f;
+    float pz = 0.0f;
+    start_slot0_on_ring(px, py, pz);
+    for (int step = 0; step <= 120; step += 10) {
+        if (step > 0) {
+            wheel.press_right();
+        }
+        for (int frame = 0; frame < 400; ++frame) {
+            blend_slot0_frame(wheel, px, py, pz, true);
+            if (frame > 300 && !wheel.animating) {
+                break;
+            }
+        }
+    }
+    near(slot_radius_in_xz(px, pz), kRingPlaneRadius, 25.0f, "after spinning stops the planet eases back to the 6900 ring");
 }
 
 }  // namespace
@@ -265,8 +359,9 @@ int main() {
         test_animation_end_focus_mid_flight();
         test_directional_focus_keeps_spinning_left();
         test_canonicalize_resting_focus();
-        test_ring_placement_radius_at_rest();
-        test_ring_placement_radius_clamps_extreme_spin();
+        test_rapid_spin_cartesian_blend_without_clamp_cuts_inside_star();
+        test_rapid_spin_blend_respects_min_radius_floor();
+        test_rapid_spin_blend_settles_to_full_radius();
         std::cout << "galaxy_file_select_ring_tests: passed\n";
         return 0;
     } catch (const std::exception& ex) {

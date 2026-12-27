@@ -12,12 +12,12 @@ inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
 
 // Elevated far file-select camera and flat ring layout (single source for runtime tests and game code).
 inline constexpr float kRingPlaneRadius = 6900.0f;
-// Closest the save-file ring may contract toward AstroCore while the wheel chases a far-ahead unwrapped target or spins quickly.
-inline constexpr float kRingPlaneMinRadius = 5750.0f;
-// |target - animated| (slots) at which inward pull reaches the minimum radius floor.
-inline constexpr float kRingSpinFullPullChaseSlots = 1.5f;
-// Per-frame |Δanimated_focus| (slots) that also counts as full pull (rapid animation restarts / high wheel speed).
-inline constexpr float kRingSpinFullPullDeltaSlots = 0.14f;
+// Minimum XZ distance from the ring centre (AstroCore) after the file-select item smooth blend (chord pull while spinning).
+inline constexpr float kRingPlaneMinRadius = 5100.0f;
+// FileSelector::control eases each planet toward mItemPositions with this split (must match ring_blend_and_clamp_item_position).
+inline constexpr float kRingItemBlendTowardTarget = 0.05f;
+inline constexpr float kRingItemBlendKeepPrevious = 0.95f;
+inline constexpr float kRingPlaneRadiusNearZero = 1.0e-3f;
 inline constexpr float kFarCameraEyeX = 0.0f;
 inline constexpr float kFarCameraEyeY = 9500.0f;
 inline constexpr float kFarCameraEyeZ = 16500.0f;
@@ -118,29 +118,6 @@ inline int animation_end_focus_animated(float animated_focus, int to_slot, int s
     return round_to_int(animation_end_focus_shortest(animated_focus, to_slot, slot_count));
 }
 
-// How far the wheel is ahead of the eased animated focus while directional input keeps adding unwrapped spins.
-inline float ring_focus_chase_abs(float animated_focus, float target_focus_unwrapped) noexcept {
-    return std::fabs(target_focus_unwrapped - animated_focus);
-}
-
-// Spin load in [0, 1] from chase distance and the latest animated-focus step (whichever is stronger).
-inline float ring_spin_pull01(float animated_focus, float target_focus_unwrapped, float previous_animated_focus) noexcept {
-    const float chase = ring_focus_chase_abs(animated_focus, target_focus_unwrapped);
-    const float delta = std::fabs(animated_focus - previous_animated_focus);
-    const float from_chase = chase / kRingSpinFullPullChaseSlots;
-    const float from_delta = delta / kRingSpinFullPullDeltaSlots;
-    const float load = from_chase > from_delta ? from_chase : from_delta;
-    return load < 1.0f ? load : 1.0f;
-}
-
-// Placement radius after inward pull; never below kRingPlaneMinRadius (comfortable clearance around the center star).
-inline float ring_placement_radius(float animated_focus, float target_focus_unwrapped, float previous_animated_focus) noexcept {
-    const float pull = ring_spin_pull01(animated_focus, target_focus_unwrapped, previous_animated_focus);
-    const float span = kRingPlaneRadius - kRingPlaneMinRadius;
-    const float radius = kRingPlaneRadius - pull * span;
-    return radius < kRingPlaneMinRadius ? kRingPlaneMinRadius : radius;
-}
-
 // Flat horizontal ring in the XZ plane (equal X/Z scale — a true circle, not an ellipse).
 inline void ring_plane_position(float radius, float azimuth_rad, float& x, float& z) noexcept {
     x = radius * std::cos(azimuth_rad);
@@ -149,6 +126,37 @@ inline void ring_plane_position(float radius, float azimuth_rad, float& x, float
 
 inline float slot_radius_in_xz(float x, float z) noexcept {
     return std::sqrt(x * x + z * z);
+}
+
+// Raises a blended XZ position to at least kRingPlaneMinRadius from the origin; uses the target direction when radius is ~0.
+inline void ring_clamp_position_radius_in_xz(float target_x, float target_z, float& x, float& z) noexcept {
+    float radius = slot_radius_in_xz(x, z);
+    if (radius >= kRingPlaneMinRadius) {
+        return;
+    }
+    if (radius < kRingPlaneRadiusNearZero) {
+        const float target_radius = slot_radius_in_xz(target_x, target_z);
+        if (target_radius < kRingPlaneRadiusNearZero) {
+            ring_plane_position(kRingPlaneMinRadius, kBottomSlotAzimuthRad, x, z);
+            return;
+        }
+        const float scale = kRingPlaneMinRadius / target_radius;
+        x = target_x * scale;
+        z = target_z * scale;
+        return;
+    }
+    const float scale = kRingPlaneMinRadius / radius;
+    x *= scale;
+    z *= scale;
+}
+
+// Smooth 5% blend toward a ring target, then clamp XZ radius (the blend alone cuts chords inside the 6900 circle while spinning).
+inline void ring_blend_and_clamp_item_position(float target_x, float target_y, float target_z, float& position_x, float& position_y,
+                                               float& position_z) noexcept {
+    position_x = target_x * kRingItemBlendTowardTarget + position_x * kRingItemBlendKeepPrevious;
+    position_y = target_y * kRingItemBlendTowardTarget + position_y * kRingItemBlendKeepPrevious;
+    position_z = target_z * kRingItemBlendTowardTarget + position_z * kRingItemBlendKeepPrevious;
+    ring_clamp_position_radius_in_xz(target_x, target_z, position_x, position_z);
 }
 
 // World-space +X used for screen-left/right tests (camera sits on +Z with a slight +X offset in file select).
