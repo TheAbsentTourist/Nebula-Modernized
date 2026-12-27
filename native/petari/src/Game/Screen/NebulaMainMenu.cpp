@@ -1,24 +1,40 @@
 #include "Game/Screen/NebulaMainMenu.hpp"
 
 #include "Game/Map/FileSelector.hpp"
-#include "Game/Screen/NebulaMainMenuButton.hpp"
-#include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Render/RenderTexture.hpp"
+#include "Game/Screen/LayoutCoreUtil.hpp"
 #include "Game/Screen/LayoutManager.hpp"
+#include "Game/Screen/NebulaMenuFocus.hpp"
+#include "Game/Screen/NebulaPaneKit.hpp"
 #include "Game/Screen/NebulaUi.hpp"
 #include "Game/Screen/TitleSequenceProduct.hpp"
+#include "Game/System/Arenas.hpp"
+#include "Game/System/LumaCore.hpp"
+#include "Game/System/NebulaArena.hpp"
+#include "Game/System/UserFile.hpp"
 #include "Game/Util/LayoutUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
-#include "Game/System/NebulaHost.hpp"
-#include "Game/System/UserFile.hpp"
 #include "Game/Util/PlayerInputUtil.hpp"
+#include "Game/Util/SoundUtil.hpp"
+#include "Game/Util/StarPointerUtil.hpp"
+#include "Game/Util/StringUtil.hpp"
 #include <Game/Ui/Layout.hpp>
 #include <Game/Ui/Pane.hpp>
 #include <Game/Ui/Picture.hpp>
+#include <Game/Ui/TexMap.hpp>
 #include <Game/Ui/TextBox.hpp>
 #include <galaxy/main_menu.h>
 #include <cstring>
+#include <nebula_cooked_texture.h>
+#include <nebula_module.h>
+#include "NebulaGitHubOctocat.inc"
+
+using namespace NebulaUi;
 
 namespace {
+    const u32 cButtonText = 0x505050FFu;
+    const f32 cGitHubMarkShare = 0.64f;
+
     struct PaneVerticalSpan {
         f32 mMinY = 0.0f;
         f32 mMaxY = 0.0f;
@@ -232,21 +248,6 @@ namespace {
         pManager->copyPaneMtxRefs();
     }
 
-    NebulaMainMenuButton* buttonFor(FileSelector* /*pOwner*/, galaxy::main_menu::MenuButton which, NebulaMainMenuButton* play,
-                                    NebulaMainMenuButton* settings, NebulaMainMenuButton* quit, NebulaMainMenuButton* github) {
-        switch (which) {
-        case galaxy::main_menu::MenuButton::Play:
-            return play;
-        case galaxy::main_menu::MenuButton::Settings:
-            return settings;
-        case galaxy::main_menu::MenuButton::Quit:
-            return quit;
-        case galaxy::main_menu::MenuButton::GitHub:
-            return github;
-        }
-        return play;
-    }
-
     bool anySaveCreated(const FileSelector* pOwner) {
         if (pOwner->mUserFile == nullptr) {
             return false;
@@ -261,6 +262,129 @@ namespace {
 
     const char* playTextId(const FileSelector* pOwner) {
         return galaxy::main_menu::play_label(anySaveCreated(pOwner)) == galaxy::main_menu::PlayLabel::NewGame ? "NewGame" : "LauncherPlay";
+    }
+
+    struct GitHubCircleTexture {
+        u8* mRecord = nullptr;
+        u32 mRoom = 0u;
+        Ui::TexMap mMap;
+        bool mReady = false;
+
+        void ensure() {
+            if (mReady) {
+                return;
+            }
+            const u32 kSide = 96u;
+            const u32 room = NEBULA_TEXTURE_HEADER + kSide * kSide * 4u;
+            mRecord = static_cast< u8* >(NebulaArena::alloc(room, 16, Arenas::permanent()));
+            if (mRecord == nullptr) {
+                return;
+            }
+            mRoom = room;
+            nebula_texture_init(mRecord, kSide, kSide, 1u, NEBULA_TEXTURE_RGBA8, 0u);
+            u8* pTexels = mRecord + NEBULA_TEXTURE_HEADER;
+            const f32 centre = static_cast< f32 >(kSide) * 0.5f - 0.5f;
+            const f32 outerR = centre - 1.0f;
+            const f32 rimInner = outerR - 5.0f;
+            const f32 faceR = outerR - 7.0f;
+            for (u32 py = 0; py < kSide; py++) {
+                for (u32 px = 0; px < kSide; px++) {
+                    const f32 dx = static_cast< f32 >(px) - centre;
+                    const f32 dy = static_cast< f32 >(py) - centre;
+                    const f32 dist = __builtin_sqrtf(dx * dx + dy * dy);
+                    u8 r = 0u;
+                    u8 g = 0u;
+                    u8 b = 0u;
+                    u8 a = 0u;
+                    if (dist <= outerR + 4.0f) {
+                        const f32 shade = 0.92f + 0.08f * (1.0f - (dy + centre) / static_cast< f32 >(kSide));
+                        if (dist > outerR && dist <= outerR + 4.0f) {
+                            const f32 t = (dist - outerR) / 4.0f;
+                            a = static_cast< u8 >((1.0f - t) * 48.0f);
+                            r = g = b = 0u;
+                        } else if (dist > rimInner && dist <= outerR) {
+                            const f32 t = (dist - rimInner) / (outerR - rimInner);
+                            r = static_cast< u8 >(80.0f + t * 60.0f);
+                            g = static_cast< u8 >(200.0f + t * 40.0f);
+                            b = static_cast< u8 >(245.0f);
+                            a = 255u;
+                        } else if (dist <= faceR) {
+                            const f32 v = shade > 1.0f ? 1.0f : shade;
+                            r = g = b = static_cast< u8 >(v * 255.0f + 0.5f);
+                            a = 255u;
+                        } else {
+                            const f32 t = (dist - faceR) / (rimInner - faceR);
+                            r = g = b = static_cast< u8 >((shade * 0.85f + 0.15f * t) * 255.0f + 0.5f);
+                            a = 255u;
+                        }
+                    }
+                    u8* pOut = pTexels + (py * kSide + px) * 4u;
+                    pOut[0] = r;
+                    pOut[1] = g;
+                    pOut[2] = b;
+                    pOut[3] = a;
+                }
+            }
+            RenderTexture::rewritten(mRecord, room);
+            mMap.SetImage(mRecord);
+            mMap.SetSize(static_cast< u16 >(kSide), static_cast< u16 >(kSide));
+            mMap.SetTexelFormat(Ui::TexMap::TEXEL_RGBA8);
+            mMap.SetWrapMode(NEBULA_WRAP_CLAMP, NEBULA_WRAP_CLAMP);
+            mMap.SetMipMap(false);
+            mMap.SetFilter(NEBULA_FILTER_LINEAR, NEBULA_FILTER_LINEAR);
+            mMap.SetLOD(0.0f, 0.0f);
+            mReady = true;
+        }
+    };
+
+    struct GitHubMarkTexture {
+        u8* mRecord = nullptr;
+        u32 mRoom = 0u;
+        Ui::TexMap mMap;
+        bool mReady = false;
+
+        void ensure() {
+            if (mReady) {
+                return;
+            }
+            const u32 kSide = 96u;
+            const u32 room = NEBULA_TEXTURE_HEADER + kSide * kSide * 4u;
+            mRecord = static_cast< u8* >(NebulaArena::alloc(room, 16, Arenas::permanent()));
+            if (mRecord == nullptr) {
+                return;
+            }
+            mRoom = room;
+            nebula_texture_init(mRecord, kSide, kSide, 1u, NEBULA_TEXTURE_RGBA8, 0u);
+            u8* pTexels = mRecord + NEBULA_TEXTURE_HEADER;
+            for (u32 py = 0; py < kSide; py++) {
+                for (u32 px = 0; px < kSide; px++) {
+                    const u8 alpha = kGitHubOctocatAlpha[py * kSide + px];
+                    u8* pOut = pTexels + (py * kSide + px) * 4u;
+                    pOut[0] = 31u;
+                    pOut[1] = 35u;
+                    pOut[2] = 40u;
+                    pOut[3] = alpha;
+                }
+            }
+            RenderTexture::rewritten(mRecord, room);
+            mMap.SetImage(mRecord);
+            mMap.SetSize(static_cast< u16 >(kSide), static_cast< u16 >(kSide));
+            mMap.SetTexelFormat(Ui::TexMap::TEXEL_RGBA8);
+            mMap.SetWrapMode(NEBULA_WRAP_CLAMP, NEBULA_WRAP_CLAMP);
+            mMap.SetMipMap(false);
+            mMap.SetFilter(NEBULA_FILTER_LINEAR, NEBULA_FILTER_LINEAR);
+            mMap.SetLOD(0.0f, 0.0f);
+            mReady = true;
+        }
+    };
+
+    GitHubCircleTexture sGitHubCircle;
+    GitHubMarkTexture sGitHubMarkTex;
+
+    void offerTargetAt(const void* pKey, f32 layoutX, f32 layoutY) {
+        Vec2f screen;
+        MR::convertLayoutPosToScreenPos(&screen, Vec2f(layoutX, layoutY));
+        NebulaMenuFocus::offerTarget(pKey, screen);
     }
 };  // namespace
 
@@ -284,10 +408,295 @@ void NebulaMainMenuDetail::LogoLayout::calcAnim() {
     refreshTitleLogoDrawMatrices(getLayoutManager());
 }
 
+NebulaMainMenuScreen::NebulaMainMenuScreen()
+    : LayoutActor("NebulaMainMenuScreen", true), mTextKit(nullptr), mButtonKit(nullptr), mRoot(nullptr), mPlay(nullptr), mSettings(nullptr),
+      mQuit(nullptr), mGitHub(nullptr), mGitHubFace(nullptr), mGitHubMark(nullptr), mLayout(), mHovered(galaxy::main_menu::MenuButton::Play),
+      mFocused(galaxy::main_menu::MenuButton::Play), mDecided(galaxy::main_menu::MenuButton::Play), mPrevHovered(galaxy::main_menu::MenuButton::Play),
+      mGitHubHighlight(0.0f), mPillWidth(galaxy::main_menu::kPillMinWidth), mBuilt(false), mHasHover(false), mHasFocus(false), mHasDecide(false) {
+    lumacore::setClass(this, lumacore::kClassId< NebulaMainMenuScreen >);
+}
+
+void NebulaMainMenuScreen::init(const TableIter& /*rIter*/) {
+    initLayoutManager("InformationWindow", 0);
+    LayoutManager* pManager = getLayoutManager();
+    static const char cLayoutName[] = "NebulaMainMenu";
+    delete[] pManager->mLayoutName;
+    pManager->mLayoutName = new char[sizeof(cLayoutName)];
+    memcpy(pManager->mLayoutName, cLayoutName, sizeof(cLayoutName));
+    MR::connectToSceneLayout(this);
+
+    mTextKit = new NebulaPaneKit();
+    mButtonKit = new NebulaPaneKit();
+    mPlay = new Chip();
+    mSettings = new Chip();
+    mQuit = new Chip();
+    memset(static_cast< void* >(mPlay), 0, sizeof(Chip));
+    memset(static_cast< void* >(mSettings), 0, sizeof(Chip));
+    memset(static_cast< void* >(mQuit), 0, sizeof(Chip));
+
+    Pane* pRoot = pManager->mLayout != nullptr ? pManager->mLayout->mpRootPane : nullptr;
+    Kits kits = {mTextKit, nullptr, mButtonKit};
+    if (pRoot == nullptr || !mTextKit->init(pManager->mLayoutHolder, "InformationWindow", pManager->mLayout) ||
+        !mButtonKit->init("BackButton", pManager->mLayout)) {
+        nebula_log("NebulaMainMenuScreen: a layout or pane is missing\n");
+        kill();
+        return;
+    }
+    for (Ui::Pane* pChild : pRoot->GetChildList()) {
+        pChild->SetVisible(false);
+    }
+    mRoot = makeScreenRoot(pRoot, "MmRoot");
+    if (mRoot == nullptr || !makeChip(kits, mRoot, mPlay, "MmPlay", false, galaxy::main_menu::kPillTextSize, cButtonText) ||
+        !makeChip(kits, mRoot, mSettings, "MmSet", false, galaxy::main_menu::kPillTextSize, cButtonText) ||
+        !makeChip(kits, mRoot, mQuit, "MmQuit", false, galaxy::main_menu::kPillTextSize, cButtonText)) {
+        nebula_log("NebulaMainMenuScreen: a menu pill is missing\n");
+        kill();
+        return;
+    }
+    mGitHub = makeGroup(mRoot, "MmGitHub");
+    sGitHubCircle.ensure();
+    sGitHubMarkTex.ensure();
+    if (mGitHub == nullptr || !sGitHubCircle.mReady || !sGitHubMarkTex.mReady) {
+        nebula_log("NebulaMainMenuScreen: the GitHub circle is missing\n");
+        kill();
+        return;
+    }
+    mGitHubFace = makePicture(mGitHub, "MmGhFace", &sGitHubCircle.mMap);
+    mGitHubMark = makePicture(mGitHub, "MmGhMark", &sGitHubMarkTex.mMap);
+    if (mGitHubFace == nullptr || mGitHubMark == nullptr) {
+        nebula_log("NebulaMainMenuScreen: the GitHub pictures are missing\n");
+        kill();
+        return;
+    }
+    setInfluencedAlphaRecursive(mRoot, 0);
+    mBuilt = true;
+    kill();
+}
+
+f32 NebulaMainMenuScreen::pillHeight() const {
+    return galaxy::main_menu::kPillHeight;
+}
+
+void NebulaMainMenuScreen::setLabels(const char16_t* pPlay, const char16_t* pSettings, const char16_t* pQuit) {
+    if (!mBuilt) {
+        return;
+    }
+    setText(mPlay->mText, pPlay);
+    setText(mSettings->mText, pSettings);
+    setText(mQuit->mText, pQuit);
+    f32 playW = 0.0f;
+    f32 playH = 0.0f;
+    f32 settingsW = 0.0f;
+    f32 settingsH = 0.0f;
+    f32 quitW = 0.0f;
+    f32 quitH = 0.0f;
+    measure(mPlay->mText, 400.0f, &playW, &playH);
+    measure(mSettings->mText, 400.0f, &settingsW, &settingsH);
+    measure(mQuit->mText, 400.0f, &quitW, &quitH);
+    f32 width = playW;
+    if (settingsW > width) {
+        width = settingsW;
+    }
+    if (quitW > width) {
+        width = quitW;
+    }
+    width += galaxy::main_menu::kPillLabelPad;
+    if (width < galaxy::main_menu::kPillMinWidth) {
+        width = galaxy::main_menu::kPillMinWidth;
+    }
+    mPillWidth = width;
+}
+
+void NebulaMainMenuScreen::setLayout(const galaxy::main_menu::ScreenLayout& layout) {
+    mLayout = layout;
+    layoutControls();
+}
+
+void NebulaMainMenuScreen::placeChip(Chip& rChip, const galaxy::main_menu::HitRect& rRect, const bool focused) {
+    rChip.mFocusLevel += ((focused ? 1.0f : 0.0f) - rChip.mFocusLevel) * 0.35f;
+    const f32 grow = 1.0f + (galaxy::main_menu::kPillFocusScale - 1.0f) * rChip.mFocusLevel;
+    rChip.mRoot->mTranslate = Vec3f(rRect.center_x, rRect.center_y, 0.0f);
+    rChip.mRoot->mScale = Vec2f(grow, grow);
+    rChip.mWidth = rRect.width;
+    rChip.mHeight = rRect.height;
+    shapeChip(rChip, rRect.width, rRect.height);
+    rChip.mLayers[LayerShine]->SetVisible(rChip.mFocusLevel > 0.02f);
+    rChip.mLayers[LayerShine]->SetAlpha(rChip.mFocusLevel * 0.7f);
+}
+
+void NebulaMainMenuScreen::layoutControls() {
+    if (!mBuilt || mRoot == nullptr) {
+        return;
+    }
+    const bool playFocus = (mHasHover && mHovered == galaxy::main_menu::MenuButton::Play) ||
+                           (mHasFocus && mFocused == galaxy::main_menu::MenuButton::Play);
+    const bool settingsFocus = (mHasHover && mHovered == galaxy::main_menu::MenuButton::Settings) ||
+                               (mHasFocus && mFocused == galaxy::main_menu::MenuButton::Settings);
+    const bool quitFocus = (mHasHover && mHovered == galaxy::main_menu::MenuButton::Quit) ||
+                           (mHasFocus && mFocused == galaxy::main_menu::MenuButton::Quit);
+    const bool githubFocus = (mHasHover && mHovered == galaxy::main_menu::MenuButton::GitHub) ||
+                             (mHasFocus && mFocused == galaxy::main_menu::MenuButton::GitHub);
+    placeChip(*mPlay, mLayout.play, playFocus);
+    placeChip(*mSettings, mLayout.settings, settingsFocus);
+    placeChip(*mQuit, mLayout.quit, quitFocus);
+
+    const f32 target = githubFocus ? 1.0f : 0.0f;
+    mGitHubHighlight += (target - mGitHubHighlight) * 0.22f;
+    if (mGitHubHighlight < 0.001f && target == 0.0f) {
+        mGitHubHighlight = 0.0f;
+    } else if (mGitHubHighlight > 0.999f && target == 1.0f) {
+        mGitHubHighlight = 1.0f;
+    }
+    const f32 githubScale = 1.0f + (galaxy::main_menu::kGitHubHighlightScale - 1.0f) * mGitHubHighlight;
+    mGitHub->mTranslate = Vec3f(mLayout.github.center_x, mLayout.github.center_y, 0.0f);
+    mGitHub->mScale = Vec2f(githubScale, githubScale);
+    mGitHubFace->mSize = Ui::Size(mLayout.github.diameter, mLayout.github.diameter);
+    mGitHubFace->mTranslate.set(0.0f, 0.0f, 0.0f);
+    mGitHubFace->SetAlpha(0.88f + 0.12f * mGitHubHighlight);
+    const f32 mark = mLayout.github.diameter * cGitHubMarkShare;
+    mGitHubMark->mSize = Ui::Size(mark, mark);
+    mGitHubMark->mTranslate.set(0.0f, 0.0f, 0.0f);
+}
+
+void NebulaMainMenuScreen::calcAnim() {
+    LayoutActor::calcAnim();
+    layoutControls();
+}
+
+void NebulaMainMenuScreen::showScreen() {
+    if (!mBuilt) {
+        return;
+    }
+    mHasDecide = false;
+    mHasHover = false;
+    mGitHubHighlight = 0.0f;
+    appear();
+    layoutControls();
+}
+
+void NebulaMainMenuScreen::hideScreen() {
+    mHasDecide = false;
+    mHasHover = false;
+    if (!MR::isDead(this)) {
+        kill();
+    }
+}
+
+void NebulaMainMenuScreen::readPointer(f32* pX, f32* pY, bool* pValid) const {
+    *pValid = false;
+    if (!MR::isStarPointerInScreen(PLAYER_1)) {
+        return;
+    }
+    Vec2f screen = MR::getStarPointerScreenPositionOrEdge(PLAYER_1);
+    Vec2f layout;
+    MR::convertScreenPosToLayoutPos(&layout, screen);
+    *pX = layout.x;
+    *pY = layout.y;
+    *pValid = true;
+}
+
+void NebulaMainMenuScreen::offerFocus() {
+    if (!mBuilt || MR::isDead(this)) {
+        return;
+    }
+    offerTargetAt(mPlay, mLayout.play.center_x, mLayout.play.center_y);
+    offerTargetAt(mSettings, mLayout.settings.center_x, mLayout.settings.center_y);
+    offerTargetAt(mQuit, mLayout.quit.center_x, mLayout.quit.center_y);
+    offerTargetAt(mGitHub, mLayout.github.center_x, mLayout.github.center_y);
+}
+
+bool NebulaMainMenuScreen::takeFocus(galaxy::main_menu::MenuButton button) {
+    mFocused = button;
+    mHasFocus = true;
+    const void* pKey = mPlay;
+    if (button == galaxy::main_menu::MenuButton::Settings) {
+        pKey = mSettings;
+    } else if (button == galaxy::main_menu::MenuButton::Quit) {
+        pKey = mQuit;
+    } else if (button == galaxy::main_menu::MenuButton::GitHub) {
+        pKey = mGitHub;
+    }
+    NebulaMenuFocus::setTargetFocus(pKey);
+    return true;
+}
+
+void NebulaMainMenuScreen::decide(galaxy::main_menu::MenuButton button) {
+    mDecided = button;
+    mHasDecide = true;
+    MR::startSystemSE("SE_SY_BUTTON_DECIDE");
+}
+
+bool NebulaMainMenuScreen::takeDecided(galaxy::main_menu::MenuButton* pButton) {
+    if (!mHasDecide) {
+        return false;
+    }
+    if (pButton != nullptr) {
+        *pButton = mDecided;
+    }
+    mHasDecide = false;
+    return true;
+}
+
+void NebulaMainMenuScreen::updateHighlight() {
+    layoutControls();
+}
+
+void NebulaMainMenuScreen::control() {
+    if (!mBuilt || MR::isDead(this)) {
+        return;
+    }
+    f32 pointerX = 0.0f;
+    f32 pointerY = 0.0f;
+    bool pointerValid = false;
+    readPointer(&pointerX, &pointerY, &pointerValid);
+    galaxy::main_menu::MenuButton hit = galaxy::main_menu::MenuButton::Play;
+    const bool hovering = pointerValid && galaxy::main_menu::hit_menu_button(mLayout, pointerX, pointerY, &hit);
+    if (hovering) {
+        if (!mHasHover || mPrevHovered != hit) {
+            MR::startSystemSE("SE_SY_BUTTON_CURSOR_ON");
+        }
+        mHovered = hit;
+        mPrevHovered = hit;
+        mHasHover = true;
+        if (!NebulaMenuFocus::isActive()) {
+            takeFocus(hit);
+        }
+    } else {
+        mHasHover = false;
+    }
+
+    if (NebulaMenuFocus::isActive()) {
+        if (NebulaMenuFocus::isTargetFocused(mPlay)) {
+            mFocused = galaxy::main_menu::MenuButton::Play;
+            mHasFocus = true;
+        } else if (NebulaMenuFocus::isTargetFocused(mSettings)) {
+            mFocused = galaxy::main_menu::MenuButton::Settings;
+            mHasFocus = true;
+        } else if (NebulaMenuFocus::isTargetFocused(mQuit)) {
+            mFocused = galaxy::main_menu::MenuButton::Quit;
+            mHasFocus = true;
+        } else if (NebulaMenuFocus::isTargetFocused(mGitHub)) {
+            mFocused = galaxy::main_menu::MenuButton::GitHub;
+            mHasFocus = true;
+        }
+    }
+
+    if (!mHasDecide && MR::testPointerMenuPadDecideTrigger()) {
+        if (NebulaMenuFocus::isActive() && mHasFocus) {
+            decide(mFocused);
+        } else if (mHasHover) {
+            decide(mHovered);
+        } else if (mHasFocus) {
+            decide(mFocused);
+        }
+    }
+    updateHighlight();
+}
+
 NebulaMainMenu::NebulaMainMenu()
-    : mOwner(nullptr), mLogo(nullptr), mPlay(nullptr), mSettings(nullptr), mQuit(nullptr), mGitHub(nullptr), mFocused(galaxy::main_menu::MenuButton::Play),
-      mPendingAction(Action::None), mActive(false), mMeasuredLogoArtHeight(0.0f), mMeasuredLogoArtCenterY(0.0f), mMeasuredCopyrightHeight(0.0f),
-      mCopyrightAuthoredScaleX(1.0f), mCopyrightAuthoredScaleY(1.0f), mCopyrightAuthoredSaved(false), mVerticalLayout() {}
+    : mOwner(nullptr), mLogo(nullptr), mScreen(nullptr), mFocused(galaxy::main_menu::MenuButton::Play), mPendingAction(Action::None), mActive(false),
+      mMeasuredLogoArtHeight(0.0f), mMeasuredLogoArtCenterY(0.0f), mMeasuredCopyrightHeight(0.0f), mCopyrightAuthoredScaleX(1.0f),
+      mCopyrightAuthoredScaleY(1.0f), mCopyrightAuthoredSaved(false), mScreenLayout() {}
 
 NebulaMainMenu::~NebulaMainMenu() {
     kill();
@@ -297,29 +706,22 @@ void NebulaMainMenu::init(FileSelector* pOwner) {
     mOwner = pOwner;
     mLogo = new NebulaMainMenuDetail::LogoLayout();
     mLogo->kill();
-    mPlay = new NebulaMainMenuButton("NebulaMainMenuPlay", NebulaMainMenuButton::Kind_Play);
-    mPlay->initWithoutIter();
-    mSettings = new NebulaMainMenuButton("NebulaMainMenuSettings", NebulaMainMenuButton::Kind_Settings);
-    mSettings->initWithoutIter();
-    mQuit = new NebulaMainMenuButton("NebulaMainMenuQuit", NebulaMainMenuButton::Kind_Quit);
-    mQuit->initWithoutIter();
-    mGitHub = new NebulaMainMenuButton("NebulaMainMenuGitHub", NebulaMainMenuButton::Kind_GitHub);
-    mGitHub->initWithoutIter();
-    MR::Text16 label;
-    NebulaUi::getText(label, "SettingsTitle");
-    mSettings->setLabel(label.c_str());
-    NebulaUi::getText(label, "Quit");
-    mQuit->setLabel(label.c_str());
+    mScreen = new NebulaMainMenuScreen();
+    mScreen->initWithoutIter();
     refreshPlayLabel();
 }
 
 void NebulaMainMenu::refreshPlayLabelText() {
-    if (mOwner == nullptr || mPlay == nullptr) {
+    if (mOwner == nullptr || mScreen == nullptr) {
         return;
     }
-    MR::Text16 label;
-    NebulaUi::getText(label, playTextId(mOwner));
-    mPlay->setLabel(label.c_str());
+    MR::Text16 play;
+    MR::Text16 settings;
+    MR::Text16 quit;
+    NebulaUi::getText(play, playTextId(mOwner));
+    NebulaUi::getText(settings, "SettingsTitle");
+    NebulaUi::getText(quit, "Quit");
+    mScreen->setLabels(play.c_str(), settings.c_str(), quit.c_str());
 }
 
 void NebulaMainMenu::refreshPlayLabel() {
@@ -371,59 +773,29 @@ void NebulaMainMenu::measureLogoArt() {
     }
 }
 
-void NebulaMainMenu::recomputeVerticalLayout() {
-    galaxy::main_menu::VerticalLayoutInput input;
+void NebulaMainMenu::recomputeScreenLayout() {
+    galaxy::main_menu::ScreenLayoutInput input;
     f32 screenWidth = 0.0f;
     f32 screenHeight = 0.0f;
     NebulaUi::readScreen(&screenWidth, &screenHeight);
-    input.screen_half_height = screenHeight * 0.5f;
-    input.pill_height = mPlay->pillHeight();
-    input.stack_gap = galaxy::main_menu::stack_gap_for_pill(input.pill_height);
-    input.logo_art_height = mMeasuredLogoArtHeight;
-    input.copyright_height = mMeasuredCopyrightHeight;
-    mVerticalLayout = galaxy::main_menu::compute_vertical_layout(input);
-}
-
-void NebulaMainMenu::layoutMenuButtons() {
-    NebulaMainMenuButton* const stackButtons[] = {mPlay, mSettings, mQuit};
-    for (NebulaMainMenuButton* pButton : stackButtons) {
-        if (pButton == nullptr) {
-            continue;
-        }
-        if (LayoutManager* pManager = pButton->getLayoutManager()) {
-            if (pManager->mLayout != nullptr && pManager->mLayout->mpRootPane != nullptr) {
-                pManager->mLayout->mpRootPane->mTranslate.set(0.0f, 0.0f, 0.0f);
-                pManager->mLayout->mpRootPane->mScale.set(1.0f, 1.0f);
-            }
-        }
-    }
-    const f32 scale = mPlay->stackScale();
-    const f32 stackPad = 20.0f * scale;
-    f32 uniformMiddle = mPlay->labelMiddleWidth(scale);
-    const f32 settingsMiddle = mSettings->labelMiddleWidth(scale);
-    const f32 quitMiddle = mQuit->labelMiddleWidth(scale);
-    if (settingsMiddle > uniformMiddle) {
-        uniformMiddle = settingsMiddle;
-    }
-    if (quitMiddle > uniformMiddle) {
-        uniformMiddle = quitMiddle;
-    }
-    uniformMiddle += stackPad;
-
-    recomputeVerticalLayout();
-
-    mPlay->layOutStackAt(Vec2f(0.0f, mVerticalLayout.play_center_y), uniformMiddle, scale);
-    mSettings->layOutStackAt(Vec2f(0.0f, mVerticalLayout.settings_center_y), uniformMiddle, scale);
-    mQuit->layOutStackAt(Vec2f(0.0f, mVerticalLayout.quit_center_y), uniformMiddle, scale);
-}
-
-void NebulaMainMenu::layoutGitHubButton() {
-    mGitHub->layOutGitHubCorner(mPlay->pillHeight());
+    input.screen_width = screenWidth;
+    input.screen_height = screenHeight;
+    input.vertical.screen_half_height = screenHeight * 0.5f;
+    input.vertical.pill_height = mScreen != nullptr ? mScreen->pillHeight() : galaxy::main_menu::kPillHeight;
+    input.vertical.stack_gap = galaxy::main_menu::stack_gap_for_pill(input.vertical.pill_height);
+    input.vertical.logo_art_height = mMeasuredLogoArtHeight;
+    input.vertical.copyright_height = mMeasuredCopyrightHeight;
+    input.pill_width = mScreen != nullptr ? mScreen->pillWidth() : galaxy::main_menu::kPillMinWidth;
+    input.github_diameter = input.vertical.pill_height;
+    mScreenLayout = galaxy::main_menu::compute_screen_layout(input);
 }
 
 void NebulaMainMenu::layoutAll() {
     measureLogoArt();
-    layoutMenuButtons();
+    recomputeScreenLayout();
+    if (mScreen != nullptr) {
+        mScreen->setLayout(mScreenLayout);
+    }
     applyTitleLogoPlacement();
 }
 
@@ -433,9 +805,9 @@ void NebulaMainMenu::applyTitleLogoPlacement() {
     }
     const bool placementReady = mMeasuredLogoArtHeight > 0.0f;
     mLogo->setLogoArtMetrics(mMeasuredLogoArtCenterY, mCopyrightAuthoredScaleX, mCopyrightAuthoredScaleY);
-    mLogo->setPlacement(mVerticalLayout, placementReady);
+    mLogo->setPlacement(mScreenLayout.vertical, placementReady);
     if (placementReady) {
-        applyTitleLogoPaneTransform(mLogo, mVerticalLayout, mMeasuredLogoArtCenterY, mCopyrightAuthoredScaleX, mCopyrightAuthoredScaleY);
+        applyTitleLogoPaneTransform(mLogo, mScreenLayout.vertical, mMeasuredLogoArtCenterY, mCopyrightAuthoredScaleX, mCopyrightAuthoredScaleY);
         refreshTitleLogoDrawMatrices(mLogo->getLayoutManager());
     }
 }
@@ -452,11 +824,10 @@ void NebulaMainMenu::appear(const bool resetFocusToPlay) {
     MR::setAnimFrameAndStopAtEnd(mLogo, 0);
     mLogo->calcAnim();
     layoutAll();
-    mPlay->appearButton();
-    mSettings->appearButton();
-    mQuit->appearButton();
-    mGitHub->appearButton();
-    layoutGitHubButton();
+    if (mScreen != nullptr) {
+        mScreen->showScreen();
+        mScreen->setLayout(mScreenLayout);
+    }
     focusButton(mFocused);
 }
 
@@ -464,18 +835,19 @@ void NebulaMainMenu::restoreFocus() {
     if (!mActive) {
         return;
     }
-    offerFocus();
+    if (mScreen != nullptr) {
+        mScreen->offerFocus();
+    }
     focusButton(mFocused);
 }
 
 void NebulaMainMenu::disappear() {
     mActive = false;
-    mLogo->setPlacement(mVerticalLayout, false);
+    mLogo->setPlacement(mScreenLayout.vertical, false);
     mLogo->kill();
-    mPlay->disappearButton();
-    mSettings->disappearButton();
-    mQuit->disappearButton();
-    mGitHub->disappearButton();
+    if (mScreen != nullptr) {
+        mScreen->hideScreen();
+    }
 }
 
 void NebulaMainMenu::kill() {
@@ -488,29 +860,26 @@ bool NebulaMainMenu::isActive() const {
 
 bool NebulaMainMenu::focusButton(galaxy::main_menu::MenuButton button) {
     mFocused = button;
-    NebulaMainMenuButton* pButton = buttonFor(mOwner, button, mPlay, mSettings, mQuit, mGitHub);
-    return pButton != nullptr && pButton->takeMenuFocus();
-}
-
-void NebulaMainMenu::offerFocus() {
-    mPlay->offerMenuFocus();
-    mSettings->offerMenuFocus();
-    mQuit->offerMenuFocus();
-    mGitHub->offerMenuFocus();
+    return mScreen != nullptr && mScreen->takeFocus(button);
 }
 
 void NebulaMainMenu::applyPadNavigation() {
     const NebulaMenuFocus::Direction press = NebulaMenuFocus::getPress();
-    int delta = 0;
+    int deltaX = 0;
+    int deltaY = 0;
     if (press == NebulaMenuFocus::Direction_Down) {
-        delta = 1;
+        deltaY = 1;
     } else if (press == NebulaMenuFocus::Direction_Up) {
-        delta = -1;
+        deltaY = -1;
+    } else if (press == NebulaMenuFocus::Direction_Right) {
+        deltaX = 1;
+    } else if (press == NebulaMenuFocus::Direction_Left) {
+        deltaX = -1;
     }
-    if (delta == 0) {
+    if (deltaX == 0 && deltaY == 0) {
         return;
     }
-    const galaxy::main_menu::MenuButton next = galaxy::main_menu::menu_neighbor(mFocused, delta);
+    const galaxy::main_menu::MenuButton next = galaxy::main_menu::menu_neighbor(mFocused, deltaX, deltaY);
     if (next != mFocused) {
         focusButton(next);
     }
@@ -518,22 +887,29 @@ void NebulaMainMenu::applyPadNavigation() {
 
 void NebulaMainMenu::update(FileSelector* pOwner) {
     (void)pOwner;
-    if (!mActive) {
+    if (!mActive || mScreen == nullptr) {
         return;
     }
-    offerFocus();
+    mScreen->offerFocus();
     applyPadNavigation();
-
-    auto check = [&](NebulaMainMenuButton* pButton, Action action) {
-        if (pButton != nullptr && pButton->isDecided()) {
-            mPendingAction = action;
-            pButton->resume();
-        }
-    };
-    check(mPlay, Action::Play);
-    check(mSettings, Action::Settings);
-    check(mQuit, Action::Quit);
-    check(mGitHub, Action::GitHub);
+    galaxy::main_menu::MenuButton decided = galaxy::main_menu::MenuButton::Play;
+    if (!mScreen->takeDecided(&decided)) {
+        return;
+    }
+    switch (decided) {
+    case galaxy::main_menu::MenuButton::Play:
+        mPendingAction = Action::Play;
+        break;
+    case galaxy::main_menu::MenuButton::Settings:
+        mPendingAction = Action::Settings;
+        break;
+    case galaxy::main_menu::MenuButton::Quit:
+        mPendingAction = Action::Quit;
+        break;
+    case galaxy::main_menu::MenuButton::GitHub:
+        mPendingAction = Action::GitHub;
+        break;
+    }
 }
 
 NebulaMainMenu::Action NebulaMainMenu::takeAction() {
