@@ -135,8 +135,9 @@ void GameSystemRestartProcess::exeIdle() {
             mHoldSteps = 0;
         }
     }
+    const bool bootHold = NebulaHost::option(NEBULA_OPTION_FIRST_BOOT_HOLD) != 0;
     const NebulaLauncher::Reset reset =
-        MR::isCurrentScene(SceneKind_Boot) ? NebulaLauncher::Reset_None : NebulaLauncher::takeReset();
+        MR::isCurrentScene(SceneKind_Boot) && bootHold ? NebulaLauncher::Reset_None : NebulaLauncher::takeReset();
     if (reset != NebulaLauncher::Reset_None) {
         mResetOperation = ResetOperation_ApplicationReset;
         mReloadSaves = true;

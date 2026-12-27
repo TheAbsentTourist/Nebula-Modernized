@@ -107,8 +107,11 @@ bool blocks_boot(const Stage stage) noexcept {
     case Stage::WaitShaderPrep:
     case Stage::HdTextures:
     case Stage::Cutscenes:
-    case Stage::SettingPreviews:
         return true;
+    case Stage::SettingPreviews:
+        // Preview recording needs a title reset (NEBULA_HOME_MENU_RESET). The boot scene only polls that after this hold
+        // ends; keeping it through HD textures and cutscenes is enough.
+        return false;
     case Stage::Complete:
     case Stage::Done:
         break;

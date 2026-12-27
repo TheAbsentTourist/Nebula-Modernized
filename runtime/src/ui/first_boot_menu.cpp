@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/first_boot_menu.h"
 
+#include "galaxy/preview_recorder_run.h"
 #include "galaxy/progress_eta_tracks.h"
 #include "galaxy/luma_system_platform.h"
 #include "galaxy/mod_import.h"
@@ -172,9 +173,13 @@ void set_stage(const first_boot::Stage stage) noexcept {
 
 first_boot::Stage stage() noexcept { return s_stage.load(std::memory_order_acquire); }
 
+bool preview_boot_step() noexcept {
+    return stage() == first_boot::Stage::SettingPreviews && galaxy::preview_rec::running();
+}
+
 bool up() noexcept {
     const first_boot::Stage st = stage();
-    return st == first_boot::Stage::HdTextures || st == first_boot::Stage::Cutscenes;
+    return st == first_boot::Stage::HdTextures || st == first_boot::Stage::Cutscenes || preview_boot_step();
 }
 
 bool standalone() noexcept { return up(); }

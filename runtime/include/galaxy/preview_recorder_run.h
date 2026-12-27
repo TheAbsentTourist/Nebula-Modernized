@@ -29,6 +29,7 @@ struct LiveProgress {
     std::size_t clip_count = 0u;
     galaxy::ui::preview_recorder::ClipTarget clip;
     std::string line;
+    std::uint32_t progress_10000 = 0u;
 };
 
 [[nodiscard]] bool live_progress(LiveProgress& out) noexcept;

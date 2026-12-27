@@ -19,6 +19,7 @@ struct Tracks {
     progress_eta::Estimator pipeline_prepare;
     progress_eta::Estimator startup_prepare;
     progress_eta::Estimator benchmark;
+    progress_eta::Estimator preview_recording;
 };
 
 [[nodiscard]] Tracks& instance() noexcept;
@@ -41,11 +42,15 @@ void on_startup_prepare_share(std::uint32_t share_10000, bool finished) noexcept
 void reset_benchmark() noexcept;
 void on_benchmark_progress(std::uint32_t progress_10000, bool finished) noexcept;
 
+void reset_preview_recording() noexcept;
+void on_preview_recording_progress(std::uint32_t progress_10000, bool finished) noexcept;
+
 [[nodiscard]] const std::string& first_boot_readout() noexcept;
 [[nodiscard]] const std::string& modal_readout() noexcept;
 [[nodiscard]] const std::string& pipeline_footer_readout() noexcept;
 [[nodiscard]] const std::string& startup_prepare_readout() noexcept;
 [[nodiscard]] const std::string& benchmark_readout() noexcept;
+[[nodiscard]] const std::string& preview_recording_readout() noexcept;
 [[nodiscard]] const std::string& mod_import_row_readout() noexcept;
 
 }  // namespace galaxy::progress_eta_tracks
