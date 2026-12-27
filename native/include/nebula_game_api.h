@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 190u
+#define NEBULA_GAME_API_VERSION 191u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -1004,6 +1004,7 @@ typedef struct NebulaSettingsView {
     /* NEBULA_SETTINGS_FOOTER_DONE's and _BACK's one button: its word, a host text translated as the rows' are (empty:
        Apply's or Back's own word). */
     const char* footer_word;
+    const char* progress_readout; /* percent and ETA beside a modal bar (ASCII); NULL when none */
 } NebulaSettingsView;
 
 /* The rows of 18 units (the page's 12-unit letters, 1.5 apart) the ABOUT window's first page keeps for a header. */
@@ -1045,6 +1046,7 @@ typedef struct NebulaBenchmarkState {
     float frame_ms[NEBULA_BENCHMARK_COLUMNS];  /* the last moments, oldest first: the longest frame on screen in each 25
                                                   milliseconds; 0: none was shown */
     float bucket_ms[NEBULA_BENCHMARK_BUCKETS]; /* milliseconds for each shown picture; below 0: not known */
+    char progress_readout[48]; /* percent and ETA under the run bar (ASCII); empty when none */
 } NebulaBenchmarkState;
 
 /* The player's input to the settings menu (settings_input); the keyboard and controllers reach it through the host. */
@@ -1376,6 +1378,8 @@ typedef struct NebulaHostServices {
     /* While a benchmark runs (Nebula --benchmark 1): `state` filled, 1; else 0 and nothing written. The game shows its
        run panel from it; the host takes the stop (Escape, a controller's B, Android's back). Game thread. */
     int32_t (*benchmark_state)(void* user, NebulaBenchmarkState* state);
+    /* While the preparation screen shows a bar: percent and ETA (ASCII), empty while hidden. Game thread. */
+    const char* (*prepare_progress_readout)(void* user);
     /* Once as a game scene is made, before any of its actors: not 0 when a benchmark run in the running game asked for this
        very scene (its stage and star, made for the first time, under the run's black). The scene then starts in play: no
        opening tour, no flight in, no welcome. Game thread. */

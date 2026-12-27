@@ -27,6 +27,7 @@
 // CPU time of the game and render threads and the work counters; each frame's GPU pass times come from the renderer
 // as they are read back.
 #include "galaxy/benchmark.h"
+#include "galaxy/progress_eta_tracks.h"
 
 #include "galaxy/atomic_file.h"
 #include "galaxy/benchmark_arrival.h"
@@ -2084,6 +2085,7 @@ void clear_last_run() {
     }
     g_saves.clear();
     g_progress_shown = 0u;
+    progress_eta_tracks::reset_benchmark();
     g_memory_read = galaxy::ClockInterval{500, true};
     g_measuring.store(false, std::memory_order_relaxed);
     g_gpu_peak.store(0u, std::memory_order_relaxed);
@@ -2462,6 +2464,8 @@ bool live_state(LiveState& out) {
     const std::uint64_t done = std::uint64_t{index} * 10000u + within;
     g_progress_shown = std::max(g_progress_shown, static_cast<std::uint32_t>(done / r.items.size()));
     out.progress = std::min(g_progress_shown, 10000u);
+    progress_eta_tracks::on_benchmark_progress(out.progress, out.progress >= 10000u);
+    out.progress_readout = progress_eta_tracks::benchmark_readout();
     // The pictures shown a second: every present, the game's frames and the pictures drawn between them (the rate the
     // FRAME RATE row shows, measured by the renderer over the last second). A game picture older than the window means
     // the game stalls: no rate is shown then.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/first_boot_menu.h"
 
+#include "galaxy/progress_eta_tracks.h"
 #include "galaxy/luma_system_platform.h"
 #include "galaxy/mod_import.h"
 #include "galaxy/mods.h"
@@ -68,6 +69,7 @@ void import_paths(std::vector<std::filesystem::path> paths) {
     s_hd_phase.store(HdPhase::Importing, std::memory_order_release);
     s_importing.store(true, std::memory_order_release);
     s_progress.store(0, std::memory_order_release);
+    progress_eta_tracks::reset_first_boot();
     std::thread([paths = std::move(paths)] {
         const auto mods_root = mods::mods_folder();
         const std::size_t count = paths.size();
@@ -96,6 +98,7 @@ void import_paths(std::vector<std::filesystem::path> paths) {
 void start_local_upscale() {
     s_cutscene_phase.store(CutscenePhase::Upscaling, std::memory_order_release);
     s_progress.store(0, std::memory_order_release);
+    progress_eta_tracks::reset_first_boot();
     if (s_upscaling.exchange(true)) return;
     if (s_local_upscale != nullptr) {
         s_local_upscale();
@@ -298,7 +301,10 @@ bool fill(render::NativeSettingsView& view) {
         (st == first_boot::Stage::Cutscenes &&
          s_cutscene_phase.load(std::memory_order_acquire) == CutscenePhase::Upscaling);
     if (busy_with_progress || choices == 0u) {
-        view.progress = static_cast<int>(busy_progress_10000());
+        const std::uint32_t progress = busy_progress_10000();
+        view.progress = static_cast<int>(progress);
+        progress_eta_tracks::on_first_boot_progress(progress, progress >= 10000u);
+        view.progress_readout = progress_eta_tracks::first_boot_readout();
         view.status_text = status_copy();
     } else {
         view.status_text.clear();

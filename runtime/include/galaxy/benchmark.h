@@ -688,6 +688,7 @@ struct LiveState {
     std::uint32_t cover = 0u;             // black over the game, under the panel, 0 to 255: settings change under it
     std::uint32_t fps_tenths = 0u;        // pictures shown a second over the last half second, in tenths; 0 not known
     std::uint32_t progress = 0u;          // the whole run, 0 to 10000, never going back
+    std::string progress_readout;         // percent and ETA under the run bar
     bool stopping = false;                // the player stopped it: the game is about to start again
     std::string stage;                    // the step's stage (the game's name: CosmosGardenGalaxy)
     LiveSample times;                     // the last moments' frame times, and where the time goes

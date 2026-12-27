@@ -506,6 +506,8 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
     runtime/src/ui/first_boot_menu.cpp
+    runtime/src/progress_eta.cpp
+    runtime/src/progress_eta_tracks.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
@@ -1071,6 +1073,8 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
     runtime/src/ui/first_boot_menu.cpp
+    runtime/src/progress_eta.cpp
+    runtime/src/progress_eta_tracks.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp
@@ -1246,6 +1250,8 @@ if(NEBULA_D3D11)
     runtime/src/ui/preview_recorder.cpp
     runtime/src/ui/preview_recorder_menu.cpp
     runtime/src/ui/first_boot_menu.cpp
+    runtime/src/progress_eta.cpp
+    runtime/src/progress_eta_tracks.cpp
     runtime/src/nebula_first_boot.cpp
     runtime/src/nebula_first_boot_host.cpp
     runtime/src/nebula_cutscene_upscale.cpp

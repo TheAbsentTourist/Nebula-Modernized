@@ -97,6 +97,8 @@ namespace {
     const f32 cValueMax = 250.0f;
     const f32 cSliderHeight = 8.0f;  // a question's bar; its knob is the game's round button
     const f32 cBarGap = 14.0f;          // a download's text and its bar
+    const f32 cBarReadoutGap = 6.0f;    // the bar to its percent and ETA
+    const f32 cBarReadoutSize = 11.0f;
     const f32 cRowSliderHeight = 6.0f;  // a row's slider track
     const f32 cRowButtonLeast = 18.0f;  // a row button's face on the lowest row
     const f32 cKnobSize = 32.0f;
@@ -477,6 +479,43 @@ namespace {
         const Question& rQuestion = cQuestions[question];
         return isDownloading(rQuestion.mStatus) || rQuestion.mWhen == QuestionFirstBootHdBusy ||
                rQuestion.mWhen == QuestionFirstBootCutsceneBusy;
+    }
+
+    void fromUtf8(MR::Text16& rDst, u32 used, const char* pSrc);
+
+    bool progressReadoutShown(const NebulaSettingsView& rView, const bool bar) {
+        return bar && rView.progress_readout != nullptr && rView.progress_readout[0] != '\0';
+    }
+
+    f32 progressBarBlock(const bool bar, const bool readout) {
+        if (!bar) {
+            return 0.0f;
+        }
+        f32 block = cBarGap + cSliderHeight;
+        if (readout) {
+            block += cBarReadoutGap + cBarReadoutSize * cCapHeight;
+        }
+        return block;
+    }
+
+    void placeProgressReadout(TextBox* pReadout, const char* pText, const f32 panelWidth, const f32 barY) {
+        if (pReadout == nullptr) {
+            return;
+        }
+        const bool show = pText != nullptr && pText[0] != '\0';
+        pReadout->SetVisible(show);
+        if (!show) {
+            return;
+        }
+        MR::Text16 text;
+        fromUtf8(text, 0, pText);
+        setTextSize(pReadout, cBarReadoutSize);
+        setText(pReadout, text.c_str());
+        f32 width;
+        f32 height;
+        measure(pReadout, panelWidth - cQuestionMargin * 2.0f, &width, &height);
+        const f32 y = barY - cSliderHeight * 0.5f - cBarReadoutGap - cBarReadoutSize * cCapHeight * 0.5f;
+        pReadout->mTranslate = Vec3f(0.0f, textCentre(y, cBarReadoutSize), 0.0f);
     }
 
     // The height of the results window, and of its send screens, `width` wide where at most `tallest` fits.
@@ -1437,7 +1476,8 @@ namespace {
         const u32 pageCount = rFrom.pages != nullptr ? rFrom.page_count : 0;
         const u32 rowCount = rFrom.rows != nullptr ? rFrom.total_rows : 0;
         const u32 crumbCount = rFrom.crumb_count < NEBULA_SETTINGS_CRUMBS_MAX ? rFrom.crumb_count : NEBULA_SETTINGS_CRUMBS_MAX;
-        u32 units = textUnits(rFrom.help) + textUnits(rFrom.status_text) + textUnits(rFrom.long_text) + textUnits(rFrom.footer_word);
+        u32 units = textUnits(rFrom.help) + textUnits(rFrom.status_text) + textUnits(rFrom.long_text) +
+                    textUnits(rFrom.footer_word) + textUnits(rFrom.progress_readout);
         for (u32 i = 0; i < crumbCount; i++) {
             units += textUnits(rFrom.crumbs[i]);
         }
@@ -1473,6 +1513,7 @@ namespace {
             crumbs[i] = i < crumbCount ? putText(&pAt, rFrom.crumbs[i]) : nullptr;
         }
         footer_word = putText(&pAt, rFrom.footer_word);
+        progress_readout = putText(&pAt, rFrom.progress_readout);
     }
 
     // Two host texts alike; a missing one is empty.
@@ -1867,6 +1908,7 @@ private:
     TextBox* mQuestionText;
     Window* mProgressTrack;  // a download's bar
     Window* mProgressFill;
+    TextBox* mProgressReadout;  // percent and ETA under the bar
     Button mChoices[ChoiceNum];
     s32 mChoiceCount;
     Pane* mJoyCon;  // the Pair Joy-Con picture
@@ -2110,7 +2152,10 @@ NebulaSettingsScreen::NebulaSettingsScreen()
       mInspectorPictureWidth(0), mInspectorPictureHeight(0), mInspectorPictureReady(false), mInspectorPictureNew(false),
       mInspectorActive(false), mListRight(0.0f), mInspectorLeft(0.0f), mInspectorRight(0.0f), mStatus(nullptr),
       mQuestion(nullptr), mQuestionDim(nullptr), mQuestionShadow(nullptr), mQuestionPanel(nullptr),
-      mQuestionText(nullptr), mProgressTrack(nullptr), mProgressFill(nullptr), mChoiceCount(0), mJoyCon(nullptr), mJoyConPaired(false), mJoyConBits(0), mQuestionInk(0.0f), mModPicture(nullptr), mModPictureRecord(nullptr), mModPictureRoom(0), mModPictureFrom(nullptr), mModPictureWidth(0), mModPictureHeight(0), mModPictureReady(false), mModPictureNew(false), mOpen(0.0f), mClosing(false), mFading(false), mQuestionShown(-1), mHome(false), mHomeView(-1),
+      mQuestionText(nullptr), mProgressTrack(nullptr), mProgressFill(nullptr), mProgressReadout(nullptr), mChoiceCount(0),
+      mJoyCon(nullptr), mJoyConPaired(false), mJoyConBits(0), mQuestionInk(0.0f), mModPicture(nullptr), mModPictureRecord(nullptr),
+      mModPictureRoom(0), mModPictureFrom(nullptr), mModPictureWidth(0), mModPictureHeight(0), mModPictureReady(false),
+      mModPictureNew(false), mOpen(0.0f), mClosing(false), mFading(false), mQuestionShown(-1), mHome(false), mHomeView(-1),
       mFocusButton(nullptr), mFrame(0), mScroll(0.0f),
       mScrollTarget(0.0f), mHighlightY(0.0f), mPointerMode(false), mPointerX(0.0f), mPointerY(0.0f), mPointerRow(-1), mHoverRow(-1),
       mHoverTab(-1), mPressing(false), mPressRow(-1), mPressArrow(0), mPressSlider(false), mPressX(0.0f), mPressY(0.0f), mPressScroll(0.0f), mScrollDrag(false), mSwipeFrames(0), mDraggedAt(-1), mHoverArrow(0),
@@ -2629,6 +2674,11 @@ bool NebulaSettingsScreen::build() {
     }
     paint(mProgressTrack, cSliderTrack, cSliderTrack);
     paint(mProgressFill, cSliderFill, cSliderFill);
+    mProgressReadout = makeText(mKits, mQuestionBody, "NsQBarReadout", 96);
+    if (mProgressReadout == nullptr) {
+        return false;
+    }
+    setTextStyle(mProgressReadout, cBarReadoutSize, ink().mSubText, ink().mSubText, 5);
     // A styled ABOUT page's group, over the page's text and under the answers; its pools fill when a page needs them.
     mRichRoot = makeGroup(mQuestionBody, "NsRich");
     mRichUnder = makeGroup(mRichRoot, "NsRichU");
@@ -3100,7 +3150,9 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         pShown != nullptr && pShown->status == rView.status && pShown->status_number == rView.status_number &&
         pShown->help_as_is == rView.help_as_is && pShown->selected == rView.selected &&
         MR::isEqualString(pShown->help, rView.help) && MR::isEqualString(pShown->status_text, rView.status_text) &&
-        MR::isEqualString(pShown->long_text, rView.long_text) && pShown->page == rView.page && pShown->input == rView.input &&
+        MR::isEqualString(pShown->long_text, rView.long_text) &&
+        MR::isEqualString(pShown->progress_readout, rView.progress_readout) && pShown->page == rView.page &&
+        pShown->input == rView.input &&
         firstHint(*pShown) == hint && isSameChrome(*pShown, rView);
     const bool inspectorMissing = mInspectorActive && inspectorBrowsingStatus(rView) && mInspectorTitleText.c_str()[0] == 0 &&
                                   mInspectorBodyText.c_str()[0] == 0;
@@ -3142,7 +3194,11 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         pStatusId = "SettingsApplied";
         break;
     case NEBULA_SETTINGS_STATUS_PREPARING:
-        pStatusId = "SettingsPreparing";
+        if (rView.progress_readout != nullptr && rView.progress_readout[0] != 0) {
+            pStatusText = rView.progress_readout;
+        } else {
+            pStatusId = "SettingsPreparing";
+        }
         break;
     case NEBULA_SETTINGS_STATUS_LANGUAGE_RESTART:
         pStatusId = "SettingsLanguageRestart";
@@ -6193,9 +6249,10 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         mQuestionBody->mTranslate = Vec3f(0.0f, 0.0f, 0.0f);
         const f32 panelWidth = cQuestionWidth;
         const bool bar = isFirstBootBusy(rView.status_number);
+        const bool readout = progressReadoutShown(rView, bar);
         mProgressTrack->SetVisible(bar);
         mProgressFill->SetVisible(bar);
-        const f32 barBlock = bar ? cBarGap + cSliderHeight : 0.0f;
+        const f32 barBlock = progressBarBlock(bar, readout);
         const f32 height = mQuestionInk + cQuestionMargin * 2.0f + barBlock + (mChoiceCount > 0 ? cQuestionMargin + cButtonHeight : cQuestionMargin);
         const f32 answersFootY =
             mChoiceCount > 0 ? -height * 0.5f + cQuestionMargin + cButtonHeight * 0.5f : -height * 0.5f + cQuestionMargin;
@@ -6214,6 +6271,9 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
             const f32 fill = barWidth * percent > cSliderHeight ? barWidth * percent : cSliderHeight;
             shape(mProgressTrack, 0.0f, barY, barWidth, cSliderHeight, cSliderHeight * 0.5f);
             shape(mProgressFill, -barWidth * 0.5f + fill * 0.5f, barY, fill, cSliderHeight, cSliderHeight * 0.5f);
+            placeProgressReadout(mProgressReadout, readout ? rView.progress_readout : nullptr, panelWidth, barY);
+        } else if (mProgressReadout != nullptr) {
+            mProgressReadout->SetVisible(false);
         }
         f32 needs[ChoiceNum];
         const f32 answersRoom = cQuestionMargin * 2.0f + cButtonGap * static_cast< f32 >(mChoiceCount > 0 ? mChoiceCount - 1 : 0);
@@ -6364,6 +6424,8 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         // The send asked from the results window: its question and screens in the window's place, at its size.
         const bool inResults = isSendScreen(rView.status) && (rView.status_number & NEBULA_BENCHMARK_FROM_RESULTS) != 0;
         const bool bar = isDownloading(rView.status);
+        const bool readout = progressReadoutShown(rView, bar);
+        const f32 barBlock = progressBarBlock(bar, readout);
         // The benchmark's questions: as wide and as tall as fillLongQuestion measured them, inside the menu's window.
         const f32 widest = mPanelWidth - cLicenseInset * 2.0f;
         const f32 tallest = mPanelHeight - cLicenseInset * 2.0f;
@@ -6404,7 +6466,7 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
         // A screen without answers (the send under way) has its text on the window's middle.
         const f32 textY = joycon               ? top - picture - gap - mQuestionInk * 0.5f
                           : mChoiceCount == 0 ? 0.0f
-                          : bar               ? roomMiddle + (cBarGap + cSliderHeight) * 0.5f
+                          : bar               ? roomMiddle + barBlock * 0.5f
                                                : (height * 0.5f + answersY + cButtonHeight * 0.5f) * 0.5f;
         if (hdr) {
             placeHdr(rView, panelWidth, height);
@@ -6441,6 +6503,9 @@ void NebulaSettingsScreen::place(const NebulaSettingsView& rView) {
             const f32 fill = barWidth * percent > cSliderHeight ? barWidth * percent : cSliderHeight;
             shape(mProgressTrack, 0.0f, barY, barWidth, cSliderHeight, cSliderHeight * 0.5f);
             shape(mProgressFill, -barWidth * 0.5f + fill * 0.5f, barY, fill, cSliderHeight, cSliderHeight * 0.5f);
+            placeProgressReadout(mProgressReadout, readout ? rView.progress_readout : nullptr, panelWidth, barY);
+        } else if (mProgressReadout != nullptr) {
+            mProgressReadout->SetVisible(false);
         }
         f32 widths[ChoiceNum];
         (void)NebulaSettingsLayout::share(needs, mChoiceCount, panelWidth - answersRoom, widths);
@@ -7232,7 +7297,7 @@ public:
     NebulaBenchmarkScreen()
         : LayoutActor("NebulaBenchmark", true), mBuilt(false), mRoot(nullptr), mWindow(nullptr), mShadow(nullptr),
           mPanel(nullptr), mName(nullptr), mRate(nullptr), mStep(nullptr), mPart(nullptr), mTrack(nullptr), mFill(nullptr),
-          mStop(nullptr), mShown(0.0f), mFrame(0),
+          mProgressReadout(nullptr), mStop(nullptr), mShown(0.0f), mFrame(0),
           mScreenWidth(0.0f), mScreenHeight(0.0f), mStopRow(0.0f), mHave(false), mGraph(nullptr), mTimeName(nullptr),
           mTimeValue(nullptr), mBudgetName(nullptr), mTimesAge(0) {
         memset(mListNames, 0, sizeof(mListNames));
@@ -7314,6 +7379,17 @@ public:
         const f32 drawn = fill > cRunBarHeight ? fill : cRunBarHeight;
         shape(mFill, rBar.mLeft + drawn * 0.5f, rBar.mTop - rBar.mHeight * 0.5f, drawn, rBar.mHeight, rBar.mHeight * 0.5f);
         mFill->SetVisible(fill > 0.5f);
+        if (pState->progress_readout[0] != 0) {
+            MR::Text16 text;
+            const u32 utf8Room = MR::utf8ToText16(nullptr, pState->progress_readout);
+            MR::utf8ToText16(text.grow(0, utf8Room), pState->progress_readout);
+            setText(mProgressReadout, text.c_str());
+            mProgressReadout->SetVisible(true);
+            const f32 y = rBar.bottom() + NebulaRunPanel::cRowGap * 0.5f + cRunSmallSize * cCapHeight * 0.5f;
+            mProgressReadout->mTranslate = Vec3f(0.0f, textCentre(y, cRunSmallSize), 0.0f);
+        } else {
+            mProgressReadout->SetVisible(false);
+        }
         mRoot->SetAlpha(clamp(static_cast< f32 >(mFrame) / cRunAppearFrames, 0.0f, 1.0f));
         calcAnim();
     }
@@ -7352,6 +7428,7 @@ private:
         mPart = makeText(mKits, mWindow, "BrPart", 48);
         mTrack = makeWindow(mKits, mWindow, "BrTrack");
         mFill = makeWindow(mKits, mWindow, "BrFill");
+        mProgressReadout = makeText(mKits, mWindow, "BrProgRead", 48);
         mStop = makeText(mKits, mWindow, "BrStop", 48);
         mGraph = mWindow->GetLayout()->NewPane< RunGraphPane >();
         mGraph->SetName("BrGraph");
@@ -7387,7 +7464,8 @@ private:
             setTextStyle(mPartValues[i], cRunSmallSize, ink().mText, ink().mText, 5);
         }
         if (mName == nullptr || mRate == nullptr || mStep == nullptr || mPart == nullptr || mTrack == nullptr ||
-            mFill == nullptr || mStop == nullptr || !makeKeyCap(mKits, mWindow, &mKey, "BrKey", cRunLineSize)) {
+            mFill == nullptr || mProgressReadout == nullptr || mStop == nullptr ||
+            !makeKeyCap(mKits, mWindow, &mKey, "BrKey", cRunLineSize)) {
             return false;
         }
         setTextStyle(mName, cRunTitleSize, ink().mText, ink().mText, 3);
@@ -7395,6 +7473,7 @@ private:
         setTextStyle(mStep, cRunLineSize, ink().mSubText, ink().mSubText, 3);
         setTextStyle(mPart, cRunLineSize, ink().mSubText, ink().mSubText, 5);
         setTextStyle(mStop, cRunLineSize, ink().mSubText, ink().mSubText, 3);
+        setTextStyle(mProgressReadout, cRunSmallSize, ink().mSubText, ink().mSubText, 5);
         paint(mTrack, cRunTrack, cRunTrack);
         paint(mFill, cRunFill, cRunFill);
         setInfluencedAlphaRecursive(mRoot, 0);
@@ -7597,6 +7676,7 @@ private:
     TextBox* mPart;
     Window* mTrack;
     Window* mFill;
+    TextBox* mProgressReadout;
     TextBox* mStop;
     KeyCap mKey;
     f32 mShown;  // the progress the bar shows, 0 to 1, never going back
