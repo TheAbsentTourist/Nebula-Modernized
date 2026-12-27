@@ -12,6 +12,12 @@ inline constexpr float kBottomSlotAzimuthRad = kPi * 0.5f;
 
 // Elevated far file-select camera and flat ring layout (single source for runtime tests and game code).
 inline constexpr float kRingPlaneRadius = 6900.0f;
+// Closest the save-file ring may contract toward AstroCore while the wheel chases a far-ahead unwrapped target or spins quickly.
+inline constexpr float kRingPlaneMinRadius = 5750.0f;
+// |target - animated| (slots) at which inward pull reaches the minimum radius floor.
+inline constexpr float kRingSpinFullPullChaseSlots = 1.5f;
+// Per-frame |Δanimated_focus| (slots) that also counts as full pull (rapid animation restarts / high wheel speed).
+inline constexpr float kRingSpinFullPullDeltaSlots = 0.14f;
 inline constexpr float kFarCameraEyeX = 0.0f;
 inline constexpr float kFarCameraEyeY = 9500.0f;
 inline constexpr float kFarCameraEyeZ = 16500.0f;
@@ -110,6 +116,29 @@ inline float normalize_animated_focus(float animated_focus, int slot_count) noex
 // Deprecated name: same as animation_end_focus_shortest.
 inline int animation_end_focus_animated(float animated_focus, int to_slot, int slot_count) noexcept {
     return round_to_int(animation_end_focus_shortest(animated_focus, to_slot, slot_count));
+}
+
+// How far the wheel is ahead of the eased animated focus while directional input keeps adding unwrapped spins.
+inline float ring_focus_chase_abs(float animated_focus, float target_focus_unwrapped) noexcept {
+    return std::fabs(target_focus_unwrapped - animated_focus);
+}
+
+// Spin load in [0, 1] from chase distance and the latest animated-focus step (whichever is stronger).
+inline float ring_spin_pull01(float animated_focus, float target_focus_unwrapped, float previous_animated_focus) noexcept {
+    const float chase = ring_focus_chase_abs(animated_focus, target_focus_unwrapped);
+    const float delta = std::fabs(animated_focus - previous_animated_focus);
+    const float from_chase = chase / kRingSpinFullPullChaseSlots;
+    const float from_delta = delta / kRingSpinFullPullDeltaSlots;
+    const float load = from_chase > from_delta ? from_chase : from_delta;
+    return load < 1.0f ? load : 1.0f;
+}
+
+// Placement radius after inward pull; never below kRingPlaneMinRadius (comfortable clearance around the center star).
+inline float ring_placement_radius(float animated_focus, float target_focus_unwrapped, float previous_animated_focus) noexcept {
+    const float pull = ring_spin_pull01(animated_focus, target_focus_unwrapped, previous_animated_focus);
+    const float span = kRingPlaneRadius - kRingPlaneMinRadius;
+    const float radius = kRingPlaneRadius - pull * span;
+    return radius < kRingPlaneMinRadius ? kRingPlaneMinRadius : radius;
 }
 
 // Flat horizontal ring in the XZ plane (equal X/Z scale — a true circle, not an ellipse).

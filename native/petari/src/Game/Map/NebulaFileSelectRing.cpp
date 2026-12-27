@@ -24,13 +24,13 @@ namespace {
     using galaxy::file_select_ring::rotation_ease;
     using galaxy::file_select_ring::slot_azimuth_rad;
 
-    const f32 cItemPosRadius = galaxy::file_select_ring::kRingPlaneRadius;
     const f32 cStarHeight = 0.0f;
     const s32 cRotateAnimSteps = NebulaFrameClock::stepsOfSeconds(1) / 2;
 
     struct RingState {
         NebulaFileSelectCenterStar* mCenterStar = nullptr;
         f32 mAnimatedFocus = 0.0f;
+        f32 mPrevAnimatedFocus = 0.0f;
         f32 mTargetFocusUnwrapped = 0.0f;
         f32 mAnimStartFocus = 0.0f;
         f32 mAnimEndFocus = 0.0f;
@@ -41,8 +41,8 @@ namespace {
     RingState sRing;
     bool sFarRingItemFacing = false;
 
-    void applyFlatRingPlacement(Vec3f& rPosition, f32 azimuthRad, f32 verticalOffset) {
-        galaxy::file_select_ring::ring_plane_position(cItemPosRadius, azimuthRad, rPosition.x, rPosition.z);
+    void applyFlatRingPlacement(Vec3f& rPosition, f32 planeRadius, f32 azimuthRad, f32 verticalOffset) {
+        galaxy::file_select_ring::ring_plane_position(planeRadius, azimuthRad, rPosition.x, rPosition.z);
         rPosition.y = verticalOffset;
     }
 
@@ -115,6 +115,7 @@ namespace {
         }
         const f32 resting = static_cast< f32 >(slotIndex);
         sRing.mAnimatedFocus = resting;
+        sRing.mPrevAnimatedFocus = resting;
         sRing.mTargetFocusUnwrapped = resting;
         sRing.mAnimating = false;
         sRing.mAnimStepsLeft = 0;
@@ -144,6 +145,7 @@ void destroyCenterStar(FileSelector* /*pSelector*/) {
 
 void onAppear(FileSelector* pSelector) {
     sRing.mAnimatedFocus = 0.0f;
+    sRing.mPrevAnimatedFocus = 0.0f;
     sRing.mTargetFocusUnwrapped = 0.0f;
     sRing.mAnimating = false;
     sRing.mAnimStepsLeft = 0;
@@ -198,14 +200,17 @@ void layoutItemPositions(FileSelector* pSelector, f32 verticalOffset) {
     }
     syncCenterStarHeight(pSelector, verticalOffset);
     syncCenterStarObservatoryStage(pSelector);
+    const f32 planeRadius = galaxy::file_select_ring::ring_placement_radius(sRing.mAnimatedFocus, sRing.mTargetFocusUnwrapped,
+                                                                              sRing.mPrevAnimatedFocus);
     for (int i = 0; i < pSelector->mItems->getObjNum(); i++) {
         if (pSelector->mSelectedItem != nullptr && pSelector->mSelectedItem == pSelector->mItems->getActor(i)) {
             continue;
         }
         const f32 azimuth = slot_azimuth_rad(i, sRing.mAnimatedFocus, kSlotCount);
         Vec3f& rPosition = pSelector->mItemPositions[i];
-        ::applyFlatRingPlacement(rPosition, azimuth, verticalOffset);
+        ::applyFlatRingPlacement(rPosition, planeRadius, azimuth, verticalOffset);
     }
+    sRing.mPrevAnimatedFocus = sRing.mAnimatedFocus;
 }
 
 void syncCenterStarObservatoryStage(FileSelector* pSelector) {
