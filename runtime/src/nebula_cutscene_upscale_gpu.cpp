@@ -25,15 +25,6 @@ using Microsoft::WRL::ComPtr;
 namespace galaxy::cutscene_upscale::local_gpu {
 namespace {
 
-struct CbData {
-    std::uint32_t luma_size[4];
-    std::uint32_t chroma_size[4];
-    std::uint32_t output_size[4];
-    float chroma_siting[2];
-    std::uint32_t anti_ringing;
-    std::uint32_t pad[3];
-};
-
 void log_d3d11_failure(const char* step, const HRESULT hr) noexcept {
     if (FAILED(hr)) {
         std::fprintf(stderr, "[cutscene_upscale] d3d11 %s failed HRESULT=0x%08lX\n", step,
@@ -154,10 +145,11 @@ bool Backend::open(const bool force_cpu) noexcept {
             continue;
         }
         D3D11_BUFFER_DESC cbd{};
-        cbd.ByteWidth = sizeof(CbData);
+        cbd.ByteWidth = cutscene_upscale_cb_byte_width();
         cbd.Usage = D3D11_USAGE_DYNAMIC;
         cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        cbd.MiscFlags = 0u;
         const HRESULT buffer_hr = win_->device->CreateBuffer(&cbd, nullptr, &win_->constants);
         if (FAILED(buffer_hr)) {
             log_d3d11_failure("CreateBuffer(constants)", buffer_hr);
@@ -266,7 +258,7 @@ bool Backend::upscale_rgb(const UpscaleRgbRequest& request) noexcept {
         log_d3d11_failure("Map(constants)", map_cb_hr);
         return false;
     }
-    auto* cb = static_cast<CbData*>(mapped.pData);
+    auto* cb = static_cast<CutsceneUpscaleCbData*>(mapped.pData);
     cb->luma_size[0] = request.width;
     cb->luma_size[1] = request.height;
     cb->chroma_size[0] = chroma_w;

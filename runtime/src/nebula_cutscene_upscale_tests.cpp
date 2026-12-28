@@ -1,10 +1,12 @@
 #include "galaxy/nebula_cutscene_upscale.h"
+#include "galaxy/nebula_cutscene_upscale_gpu.h"
 #include "galaxy/nebula_cutscene_upscale_policy.h"
 #include "galaxy/render/movie_playback.h"
 #include "galaxy/render/movie_upscale.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -63,6 +65,14 @@ int main() {
     ok &= expect(local_upscale_frame_worker_count(12u) == 11u, "frame workers leave one core headroom");
     ok &= expect(local_upscale_frame_worker_count(2u) == 2u, "dual-core frame workers");
     ok &= expect(local_upscale_frame_worker_count(1u) == 1u, "single-core frame workers");
+
+    using galaxy::cutscene_upscale::local_gpu::CutsceneUpscaleCbData;
+    using galaxy::cutscene_upscale::local_gpu::cutscene_upscale_cb_byte_width;
+    ok &= expect(cutscene_upscale_cb_byte_width() != 0u, "cb byte width non-zero");
+    ok &= expect(cutscene_upscale_cb_byte_width() % 16u == 0u, "cb byte width 16-byte aligned");
+    ok &= expect(cutscene_upscale_cb_byte_width() == sizeof(CutsceneUpscaleCbData), "cb byte width matches struct");
+    ok &= expect(offsetof(CutsceneUpscaleCbData, chroma_siting) == 48u, "cb chroma_siting offset matches hlsl");
+    ok &= expect(offsetof(CutsceneUpscaleCbData, anti_ringing) == 56u, "cb anti_ringing offset matches hlsl");
 
     const std::vector<std::uint8_t> movie = galaxy::cutscene_upscale::test::cooked_jpeg_nmov(8u);
     std::atomic<bool> cancel{false};
