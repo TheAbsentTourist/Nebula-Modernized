@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Game/System/GameDataPlayerStatus.hpp"
+#include "Game/System/NebulaHost.hpp"
 #include "Game/System/NebulaModernizedSave.hpp"
 #include "Game/System/SaveBytes.hpp"
 
