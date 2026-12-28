@@ -228,6 +228,9 @@ private:
     void render_oscillator(VoiceState& state, const NebulaVoice& voice, float* out);
     void apply_fir(VoiceState& state, const NebulaVoice& voice, float* samples);
     void apply_iir(VoiceState& state, const NebulaVoice& voice, float* samples);
+    // A voice IIR in direct form; coefficients outside the stability triangle or non-finite pass the signal through.
+    [[nodiscard]] static bool voice_iir_ok(const Biquad& f) noexcept;
+    [[nodiscard]] static Biquad pass_through_iir() noexcept;
     // The coefficients for the game's IIR `key` at the output rate.
     [[nodiscard]] Biquad make_iir(const std::array<float, 4>& key) const noexcept;
     void apply_category(VoiceState& state, const NebulaVoice& voice, float* samples);
