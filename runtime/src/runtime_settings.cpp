@@ -419,6 +419,7 @@ SeqlockBox<RuntimeScalarSettings> s_scalar;
         .show_fps = settings.show_fps,
         .orbit_camera = settings.orbit_camera,
         .modernized_movement = settings.modernized_movement,
+        .modernized_save = settings.modernized_save,
         .hud = settings.hud,
         .access = settings.access,
     };

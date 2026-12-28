@@ -1,5 +1,6 @@
 #include "Game/System/GameDataPlayerStatus.hpp"
 #include "Game/System/GameRules.hpp"
+#include "Game/System/NebulaModernizedSave.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/System/SaveBytes.hpp"
 
@@ -27,7 +28,7 @@ const char* GameDataPlayerStatus::getRecordName() const {
 }
 
 // The record: the story's progress, the stocked star bits and the lives, u32 each. The lives are read back as
-// mPlayerLeftSupply; the lives start again on every load.
+// mPlayerLeftSupply; mPlayerLeft starts again on every load unless preserve lives is on.
 void GameDataPlayerStatus::writeRecord(SaveWriter& rWriter) const {
     rWriter.writeU32(mStoryProgress);
     rWriter.writeU32(mStockedStarPiece);
@@ -44,7 +45,8 @@ ChunkRead GameDataPlayerStatus::readRecord(SaveReader& rReader) {
     }
     mStoryProgress = storyProgress;
     mPlayerLeftSupply = static_cast< u16 >(playerLeft);
-    mPlayerLeft = ::cStartingPlayerLeft;
+    mPlayerLeft = NebulaModernizedSave::preserveLivesOnLoad() ? NebulaModernizedSave::clampedLivesFromRecord(playerLeft)
+                                                              : static_cast< u16 >(::cStartingPlayerLeft);
     return ChunkRead::Ok;
 }
 

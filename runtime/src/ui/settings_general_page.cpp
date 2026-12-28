@@ -306,6 +306,17 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
         rows.push_back(settings_subheading("QUALITY OF LIFE"));
+        const auto save_toggle = [&draft_runtime](bool ModernizedSaveSettings::*field) {
+            return [&draft_runtime, field](RenderConfig&, int delta) {
+                if (delta == 0) return;
+                draft_runtime.modernized_save.*field = !(draft_runtime.modernized_save.*field);
+            };
+        };
+        const auto& save = draft_runtime.modernized_save;
+        rows.push_back({"AUTOSAVE AFTER STARS", save.skip_star_save_confirm ? std::string("ON") : std::string("OFF"),
+                        save_toggle(&ModernizedSaveSettings::skip_star_save_confirm)});
+        rows.push_back({"PRESERVE LIVES", save.preserve_lives ? std::string("ON") : std::string("OFF"),
+                        save_toggle(&ModernizedSaveSettings::preserve_lives)});
         static constexpr const char* kCutsceneUpscale[] = {"OFF", "SHADER SHARPEN", "LOCAL 2X"};
         const CutsceneUpscale cutscene_mode = draft_runtime.modernized_cutscene.upscale;
         rows.push_back({"CUTSCENE UPSCALE",

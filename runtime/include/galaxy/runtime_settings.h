@@ -140,6 +140,13 @@ struct ModernizedCutsceneSettings {
     friend bool operator==(const ModernizedCutsceneSettings&, const ModernizedCutsceneSettings&) = default;
 };
 
+struct ModernizedSaveSettings {
+    bool skip_star_save_confirm = false;
+    bool preserve_lives = false;
+
+    friend bool operator==(const ModernizedSaveSettings&, const ModernizedSaveSettings&) = default;
+};
+
 struct ModernizedMovementSettings {
     bool hip_drop_jump = true;
     bool quick_turnaround = true;
@@ -218,6 +225,7 @@ struct RuntimeSettings {
     OrbitCameraSettings orbit_camera{};
     SteamControllerSettings steam_controller{};
     ModernizedMovementSettings modernized_movement{};
+    ModernizedSaveSettings modernized_save{};
     ModernizedCutsceneSettings modernized_cutscene{};
     // User-facing diagnostics (runtime_settings.ini debug_mode); not launch_args().dev_mode.
     bool debug_mode = false;
@@ -345,6 +353,7 @@ struct RuntimeScalarSettings {
     ShowFps show_fps = ShowFps::Off;
     OrbitCameraSettings orbit_camera{};
     ModernizedMovementSettings modernized_movement{};
+    ModernizedSaveSettings modernized_save{};
     HudSettings hud{};
     AccessSettings access{};
 

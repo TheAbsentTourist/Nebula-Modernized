@@ -152,6 +152,10 @@ int main() {
         row(rows, "DISCORD STATUS").change(render, 1);
         check(runtime.discord_status, "status action");
         check(!has_subheading(rows, "MOVEMENT"), "movement toggles sit directly under modernized controls");
+        check(row(rows, "AUTOSAVE AFTER STARS").value == "OFF", "autosave after stars default off");
+        check(row(rows, "PRESERVE LIVES").value == "OFF", "preserve lives default off");
+        row(rows, "AUTOSAVE AFTER STARS").change(render, 1);
+        check(runtime.modernized_save.skip_star_save_confirm, "autosave after stars toggles on");
         check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
         check(row(rows, "STAR BIT PICKUP RADIUS").value == "150%", "star bit pickup radius default");
         row(rows, "STAR BIT PICKUP RADIUS").change(render, 1);

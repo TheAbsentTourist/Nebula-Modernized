@@ -4910,6 +4910,18 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 150u;
 #endif
+    case NEBULA_OPTION_SAVE_SKIP_STAR_CONFIRM:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().modernized_save.skip_star_save_confirm ? 1u : 0u;
+#else
+        return 0u;
+#endif
+    case NEBULA_OPTION_SAVE_PRESERVE_LIVES:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().modernized_save.preserve_lives ? 1u : 0u;
+#else
+        return 0u;
+#endif
     case NEBULA_OPTION_POINTER_REST_PRESENT_MILLI:
 #if defined(NEBULA_HOST_RENDERER)
         return galaxy::host::live_pointer_rest_present_milli();

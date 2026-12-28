@@ -315,6 +315,9 @@ target_compile_definitions(native_save_records_tests PRIVATE
     NEBULA_SAVE_V4_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/save-v4/Nebula.sav"
     NEBULA_CONSOLE_WII_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/console-saves/Wii.GameData.sav"
     NEBULA_CONSOLE_SWITCH_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/console-saves/Switch.GameData.sav")
+native_test(native_modernized_save_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/modernized_save_tests.cpp"
+    "${game_src}/System/GameDataPlayerStatus.cpp" "${game_src}/System/NebulaModernizedSave.cpp"
+    "${game_src}/Util/MathUtil.cpp" "${game_src}/System/SaveBytes.cpp")
 # The record's tilt in the game's terms: the drivers' lean through the Star Ball's own steering, and a pointer's
 # measures (P-282; the host's tilt.cpp, header only besides).
 native_test(native_star_ball_tilt_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/star_ball_tilt_tests.cpp"
