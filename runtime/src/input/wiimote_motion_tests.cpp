@@ -113,6 +113,32 @@ int main() {
     pointer.add(back);
     const auto kept = pointer.read(Section::None, frame);
     expect(kept.pointer_on && kept.pointer_x == 0.25f, "a short loss keeps the pointer");
+    // Reports that arrive in bunches (Bluetooth on Linux) leave some frames without one: those frames keep the
+    // pointer as it was, on or off; only reports change it.
+    Motion bunched;
+    for (int i = 0; i < 6; ++i) {
+        auto input = at_rest();
+        input.pointer_on = true;
+        bunched.add(input);
+        (void)bunched.read(Section::None, frame);
+    }
+    bool stayed_on = true;
+    for (int i = 0; i < 3; ++i) {
+        stayed_on = bunched.read(Section::None, frame).pointer_on && stayed_on;
+    }
+    expect(stayed_on, "frames without a report keep the pointer on");
+    // Reports that stop (flat batteries, out of range) take the pointer away within a quarter second.
+    bool went_off = false;
+    for (int i = 0; i < 20; ++i) {
+        went_off = !bunched.read(Section::None, frame).pointer_on;
+    }
+    expect(went_off, "reports that stop turn the pointer off");
+    Motion idle;
+    bool stayed_off = true;
+    for (int i = 0; i < 10; ++i) {
+        stayed_off = !idle.read(Section::None, frame).pointer_on && stayed_off;
+    }
+    expect(stayed_off, "frames without a report do not turn the pointer on");
     expect(!kept.has_roll && !kept.has_distance, "the pointer's measures are its newest report's");
     back.has_roll = back.has_distance = true;
     back.roll_x = 0.6f;
