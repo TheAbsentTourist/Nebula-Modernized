@@ -361,6 +361,7 @@ unit/game	native_run_graph_tests
 unit/game	native_run_parts_tests
 unit/game	native_save_faults_tests
 unit/game	native_save_records_tests
+unit/game	native_modernized_save_tests
 unit/game	native_scene_point_ray_tests
 unit/game	native_screen_counts_tests
 unit/game	native_screen_lens_tests

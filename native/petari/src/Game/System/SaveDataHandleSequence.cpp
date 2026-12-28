@@ -1,4 +1,5 @@
 #include "Game/System/SaveDataHandleSequence.hpp"
+#include "Game/System/NebulaModernizedSave.hpp"
 #include "Game/System/LumaSave.hpp"
 #include <nebula_format.h>
 #include <nebula_module.h>
@@ -278,7 +279,8 @@ void SaveDataHandleSequence::exeNoOperation() {
 }
 
 void SaveDataHandleSequence::exeSaveConfirm() {
-    if (mIsNoSaveMode) {
+    const bool autoConfirm = mIsNoSaveMode || (NebulaModernizedSave::skipStarSaveConfirm() && !mIsSaveAndQuitMsg);
+    if (autoConfirm) {
         mWorkUserFile->setCreated();
         mWorkUserFile->updateLastModified();
         setNerve(GET_NERVE_ANON(SaveDataHandleSequenceSave));

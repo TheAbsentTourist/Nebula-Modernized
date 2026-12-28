@@ -100,6 +100,8 @@ movement.faster_hip_drop	runtime	modernized_movement.faster_hip_drop	bool	0|1	1	
 movement.snappier_movement	runtime	modernized_movement.snappier_movement	bool	0|1	1	General	MovementSnappier	now	-	y	y	-	Snappier movement
 movement.spin_circle	runtime	modernized_movement.spin_circle	bool	0|1	1	General	MovementSpinCircle	now	-	y	y	-	Circle movement to spin
 movement.star_bit_pickup_radius_percent	runtime	modernized_movement.star_bit_pickup_radius_percent	unsigned	50-300	150	General	MovementStarBitRadius	now	-	y	y	-	Star bit pickup radius
+save.skip_star_save_confirm	runtime	modernized_save.skip_star_save_confirm	bool	0|1	0	General	SaveSkipStarConfirm	now	-	y	y	-	Autosave after stars
+save.preserve_lives	runtime	modernized_save.preserve_lives	bool	0|1	0	General	SavePreserveLives	now	-	y	y	-	Preserve lives
 audio_master_gain	runtime	audio.master	float	0..2/0.0500000007	1	Audio	AudioMaster	now	-	y	y	the engine accepts up to 4 in a file	Master
 audio_music_gain	runtime	audio.music	float	0..2/0.0500000007	1	Audio	AudioMusic	now	-	y	y	-	Music
 audio_sfx_gain	runtime	audio.sfx	float	0..2/0.0500000007	1	Audio	AudioSfx	now	-	y	y	-	Sound effects

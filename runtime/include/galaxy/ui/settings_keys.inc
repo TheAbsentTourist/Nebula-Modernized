@@ -162,6 +162,8 @@ SETTING_RUNTIME(MovementFasterHipDrop, modernized_movement.faster_hip_drop, "mov
 SETTING_RUNTIME(MovementSnappier, modernized_movement.snappier_movement, "movement.snappier_movement", Bool(), General, MovementSnappier, Now, "-yy", "Snappier movement", "")
 SETTING_RUNTIME(MovementSpinCircle, modernized_movement.spin_circle, "movement.spin_circle", Bool(), General, MovementSpinCircle, Now, "-yy", "Circle movement to spin", "")
 SETTING_RUNTIME(MovementStarBitRadius, modernized_movement.star_bit_pickup_radius_percent, "movement.star_bit_pickup_radius_percent", Whole(50u, 300u, 1u), General, MovementStarBitRadius, Now, "-yy", "Star bit pickup radius", "")
+SETTING_RUNTIME(SaveSkipStarConfirm, modernized_save.skip_star_save_confirm, "save.skip_star_save_confirm", Bool(), General, SaveSkipStarConfirm, Now, "-yy", "Autosave after stars", "")
+SETTING_RUNTIME(SavePreserveLives, modernized_save.preserve_lives, "save.preserve_lives", Bool(), General, SavePreserveLives, Now, "-yy", "Preserve lives", "")
 SETTING_RUNTIME(AudioMaster, audio.master, "audio_master_gain", Gain(), Audio, AudioMaster, Now, "-yy", "Master", "the engine accepts up to 4 in a file")
 SETTING_RUNTIME(AudioMusic, audio.music, "audio_music_gain", Gain(), Audio, AudioMusic, Now, "-yy", "Music", "")
 SETTING_RUNTIME(AudioSfx, audio.sfx, "audio_sfx_gain", Gain(), Audio, AudioSfx, Now, "-yy", "Sound effects", "")

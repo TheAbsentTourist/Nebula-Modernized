@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 191u
+#define NEBULA_GAME_API_VERSION 192u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -552,6 +552,10 @@ enum {
     NEBULA_OPTION_MOVEMENT_STAR_BIT_PICKUP_RADIUS_PERCENT,
     /* Controller idle rest-hide visual strength, x1000 (0..1000). Full strength when rest-hide is off. */
     NEBULA_OPTION_POINTER_REST_PRESENT_MILLI,
+    /* Save (Nebula-Modernized): 1 skips the Yes/No prompt on star/story saves; pause-menu and quit saves still ask. */
+    NEBULA_OPTION_SAVE_SKIP_STAR_CONFIRM,
+    /* Save: 1 keeps Mario's life count from the file on load instead of resetting to a full stock. */
+    NEBULA_OPTION_SAVE_PRESERVE_LIVES,
 };
 
 /* NEBULA_OPTION_HUD's shapes: the corner displays at the picture's edges, or as far apart as on a 16:9 or 21:9 picture. */
