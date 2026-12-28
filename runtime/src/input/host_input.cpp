@@ -1365,7 +1365,8 @@ galaxy::input::PlayerInput build_live_input(
     if (keyboard_levels.key(VK_XBUTTON1)) keyboard_levels.mouse |= 1u << 3u;
     if (keyboard_levels.key(VK_XBUTTON2)) keyboard_levels.mouse |= 1u << 4u;
     // IN3: player 2's mouse is out of player 1's controls.
-    const bool host_menu = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
+    const bool host_menu =
+        galaxy::preview_input_rec::settings_overlay_holds_controls() || galaxy::render::home_menu_visible();
     if (mouse_for_co_star) keyboard_levels.mouse = 0u;
     const bool allow_absolute_pointer =
         (host_window_input_enabled || given.mouse) && use_keyboard && !mouse_for_co_star &&
@@ -1383,11 +1384,9 @@ galaxy::input::PlayerInput build_live_input(
     frame.allow_absolute_pointer = allow_absolute_pointer;
     frame.drop_injected = drop_injected;
     frame.context = play_context;
-    const bool settings_overlay = galaxy::render::native_settings_overlay_visible() && !galaxy::preview_input_rec::gameplay_input_active();
-    frame.host_menu = settings_overlay || galaxy::render::home_menu_visible();
+    frame.host_menu = host_menu;
     frame.star_pointer_mode = star_pointer_mode;
-frame.host_menu = host_menu;
-frame.tilt_section = tilt_section;
+    frame.tilt_section = tilt_section;
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused, given.given ? &given.pointer : nullptr);
     auto result = engine.sample(frame, host);

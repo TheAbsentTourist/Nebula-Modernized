@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/preview_input_rec_run.h"
 
+#include "galaxy/render_api.h"
 #include "galaxy/atomic_file.h"
 #include "galaxy/benchmark_cover.h"
 #include "galaxy/input_bindings.h"
@@ -245,6 +246,10 @@ bool gameplay_input_active() noexcept {
     }
     const std::lock_guard<std::mutex> lock(g_mutex);
     return g_state.phase == Phase::Position || g_state.phase == Phase::CapturePose || g_state.phase == Phase::Record;
+}
+
+bool settings_overlay_holds_controls() noexcept {
+    return galaxy::render::native_settings_overlay_visible() && !gameplay_input_active();
 }
 
 bool overlay_offers_save() noexcept {

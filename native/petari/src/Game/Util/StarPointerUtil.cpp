@@ -168,9 +168,14 @@ namespace MR {
     }
 
     void onStarPointerSceneOut() {
-        ::getStarPointerLayout(PLAYER_1)->forceEndCommandStream();
-        ::getStarPointerLayout(PLAYER_2)->forceEndCommandStream();
-        ::getStarPointerDirector()->invalidate();
+        StarPointerDirector* const director = StarPointerFunction::getStarPointerDirector();
+        if (director != nullptr && director->mStarPointerLayouts != nullptr) {
+            director->getStarPointerLayout(PLAYER_1)->forceEndCommandStream();
+            director->getStarPointerLayout(PLAYER_2)->forceEndCommandStream();
+        }
+        if (director != nullptr) {
+            director->invalidate();
+        }
         setStarPointerModeBase();
         PlayerInputFunction::getInputRumble(PLAYER_1)->stop();
         PlayerInputFunction::getInputRumble(PLAYER_2)->stop();

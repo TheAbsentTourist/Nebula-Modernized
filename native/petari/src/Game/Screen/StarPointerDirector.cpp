@@ -4,6 +4,7 @@
 #include "Game/Screen/StarPointerController.hpp"
 #include "Game/Screen/StarPointerGuidance.hpp"
 #include "Game/Screen/StarPointerLayout.hpp"
+#include "Game/Scene/SceneObjHolder.hpp"
 #include "Game/System/GameSystem.hpp"
 #include "Game/System/GameSystemObjHolder.hpp"
 #include "Game/System/NebulaInput.hpp"
@@ -109,7 +110,7 @@ void StarPointerDirector::startStarPointerNozzle() {
 }
 
 void StarPointerDirector::setGameSceneCameraMtx() {
-    if (mIsUpdateTransHolder) {
+    if (mIsUpdateTransHolder && MR::isExistSceneObj(SceneObj_CameraContext)) {
         mTransHolder->mViewMtx.setInline(MR::getCameraViewMtx());
         mTransHolder->mProjMtx.setInline(MR::getCameraProjectionMtx());
         mTransHolder->mFovy = MR::getRenderFovy();

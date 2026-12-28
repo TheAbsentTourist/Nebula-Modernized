@@ -182,7 +182,8 @@ void StarPointerOnOffController::requestOverlayMode(void* /*pRequester*/, StarPo
 }
 
 void StarPointerOnOffController::updateMode() {
-    if (::getStarPointerLayout(PLAYER_1) == nullptr) {
+    StarPointerDirector* const director = ::getStarPointerDirector();
+    if (director == nullptr || director->mStarPointerLayouts == nullptr) {
         return;
     }
 

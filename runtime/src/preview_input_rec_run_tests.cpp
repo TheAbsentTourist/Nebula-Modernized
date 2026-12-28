@@ -48,8 +48,13 @@ int main() {
     ok &= expect(galaxy::preview_input_rec::running(), "running after start");
     ok &= expect(!galaxy::preview_input_rec::start(options), "second start rejected");
 
+    galaxy::preview_input_rec::testing::testing_set_phase(Phase::Arrive);
+    ok &= expect(!galaxy::preview_input_rec::gameplay_input_active(), "arrive phase holds gameplay input");
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Position);
     ok &= expect(galaxy::preview_input_rec::testing::current_phase() == Phase::Position, "position phase");
+    ok &= expect(galaxy::preview_input_rec::gameplay_input_active(), "position phase allows gameplay input");
+    ok &= expect(!galaxy::preview_input_rec::settings_overlay_holds_controls(),
+                 "settings HUD visible must not block gameplay during positioning");
     ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 0, "hud status position");
     ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "overlay can begin in position");
     ok &= expect(!galaxy::preview_input_rec::overlay_offers_save(), "overlay save only while recording");
