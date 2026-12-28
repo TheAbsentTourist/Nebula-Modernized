@@ -7,6 +7,23 @@
 
 namespace galaxy::cutscene_upscale::local_gpu {
 
+// Matches cutscene_upscale_cs.hlsl `cbuffer Constants` (16-byte HLSL registers).
+struct CutsceneUpscaleCbData {
+    std::uint32_t luma_size[4]{};
+    std::uint32_t chroma_size[4]{};
+    std::uint32_t output_size[4]{};
+    float chroma_siting[2]{};
+    std::uint32_t anti_ringing = 0u;
+    std::uint32_t pad[5]{};  // uint3 tail + cbuffer 16-byte rounding (80 bytes total)
+};
+static_assert(sizeof(CutsceneUpscaleCbData) % 16u == 0u,
+              "D3D11 constant buffer ByteWidth must be a multiple of 16");
+static_assert(sizeof(CutsceneUpscaleCbData) == 80u, "cutscene upscale cbuffer is five 16-byte registers");
+
+[[nodiscard]] constexpr std::uint32_t cutscene_upscale_cb_byte_width() noexcept {
+    return static_cast<std::uint32_t>(sizeof(CutsceneUpscaleCbData));
+}
+
 struct UpscaleRgbRequest {
     const std::uint8_t* y_plane = nullptr;
     const std::uint8_t* u_plane = nullptr;
