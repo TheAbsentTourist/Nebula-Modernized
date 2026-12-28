@@ -33,4 +33,13 @@ inline constexpr std::uint64_t kLocalUpscaleMinDedicatedVramBytes = 2ull * 1024u
     return dedicated_bytes <= kNegligibleDedicated && shared_bytes >= dedicated_bytes * 8ull;
 }
 
+// Decode / encode frame workers (GPU Lanczos dispatch is serialized on the D3D11 immediate context).
+[[nodiscard]] constexpr unsigned local_upscale_frame_worker_count(const unsigned hardware_threads) noexcept {
+    unsigned count = hardware_threads;
+    if (count > 2u) {
+        count -= 1u;
+    }
+    return count < 1u ? 1u : count;
+}
+
 }  // namespace galaxy::cutscene_upscale

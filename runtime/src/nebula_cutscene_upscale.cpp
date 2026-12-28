@@ -133,11 +133,8 @@ struct FrameJob {
 };
 
 [[nodiscard]] unsigned worker_threads() noexcept {
-    unsigned count = std::thread::hardware_concurrency();
-    if (count > 2u) {
-        count -= 1u;
-    }
-    return std::max(1u, count);
+    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    return local_upscale_frame_worker_count(hw);
 }
 
 bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vector<std::uint8_t>& out, const std::atomic<bool>& cancel,
@@ -157,6 +154,9 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
     const render::MovieLanczosTables tables = render::build_movie_lanczos_tables(constants);
     const bool anti = constants.anti_ringing != 0u;
     const bool use_gpu = gpu != nullptr && gpu->active();
+
+    std::atomic<std::uint32_t> gpu_frames{0u};
+    std::atomic<std::uint32_t> cpu_fallback_frames{0u};
 
     std::vector<FrameJob> results(index.frames);
     std::atomic<std::uint32_t> next_job{0u};
@@ -203,6 +203,7 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
                 request.out_height = out_h;
                 request.rgb_out = &rgb;
                 if (!gpu->upscale_rgb(request)) {
+                    cpu_fallback_frames.fetch_add(1u, std::memory_order_relaxed);
                     std::vector<float> y_plane(y.size());
                     std::vector<float> cb_plane(u.size());
                     std::vector<float> cr_plane(v.size());
@@ -212,6 +213,8 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
                         cr_plane[i] = v[i] / 255.0f;
                     }
                     fill_rgb_cpu(constants, tables, y_plane, cb_plane, cr_plane, out_w, out_h, rgb, anti);
+                } else {
+                    gpu_frames.fetch_add(1u, std::memory_order_relaxed);
                 }
             } else {
                 std::vector<float> y_plane(y.size());
@@ -285,6 +288,12 @@ bool upscale_movie_nmov(const std::uint8_t* data, std::uint64_t size, std::vecto
     }
     if (cancel.load(std::memory_order_relaxed) || written_frames != index.frames) {
         return false;
+    }
+    if (use_gpu && cpu_fallback_frames.load(std::memory_order_relaxed) != 0u) {
+        std::fprintf(stderr,
+                     "[cutscene_upscale] d3d11 compute used on %u/%u frames; %u fell back to cpu (see HRESULT lines above)\n",
+                     gpu_frames.load(std::memory_order_relaxed), index.frames,
+                     cpu_fallback_frames.load(std::memory_order_relaxed));
     }
     out = writer.finish(index.frame_rate, out_w, out_h, 1u, 0u);
     return true;
@@ -498,9 +507,13 @@ void run_local_job(const std::filesystem::path& pak_path, const std::filesystem:
     local_gpu::Backend gpu;
     const bool gpu_ok = gpu.open();
     const unsigned threads = worker_threads();
-    std::fprintf(stderr, "[cutscene_upscale] backend=%s threads=%u movies=%zu frames=%llu\n",
-                 gpu_ok ? gpu.adapter_name().c_str() : "cpu", threads, works.size(),
+    std::fprintf(stderr,
+                 "[cutscene_upscale] backend=%s threads=%u (parallel decode/encode%s) movies=%zu frames=%llu\n",
+                 gpu_ok ? "d3d11-compute" : "cpu", threads, gpu_ok ? ", serialized gpu dispatch" : "", works.size(),
                  static_cast<unsigned long long>(total_frames));
+    if (gpu_ok) {
+        std::fprintf(stderr, "[cutscene_upscale] gpu adapter=\"%s\"\n", gpu.adapter_name().c_str());
+    }
 
     std::uint64_t done_frames = 0;
     bool cancelled = false;

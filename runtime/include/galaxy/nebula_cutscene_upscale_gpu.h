@@ -29,6 +29,7 @@ public:
     void close() noexcept;
 
     // 2x Lanczos-3 SDR8 RGB; false leaves `rgb_out` unchanged and callers should use the CPU path.
+    // Thread-safe: concurrent calls serialize on the D3D11 immediate context.
     [[nodiscard]] bool upscale_rgb(const UpscaleRgbRequest& request) noexcept;
 
 private:

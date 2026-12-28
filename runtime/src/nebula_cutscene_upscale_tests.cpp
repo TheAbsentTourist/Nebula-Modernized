@@ -43,6 +43,7 @@ int main() {
 
     using galaxy::cutscene_upscale::LocalUpscaleAdapterInfo;
     using galaxy::cutscene_upscale::adapter_looks_unified_memory;
+    using galaxy::cutscene_upscale::local_upscale_frame_worker_count;
     using galaxy::cutscene_upscale::local_upscale_prefers_gpu;
     LocalUpscaleAdapterInfo discrete{};
     discrete.dedicated_video_bytes = 8ull * 1024ull * 1024ull * 1024ull;
@@ -59,6 +60,9 @@ int main() {
     ok &= expect(!local_upscale_prefers_gpu(low), "low vram falls back");
     ok &= expect(adapter_looks_unified_memory(128ull * 1024ull * 1024ull, 16ull * 1024ull * 1024ull * 1024ull),
                  "integrated memory heuristic");
+    ok &= expect(local_upscale_frame_worker_count(12u) == 11u, "frame workers leave one core headroom");
+    ok &= expect(local_upscale_frame_worker_count(2u) == 2u, "dual-core frame workers");
+    ok &= expect(local_upscale_frame_worker_count(1u) == 1u, "single-core frame workers");
 
     const std::vector<std::uint8_t> movie = galaxy::cutscene_upscale::test::cooked_jpeg_nmov(8u);
     std::atomic<bool> cancel{false};
