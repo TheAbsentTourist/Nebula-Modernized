@@ -184,14 +184,14 @@ int main() {
     galaxy::load_runtime_settings_from_file();
     passed &= expect(galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent == 50u,
                      "movement.star_bit_pickup_radius_percent clamps low");
-    passed &= !galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
-                   !galaxy::get_runtime_settings().modernized_save.preserve_lives,
-               "save QoL toggles default off");
+    passed &= expect(!galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
+                         !galaxy::get_runtime_settings().modernized_save.preserve_lives,
+                     "save QoL toggles default off");
     write_text(settings_path, "save.skip_star_save_confirm=1\nsave.preserve_lives=1\ncontrols_version=2\n");
     galaxy::load_runtime_settings_from_file();
-    passed &= galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
-              galaxy::get_runtime_settings().modernized_save.preserve_lives,
-              "save QoL toggles load from file");
+    passed &= expect(galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
+                         galaxy::get_runtime_settings().modernized_save.preserve_lives,
+                     "save QoL toggles load from file");
     galaxy::set_background_muted(true);
     passed &= expect(galaxy::background_muted(), "background mute set");
     galaxy::set_background_muted(false);
