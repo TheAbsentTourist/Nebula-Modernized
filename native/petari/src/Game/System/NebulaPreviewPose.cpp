@@ -2,6 +2,7 @@
 #include "Game/System/NebulaPreviewPose.hpp"
 
 #include "Game/Player/MarioAccess.hpp"
+#include "Game/Scene/SceneObjHolder.hpp"
 #include "Game/System/NebulaHost.hpp"
 #include "Game/Util/CameraUtil.hpp"
 #include "Game/Util/PlayerUtil.hpp"
