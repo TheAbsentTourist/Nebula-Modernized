@@ -23,6 +23,7 @@
 #include "galaxy/native_input.h"
 #include "galaxy/platform_time.h"
 #include "galaxy/pointer_control.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/tilt.h"
 
@@ -614,7 +615,8 @@ in::PlayerInput native_game_input(std::uint64_t frame, std::int32_t star_pointer
     }
     // 1P gamepad + 2P mouse (co_star_mouse_sdl.h): in co-star mode with one controller, a mouse is player 2's, out of
     // player 1's pointer and bindings, as on Windows; never while a Nebula menu is open, and never a finger.
-    const bool host_menu = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
+    const bool host_menu =
+        galaxy::preview_input_rec::settings_overlay_holds_controls() || galaxy::render::home_menu_visible();
     const controls::CoStarRoute co_star_route =
         controls::take_co_star(std::span<controls::LivePad>(pads.data(), pad_count), newest,
                                sdl::co_star_mouse_offer(mouse_pointer, host_menu,

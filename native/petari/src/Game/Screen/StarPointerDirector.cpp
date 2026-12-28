@@ -109,7 +109,7 @@ void StarPointerDirector::startStarPointerNozzle() {
 }
 
 void StarPointerDirector::setGameSceneCameraMtx() {
-    if (mIsUpdateTransHolder) {
+    if (mIsUpdateTransHolder && MR::isExistSceneObj(SceneObj_CameraContext)) {
         mTransHolder->mViewMtx.setInline(MR::getCameraViewMtx());
         mTransHolder->mProjMtx.setInline(MR::getCameraProjectionMtx());
         mTransHolder->mFovy = MR::getRenderFovy();

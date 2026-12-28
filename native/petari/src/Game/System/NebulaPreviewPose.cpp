@@ -21,6 +21,10 @@ bool player_ready() {
     return MarioAccess::getPlayerActor() != nullptr;
 }
 
+bool camera_ready() {
+    return MR::isExistSceneObj(SceneObj_CameraContext);
+}
+
 void release_camera() {
     if (!g_preview_camera_started) {
         return;
@@ -80,7 +84,7 @@ void apply_pose(const NebulaPreviewScenePose& pose) {
 
 void read_pose(NebulaPreviewScenePose& pose) {
     std::memset(&pose, 0, sizeof(pose));
-    if (!player_ready()) {
+    if (!player_ready() || !camera_ready()) {
         return;
     }
     if (Vec3f* const pos = MR::getPlayerPos(); pos != nullptr) {

@@ -31,6 +31,8 @@ void note_play(bool play) noexcept;
 
 // While true, gameplay sticks/buttons/look reach the scene (settings overlay may stay visible).
 [[nodiscard]] bool gameplay_input_active() noexcept;
+// Settings HUD open for loading/positioning before gameplay; false while positioning or recording in the Observatory.
+[[nodiscard]] bool settings_overlay_holds_controls() noexcept;
 // Overlay Close offers Save (true) during input capture, Skip (false) while loading/positioning.
 [[nodiscard]] bool overlay_offers_save() noexcept;
 // Position phase: the player may confirm to start input script capture (controller A / keyboard).
