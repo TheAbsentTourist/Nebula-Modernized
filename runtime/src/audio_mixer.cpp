@@ -14,6 +14,13 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+[[nodiscard]] float finite_or_zero(float v) noexcept { return std::isfinite(v) ? v : 0.0f; }
+
+// Every delay sample kept: finite and not a denormal tail (audio_dsp.h kDenormalFloor).
+[[nodiscard]] float flush_filter_state(float v) noexcept {
+    return std::isfinite(v) && std::fabs(v) >= kDenormalFloor ? v : 0.0f;
+}
+
 // The surround matrix and the center's -3 dB: kUnit, kFold, kMatrix, kCenterGain (speaker_law.h).
 
 // Placed, with rear speakers: the panner's rear effect sends into the rear echo lines at the power the matrix gives them
@@ -771,6 +778,16 @@ void AudioMixer::apply_fir(VoiceState& state, const NebulaVoice& voice, float* s
     run_fir(state.fir, state.fir_history, samples, samples_, fir_scratch_);
 }
 
+bool AudioMixer::voice_iir_ok(const Biquad& f) noexcept {
+    if (f.through) {
+        return true;
+    }
+    const BiquadCoefficients c{f.b0, f.b1, f.b2, -f.a1, -f.a2};
+    return biquad_stable(c);
+}
+
+AudioMixer::Biquad AudioMixer::pass_through_iir() noexcept { return {}; }
+
 // IIR: y[n] = c0 x[n] + c1 x[n-1] + c2 y[n-1] + c3 y[n-2] at 32 kHz, carried to the output rate through the analog
 // filter both rates' bilinear transforms share (exact at DC, the same shape with the top octave compressed). AD2: the
 // output stays float (the console's filter saturated at 16 bits; the output's true-peak limiter, audio_limiter.h, keeps
@@ -789,7 +806,7 @@ AudioMixer::Biquad AudioMixer::make_iir(const std::array<float, 4>& key) const n
         f.a1 = -c.a1;
         f.a2 = -c.a2;
         f.through = false;
-        return f;
+        return voice_iir_ok(f) ? f : pass_through_iir();
     }
     // z^-1 at 32 kHz = (A + B q) / (B + A q), q = z^-1 at the output rate.
     const double r = static_cast<double>(rate_) / kAuthoredRate;
@@ -809,7 +826,7 @@ AudioMixer::Biquad AudioMixer::make_iir(const std::array<float, 4>& key) const n
     f.a1 = static_cast<float>(-d1 / d0);
     f.a2 = static_cast<float>(-d2 / d0);
     f.through = false;
-    return f;
+    return voice_iir_ok(f) ? f : pass_through_iir();
 }
 
 void AudioMixer::apply_iir(VoiceState& state, const NebulaVoice& voice, float* samples) {
@@ -868,6 +885,7 @@ void AudioMixer::apply_iir(VoiceState& state, const NebulaVoice& voice, float* s
     // One sample through `f`. A filter that ran away (a non-finite output) starts again from silence; a tail decayed
     // below any audible level is zero, so the feedback never runs on denormals.
     const auto run = [this](Biquad& f, float x) noexcept {
+        x = finite_or_zero(x);
         float y = x;
         if (!f.through) {
             y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 + f.a1 * f.y1 + f.a2 * f.y2;
@@ -875,14 +893,14 @@ void AudioMixer::apply_iir(VoiceState& state, const NebulaVoice& voice, float* s
                 f.x1 = f.x2 = f.y1 = f.y2 = 0.0f;
                 y = 0.0f;
                 filter_restarts_.fetch_add(1u, std::memory_order_relaxed);
-            } else if (std::fabs(y) < 1e-25f) {
+            } else if (std::fabs(y) < kDenormalFloor) {
                 y = 0.0f;
             }
         }
-        f.x2 = f.x1;
-        f.x1 = x;
-        f.y2 = f.y1;
-        f.y1 = y;
+        f.x2 = flush_filter_state(f.x1);
+        f.x1 = flush_filter_state(x);
+        f.y2 = flush_filter_state(f.y1);
+        f.y1 = flush_filter_state(y);
         return y;
     };
     for (std::uint32_t i = 0; i < samples_; ++i) {
