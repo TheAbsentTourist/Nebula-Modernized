@@ -473,6 +473,9 @@ std::atomic<bool> s_settings_drawn_by_game{false};
 bool s_settings_leave_asking = false;
 galaxy::ui::SettingsPopupChoice s_status_popup_choice;
 
+void show_controls_message(std::string message);
+void apply_live_mods();
+
 namespace {
 struct PreviewErasePending {
     std::string key;

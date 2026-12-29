@@ -473,7 +473,7 @@ add_custom_command(OUTPUT "${galaxy_utility_shader_dir}/utility_shaders_dxbc.h"
 # Mods' pictures (PNG, JPEG, DDS, WebP) are strangers' files. One build of what opens them serves every renderer, with the
 # host's guards: its header (picture_codecs.h) names no GPU type, and a header that does is refused (NEBULA_GPU_NONE, gpu_api.h).
 add_library(galaxy_picture_codecs STATIC runtime/src/render/texture_pack_codecs.cpp
-    runtime/src/render/texture_pack_cache.cpp runtime/src/render/texture_pack_dds.cpp)
+    runtime/src/render/texture_pack_cache.cpp)
 target_compile_definitions(galaxy_picture_codecs PRIVATE NEBULA_GPU_NONE=1)
 target_link_libraries(galaxy_picture_codecs PUBLIC galaxy_runtime_abi PRIVATE nebula_webpdec galaxy_atomic_file)
 galaxy_host_options(galaxy_picture_codecs)
