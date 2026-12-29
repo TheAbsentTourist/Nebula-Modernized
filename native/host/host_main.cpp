@@ -134,6 +134,7 @@
 #endif
 #include "galaxy/render_api.h"
 #include "galaxy/ui/native_settings_row_bridge.h"
+#include "galaxy/ui/preview_recording_presence.h"
 #include "galaxy/progress_eta_tracks.h"
 #include "galaxy/native_audio.h"
 #include "galaxy/game_paths.h"
@@ -3276,6 +3277,7 @@ struct SettingsRowContent {
     uint16_t slider_at = 0;
     std::string mii;
     std::shared_ptr<const galaxy::render::NativeSettingsPicture> thumb;
+    uint16_t button_recorded_mask = 0;
     bool operator==(const SettingsRowContent&) const = default;
 };
 
@@ -3428,6 +3430,7 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
         out.flags = galaxy::ui::native_settings_view_row_host_flags(row);
         out.slider_steps = static_cast<uint16_t>(row.slider_steps);
         out.slider_at = static_cast<uint16_t>(row.slider_at);
+        out.button_recorded_mask = row.button_recorded_mask;
         if (row.mod_list != 0u && row.mod_list <= 2u && !row.heading) ++next.mod_list_count[row.mod_list - 1u];
     }
     next.selected = static_cast<uint32_t>(selected);
@@ -3463,7 +3466,8 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
             held.rows.push_back(NebulaSettingsRow{row.label.c_str(), row.value.c_str(), row.flags, row.slider_steps, row.slider_at, row.mii.c_str(),
                                                    row.thumb != nullptr ? row.thumb->rgba.data() : nullptr,
                                                    static_cast<uint16_t>(row.thumb != nullptr ? row.thumb->width : 0u),
-                                                   static_cast<uint16_t>(row.thumb != nullptr ? row.thumb->height : 0u)});
+                                                   static_cast<uint16_t>(row.thumb != nullptr ? row.thumb->height : 0u),
+                                                   row.button_recorded_mask});
         }
     }
     const SettingsContent& content = held.content;
@@ -6277,6 +6281,9 @@ bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::Clip
     options.target = target;
     options.ended = [](bool saved) {
         log_line("host:", saved ? "setting preview clip saved" : "setting preview recording stopped");
+        if (saved) {
+            galaxy::ui::preview_recording_presence::invalidate_all();
+        }
         galaxy::ui::preview_input_recorder_menu::close();
     };
     if (!galaxy::preview_input_rec::start(options)) {

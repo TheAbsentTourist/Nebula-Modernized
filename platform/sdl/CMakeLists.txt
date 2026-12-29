@@ -131,6 +131,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/ui/settings_audio_page.cpp
     ${rt}/ui/settings_graphics_page.cpp
     ${rt}/ui/setting_previews.cpp
+    ${rt}/ui/preview_recording_presence.cpp
     ${rt}/ui/preview_recorder.cpp
     ${rt}/ui/preview_recorder_menu.cpp
     ${rt}/ui/first_boot_menu.cpp

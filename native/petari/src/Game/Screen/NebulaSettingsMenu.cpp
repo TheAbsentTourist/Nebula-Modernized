@@ -650,6 +650,7 @@ namespace {
         MR::GrowBuffer< char16_t > mWord;
         f32 mWordWidth;  // its word's width, as its button's text measures it
         bool mOff;
+        bool mRecorded;  // a saved preview exists for this button (OFF/ON on preview rows)
         f32 mX;
         f32 mWidth;
     };
@@ -1553,6 +1554,7 @@ namespace {
             pRows[i].thumb = rFrom.rows[i].thumb;  // the host's, kept for as long as the game
             pRows[i].thumb_width = rFrom.rows[i].thumb_width;
             pRows[i].thumb_height = rFrom.rows[i].thumb_height;
+            pRows[i].button_recorded_mask = rFrom.rows[i].button_recorded_mask;
         }
         help = putText(&pAt, rFrom.help);
         status_text = putText(&pAt, rFrom.status_text);
@@ -1609,8 +1611,8 @@ namespace {
     // Two rows of the host's view that look alike.
     bool isSameRow(const NebulaSettingsRow& rA, const NebulaSettingsRow& rB) {
         return rA.flags == rB.flags && rA.slider_steps == rB.slider_steps && rA.slider_at == rB.slider_at &&
-               MR::isEqualString(rA.label, rB.label) && MR::isEqualString(rA.value, rB.value) &&
-               isSameText(rA.mii, rB.mii) && rA.thumb == rB.thumb;
+               rA.button_recorded_mask == rB.button_recorded_mask && MR::isEqualString(rA.label, rB.label) &&
+               MR::isEqualString(rA.value, rB.value) && isSameText(rA.mii, rB.mii) && rA.thumb == rB.thumb;
     }
 
     // The page's row `row` (counted from its first), or null past its last.
@@ -1813,7 +1815,8 @@ private:
     RowChip* useRowChip(s32 row, s32 button, u32 version, const char16_t* pWord);
     bool rowChipWanted(const NebulaSettingsView& rView, const RowChip& rPooled) const;
     void placeChip(Chip& rChip, f32 x, f32 y, f32 width, f32 height, bool focused);
-    void placeRowBox(RowChip& rPooled, f32 x, f32 y, f32 width, f32 height, f32 radius, bool focused, bool off);
+    void placeRowBox(RowChip& rPooled, f32 x, f32 y, f32 width, f32 height, f32 radius, bool focused, bool off,
+                     bool recorded = false);
     void placeThumb(RowChip& rPooled, const GameTexture* pTexture, f32 side);
     // An RGBA8 picture within width x height on the pooled box, its middle `up` above the box's; hidden for none.
     void placePicture(RowChip& rPooled, Picture*& rpPicture, Ui::TexMap& rMap, const u8* pImage, u32 wide, u32 tall,
@@ -3247,6 +3250,7 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         }
         if (hasButtons(&rData)) {
             // Their words, '|' between them, each as a value in the played language ('-' before one: unavailable).
+            s32 buttonIndex = 0;
             const char* pWord = rData.value;
             while (*pWord != 0) {
                 const char* pEnd = strchr(pWord, '|');
@@ -3259,6 +3263,9 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
                 MR::Text16 translated;
                 translateLine(translated, word.c_str(), false);
                 addWord(translated, off);
+                RowButton& rButton = rRow.mButtons[rRow.mButtonCount - 1];
+                rButton.mRecorded = !off && (rData.button_recorded_mask & (1u << static_cast< u32 >(buttonIndex))) != 0u;
+                ++buttonIndex;
                 pWord = pEnd != nullptr ? pEnd + 1 : pWord + length;
             }
             continue;
@@ -5937,7 +5944,8 @@ s32 NebulaSettingsScreen::getButtons(NebulaScreenshotToast::Box* pBoxes, s32 mos
 
 // A row's own button `width` x `height` centred on (x, y): a box with the rows' corners over its darker edge (a knob:
 // round). Focused, it grows a little, its face whitens and its ring darkens; unavailable, it is grey.
-void NebulaSettingsScreen::placeRowBox(RowChip& rPooled, f32 x, f32 y, f32 width, f32 height, f32 radius, bool focused, bool off) {
+void NebulaSettingsScreen::placeRowBox(RowChip& rPooled, f32 x, f32 y, f32 width, f32 height, f32 radius, bool focused, bool off,
+                                       bool recorded) {
     Chip& rChip = rPooled.mChip;
     rChip.mFocusLevel += ((focused ? 1.0f : 0.0f) - rChip.mFocusLevel) * 0.35f;
     rChip.mX = x;
@@ -5949,8 +5957,10 @@ void NebulaSettingsScreen::placeRowBox(RowChip& rPooled, f32 x, f32 y, f32 width
     shape(rPooled.mEdge, 0.0f, -cEdgeDrop, width, height, radius);
     shape(rPooled.mFace, 0.0f, 0.0f, width, height, radius);
     rPooled.mEdge->SetVisible(!off);
-    paint(rPooled.mFace, off ? cRowButtonOff : mix(cRowButtonFill, cRowButtonLit, rChip.mFocusLevel),
-          off ? cFrameRing : mix(cRowButtonRing, ink().mHighlightRing, rChip.mFocusLevel));
+    const u32 baseFill = recorded ? cRowButtonRecordedFill : cRowButtonFill;
+    const u32 baseRing = recorded ? ink().mAccent : cRowButtonRing;
+    paint(rPooled.mFace, off ? cRowButtonOff : mix(baseFill, cRowButtonLit, rChip.mFocusLevel),
+          off ? cFrameRing : mix(baseRing, ink().mHighlightRing, rChip.mFocusLevel));
 }
 
 // A button's art for `width`, its key and word centred together on it; it grows and shines under the pointer.
@@ -6439,7 +6449,8 @@ void NebulaSettingsScreen::placeRowButtons(const NebulaSettingsView& rView) {
                                   !mPointerMode) ||
                                  (row == mHoverRow && b == mHoverRowButton) || waits;
             const bool off = rRow.mButtons[b].mOff;
-            placeRowBox(rPooled, x, y, width, mRowButton, cRowButtonRadius, focused && !off, off);
+            const bool recorded = rRow.mButtons[b].mRecorded;
+            placeRowBox(rPooled, x, y, width, mRowButton, cRowButtonRadius, focused && !off, off, recorded);
             if (key) {
                 rChip.mRoot->mTranslate.x -= NebulaRowButtons::stepBack(width, rChip.mRoot->mScale.x);
             }

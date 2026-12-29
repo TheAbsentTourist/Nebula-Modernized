@@ -3,10 +3,13 @@
 #pragma once
 
 #include "galaxy/render_api.h"
+#include "galaxy/ui/preview_recording_presence.h"
 #include "galaxy/ui/settings_model.h"
 #include <nebula_game_api.h>
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace galaxy::render {
 struct NativeSettingsViewRow;
@@ -74,6 +77,34 @@ inline std::string native_settings_row_button_value(const SettingsRow& row) {
     return value;
 }
 
+// Bit i matches buttons[i] when the row is a preview recording control (key preview:<setting_key>).
+inline std::uint16_t native_settings_row_button_recorded_mask(const SettingsRow& row) {
+    constexpr std::string_view kPreviewPrefix = "preview:";
+    if (row.key.size() <= kPreviewPrefix.size() || row.key.compare(0, kPreviewPrefix.size(), kPreviewPrefix) != 0) {
+        return 0u;
+    }
+    const std::string_view setting_key(std::string_view(row.key).substr(kPreviewPrefix.size()));
+    std::uint16_t mask = 0u;
+    for (std::size_t i = 0; i < row.buttons.size(); ++i) {
+        const std::string& word = row.buttons[i];
+        if (word == "ERASE" || word == "YES" || word == "NO") {
+            continue;
+        }
+        std::string_view state;
+        if (word == "OFF") {
+            state = "off";
+        } else if (word == "ON") {
+            state = "on";
+        } else {
+            continue;
+        }
+        if (preview_recording_presence::variant_exists(setting_key, state)) {
+            mask = static_cast<std::uint16_t>(mask | (1u << i));
+        }
+    }
+    return mask;
+}
+
 // Fill one NativeSettingsViewRow from a settings page row (general, graphics, …).
 inline void native_settings_view_row_from_settings_row(render::NativeSettingsViewRow& shown, const SettingsRow& row) {
     shown.label = row.label;
@@ -94,6 +125,7 @@ inline void native_settings_view_row_from_settings_row(render::NativeSettingsVie
     if (row.waiting) {
         shown.value = "PRESS AN INPUT";
     }
+    shown.button_recorded_mask = native_settings_row_button_recorded_mask(row);
 }
 
 // Host-side NEBULA_SETTINGS_ROW_* flags from a view row (svc_settings_view).
@@ -174,5 +206,26 @@ static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModResetAsk) =
               "settings status ModResetAsk");
 static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModColor) == NEBULA_SETTINGS_STATUS_MOD_COLOR,
               "settings status ModColor");
+
+static_assert(offsetof(NebulaSettingsRow, label) == 0u, "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, value) == sizeof(const char*), "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, flags) == 2u * sizeof(const char*), "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, slider_steps) == 2u * sizeof(const char*) + sizeof(std::uint32_t),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, slider_at) == offsetof(NebulaSettingsRow, slider_steps) + sizeof(std::uint16_t),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, mii) == offsetof(NebulaSettingsRow, slider_at) + sizeof(std::uint16_t),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, thumb) == offsetof(NebulaSettingsRow, mii) + sizeof(const char*),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, thumb_width) == offsetof(NebulaSettingsRow, thumb) + sizeof(const uint8_t*),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, thumb_height) == offsetof(NebulaSettingsRow, thumb_width) + sizeof(std::uint16_t),
+              "NebulaSettingsRow layout");
+static_assert(offsetof(NebulaSettingsRow, button_recorded_mask) ==
+                  offsetof(NebulaSettingsRow, thumb_height) + sizeof(std::uint16_t),
+              "NebulaSettingsRow layout");
+static_assert(sizeof(NebulaSettingsRow) == (offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(std::uint16_t) + alignof(NebulaSettingsRow) - 1u) / alignof(NebulaSettingsRow) * alignof(NebulaSettingsRow),
+              "NebulaSettingsRow size");
 
 }  // namespace galaxy::ui
