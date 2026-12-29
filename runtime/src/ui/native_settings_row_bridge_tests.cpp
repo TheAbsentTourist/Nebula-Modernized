@@ -25,6 +25,7 @@ using galaxy::ui::SettingsRow;
 using galaxy::ui::general_page;
 using galaxy::ui::native_settings_row_button_recorded_mask;
 using galaxy::ui::native_settings_row_button_value;
+using galaxy::ui::button_row;
 using galaxy::ui::native_settings_row_is_button_row;
 using galaxy::ui::native_settings_view_row_from_settings_row;
 using galaxy::ui::native_settings_view_row_host_flags;
