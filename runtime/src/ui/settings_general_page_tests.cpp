@@ -482,6 +482,7 @@ int main() {
                 auto& script_row = input_script_row(rows, label);
                 check(static_cast<bool>(script_row.press), "input script row has press handler");
                 check(script_row.help.data() != nullptr, "input script help string is not null");
+                check(script_row.key.rfind("preview:", 0) == 0u, "preview row key names setting");
             }
             host.recorded_setting_key.clear();
             input_script_row(rows, "QUICK TURNAROUND").press(render, 1u);

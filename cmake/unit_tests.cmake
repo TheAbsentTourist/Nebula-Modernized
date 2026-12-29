@@ -379,6 +379,8 @@ galaxy_test(galaxy_colour_assist_tests SOURCES ${rt}/render/colour_assist_tests.
 galaxy_test(galaxy_spin_hold_tests SOURCES ${rt}/input/spin_hold_tests.cpp)
 galaxy_test(galaxy_settings_general_page_tests SOURCES ${rt}/ui/settings_general_page_tests.cpp
     ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp)
+galaxy_test(galaxy_native_settings_row_bridge_tests SOURCES ${rt}/ui/native_settings_row_bridge_tests.cpp
+    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_display_page_tests SOURCES ${rt}/ui/settings_display_page_tests.cpp
     ${rt}/ui/settings_display_page.cpp ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_advanced_page_tests SOURCES ${rt}/ui/settings_advanced_page_tests.cpp

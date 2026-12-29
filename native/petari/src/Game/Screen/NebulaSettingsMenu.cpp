@@ -3177,9 +3177,11 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         const s32 place = modOn ? onPlace : 0;
         const bool shown = i < static_cast< s32 >(rView.total_rows);
         rRow.mRoot->SetVisible(shown);
-        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list).
+        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
+        // now marks the row as having buttons but this slot never laid them out (e.g. a debug-only row appearing).
+        const bool hostButtons = hasButtons(&rView.rows[i]);
         if (!shown || (samePage && rRow.mOnPlace == place && i < static_cast< s32 >(pShown->total_rows) &&
-                       isSameRow(rView.rows[i], pShown->rows[i]))) {
+                       isSameRow(rView.rows[i], pShown->rows[i]) && !(hostButtons && rRow.mButtonCount == 0))) {
             continue;
         }
         const NebulaSettingsRow& rData = rView.rows[i];

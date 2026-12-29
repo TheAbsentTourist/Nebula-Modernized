@@ -409,7 +409,7 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                 const GeneralPageState page = host.query(draft_runtime);
                 const bool confirming = page.preview_erase_confirm_key == off_target.setting_key;
                 if (confirming) {
-                    return button_row(
+                    SettingsRow row = button_row(
                         title, {"YES", "NO"},
                         [&host](RenderConfig&, unsigned button) {
                             if (button == 0u) {
@@ -419,8 +419,10 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                             }
                         },
                         {});
+                    row.key = std::string("preview:") + key;
+                    return row;
                 }
-                return button_row(
+                SettingsRow row = button_row(
                     title, {"OFF", "ON", "ERASE"},
                     [&host, key, off_target, on_target, field](RenderConfig&, unsigned button) {
                         if (button == 0u) {
@@ -433,6 +435,8 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         }
                     },
                     {});
+                row.key = std::string("preview:") + key;
+                return row;
             };
             rows.push_back(settings_subheading("PREVIEW RECORDING"));
             rows.push_back(input_row("QUICK TURNAROUND", "movement.quick_turnaround", &ModernizedMovementSettings::quick_turnaround));

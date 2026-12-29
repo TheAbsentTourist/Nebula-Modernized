@@ -102,6 +102,7 @@
 #include "galaxy/ui/upscaler_start.h"
 #include "galaxy/ui/settings_access_page.h"
 #include "galaxy/ui/settings_general_page.h"
+#include "galaxy/ui/native_settings_row_bridge.h"
 #include "galaxy/ui/menu_keys.h"
 #include "galaxy/ui/settings_diff.h"
 #include "galaxy/ui/controls_settings_layout.h"
@@ -9906,11 +9907,22 @@ bool choose_native_settings_row(const std::string& label) {
     const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
     if (!s_native_settings_visible.load(std::memory_order_relaxed) || !settings_page_tab(tab)) return false;
     const std::vector<ui::SettingsRow> page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
-    for (std::size_t row = 0u; row < page.size(); ++row) {
-        if (page[row].heading || page[row].label != label) continue;
+    const auto select = [&](const std::size_t row) {
         end_controls_capture();
         s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
         s_native_settings_row.store(static_cast<unsigned>(row), std::memory_order_relaxed);
+    };
+    // Movement toggles and debug preview rows share labels: pick the preview row (buttons + press).
+    for (std::size_t row = 0u; row < page.size(); ++row) {
+        if (page[row].heading || page[row].label != label) continue;
+        if (!page[row].buttons.empty() && page[row].press) {
+            select(row);
+            return true;
+        }
+    }
+    for (std::size_t row = 0u; row < page.size(); ++row) {
+        if (page[row].heading || page[row].label != label) continue;
+        select(row);
         return true;
     }
     return false;
@@ -10021,22 +10033,7 @@ NativeSettingsView build_native_settings_view() {
         NativeSettingsViewRow shown;
         shown.changes = true;
         if (page_tab && row < page.size()) {
-            shown.label = page[row].label;
-            shown.value = page[row].value;
-            shown.heading = page[row].heading;
-            shown.changes = static_cast<bool>(page[row].change);
-            shown.label_name = (page[row].names & 1u) != 0u;
-            shown.name = (page[row].names & 2u) != 0u;
-            shown.mod_list = page[row].list;
-            shown.held = page[row].held;
-            shown.shared = page[row].fault;
-            shown.off = page[row].off;
-            shown.swatch = page[row].swatch;
-            shown.mii = page[row].mii;
-            shown.thumb = page[row].thumb;
-            shown.buttons = !page[row].buttons.empty();
-            shown.inputs = page[row].input;
-            if (page[row].waiting) shown.value = "PRESS AN INPUT";
+            native_settings_view_row_from_settings_row(shown, page[row]);
             if (row == view.selected) {
                 view.help = page[row].help;
                 view.help_as_is = (page[row].names & 4u) != 0u;
