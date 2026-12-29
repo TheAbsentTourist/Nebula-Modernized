@@ -10,11 +10,13 @@ tools/release_guard.judge with GitHub's answers made up:
 - a green run that left jobs out (a landing's candidate on gate/**, without Windows and Android) releases nothing, whether
   main's own run failed, still runs or is not there (D-08);
 - a failed question to GitHub refuses, naming it.
-And release.yml: its first job runs the guard, and every package job needs that job.
+And release.yml: only the source check (preflight, which compiles nothing) comes before the job that runs the guard, and every package job
+needs that job.
 Exit 0 when every case holds.
 """
 import json
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -75,16 +77,16 @@ if release_guard is not None:
     check(judge("o/r", "a" * 40, asker("ahead", [("completed", "success"), ("completed", "cancelled")])) is None, "a cancelled run after it changes nothing")
     why = judge("o/r", "a" * 40, asker("ahead", [("completed", "success"), ("completed", "failure")]))
     check(why is not None and "completed/failure" in why, "a newer red run is not hidden by an older green one: %s" % why)
-    check(len(LEFT_OUT) == 5, "the jobs a candidate leaves out: %s" % LEFT_OUT)
+    check(len(LEFT_OUT) == 12, "the jobs a candidate leaves out: %s" % LEFT_OUT)
     candidate = ("completed", "success", "gate/x")
     why = judge("o/r", "a" * 40, asker("identical", [candidate]))
-    check(why is not None and "Windows game modules did not run" in why, "a candidate's green run alone: refused: %s" % why)
+    check(why is not None and "Windows game modules (avx2) did not run" in why, "a candidate's green run alone: refused: %s" % why)
     check(judge("o/r", "a" * 40, asker("identical", [candidate, ("completed", "failure")])) is not None, "a green candidate, main's run failed: refused")
     check(judge("o/r", "a" * 40, asker("identical", [("completed", "failure"), candidate])) is not None, "the same the other way round: refused")
     check(judge("o/r", "a" * 40, asker("identical", [candidate, ("in_progress", None)])) is not None, "a green candidate, main's run unfinished: refused")
     check(judge("o/r", "a" * 40, asker("identical", [candidate, ("completed", "success")])) is None, "a green candidate, main's whole run green: released")
     check(judge("o/r", "a" * 40, asker("identical", [("completed", "success"), candidate])) is None, "the order of the two does not matter")
-    for job, answer in (("Windows game modules", None), ("Linux", "failure"), ("Android (arm64-v8a)", "cancelled"), ("Android start check (x86_64 emulator)", None)):
+    for job, answer in (("Windows game modules (avx2)", None), ("Windows game modules (x86-64-v2)", "failure"), ("Linux", "failure"), ("Android (arm64-v8a)", "cancelled"), ("Android start check (x86_64 emulator)", None)):
         why = judge("o/r", "a" * 40, asker("ahead", green, jobs={job: answer}))
         check(why is not None and job in why, "a job that is %s: refused: %s" % (answer or "not there", why))
     check(judge("o/r", "a" * 40, asker("ahead", green, jobs={"Android start check (x86_64 emulator)": "failure"})) is None, "an advisory job that failed stops nothing")
@@ -98,8 +100,12 @@ if release_guard is not None:
 text = (TREE / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 jobs = text.split("\njobs:\n", 1)[1]
 names = [l[2:-1] for l in jobs.splitlines() if l.startswith("  ") and not l.startswith("   ") and l.endswith(":")]
-check("tools/release_guard.py" in jobs.split("\n  %s:\n" % names[1])[0] if len(names) > 1 else False,
-      "release.yml's first job runs the guard")
+first = jobs.split("\n  release:\n")[1].split("\n  %s:\n" % names[1])[0]
+check(names[0] == "release" and "tools/release_guard.py" in first, "release.yml's first job runs the guard: %s" % names[:2])
+# Before the guard in that job: the source check alone (tools/preflight.py), which builds nothing.
+check(0 <= first.find("tools/preflight.py") < first.find("tools/release_guard.py")
+      and "build" not in "".join(re.findall(r"(?m)^        run: .*$", first.split("tools/release_guard.py")[0])),
+      "the step before the guard is the source check alone")
 for name in names[1:]:
     body = jobs.split("\n  %s:\n" % name, 1)[1]
     needs = next((l for l in body.splitlines() if l.startswith("    needs:")), "")
