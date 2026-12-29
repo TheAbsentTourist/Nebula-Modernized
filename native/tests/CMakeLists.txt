@@ -102,6 +102,7 @@ native_test(native_settings_layout_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/sett
 native_test(native_settings_question_text_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_question_text_tests.cpp")
 target_include_directories(native_settings_question_text_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../petari/include"
     "${CMAKE_CURRENT_LIST_DIR}/../include")
+target_compile_definitions(native_settings_question_text_tests PRIVATE NATIVE_GAME_SRC="${game_src}")
 # The benchmark's run panel: its frame-time line and the bars of a frame's parts (header only).
 native_test(native_run_graph_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/run_graph_tests.cpp")
 # The benchmark results' summary: where its graphs and figures stand on every shape of screen, and what the graphs draw.
