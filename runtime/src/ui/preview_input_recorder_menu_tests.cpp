@@ -62,6 +62,17 @@ int main() {
     galaxy::preview_input_rec::menu_test_stub::set_status(0);
     galaxy::preview_input_rec::menu_test_stub::reset_calls();
     ok &= expect(galaxy::ui::preview_input_recorder_menu::up(), "menu up while session runs");
+    galaxy::render::NativeSettingsView hud{};
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::fill(hud), "fill overlay view");
+    ok &= expect(hud.status == galaxy::render::NativeSettingsStatus::InputRecording, "input recording status");
+    ok &= expect(hud.status_number == 0, "position phase number");
+    ok &= expect(!hud.status_text.empty(), "position status_text for game question");
+    galaxy::preview_input_rec::menu_test_stub::set_status(2);
+    hud = {};
+    ok &= expect(galaxy::ui::preview_input_recorder_menu::fill(hud), "fill capture pose");
+    ok &= expect(hud.status_number == 2, "capture pose phase number");
+    ok &= expect(!hud.status_text.empty(), "capture pose status_text");
+    galaxy::preview_input_rec::menu_test_stub::set_status(0);
     ok &= expect(galaxy::ui::preview_input_recorder_menu::settings_action(galaxy::render::NativeSettingsInput::Apply),
                  "apply routed");
     ok &= expect(galaxy::preview_input_rec::menu_test_stub::begin_calls() == 1u, "apply begins record in position");

@@ -44,6 +44,7 @@
 #include "Game/Screen/NebulaLauncher.hpp"
 #include "Game/Screen/NebulaSettingsLayout.hpp"
 #include "Game/Screen/NebulaSettingsPalette.hpp"
+#include "Game/Screen/NebulaSettingsQuestionText.hpp"
 #include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
@@ -380,6 +381,7 @@ namespace {
          {"SettingsChoiceCancel", nullptr, nullptr},
          {NEBULA_SETTINGS_CLOSE, 0, 0},
          {KeyBack, 0, 0}, QuestionFirstBootCutsceneBusy},
+        // Its text is the live line the host sends in status_text (fillTexts).
         {NEBULA_SETTINGS_STATUS_INPUT_RECORDING, nullptr, nullptr, 2,
          {"RecordingInputRecord", "SettingsChoiceCancel", nullptr},
          {NEBULA_SETTINGS_APPLY, NEBULA_SETTINGS_CLOSE, 0},
@@ -3363,6 +3365,32 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     }
     if (rView.status == NEBULA_SETTINGS_STATUS_HDR_CALIBRATION) {
         fillHdr(rView, rQuestion);
+        return;
+    }
+    if (nebulaSettingsQuestionBodyFromHostText(rView.status)) {
+        setAnchor(mQuestionText, 4);
+        if (rView.status_text != nullptr && rView.status_text[0] != 0) {
+            fromUtf8(text, 0, rView.status_text);
+        } else {
+            text.room(1)[0] = 0;
+        }
+        setTextSize(mQuestionText, cTextSize + 1.0f);
+        setText(mQuestionText, text.c_str());
+        const f32 room = cQuestionWidth - 48.0f;
+        measure(mQuestionText, 4000.0f, &width, &height);
+        if (width > room) {
+            wrapWords(mQuestionText, text.c_str(), room, &width, &height);
+        }
+        f32 size = cTextSize + 1.0f;
+        if (width > room) {
+            size *= clamp(room / width, cLeastScale, 1.0f);
+            setTextSize(mQuestionText, size);
+            measure(mQuestionText, 4000.0f, &width, &height);
+        }
+        mQuestionInk = height - (cCapTop + 1.0f - cBaseline) * size;
+        for (s32 i = 0; i < mChoiceCount; i++) {
+            fillKeyCap(mChoices[i].mKey, rQuestion.mKeys[i], rView.input);
+        }
         return;
     }
     if (rView.status == NEBULA_SETTINGS_STATUS_LICENSE || rView.status == NEBULA_SETTINGS_STATUS_MOD_ABOUT) {

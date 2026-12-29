@@ -99,6 +99,9 @@ native_test(native_row_buttons_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/row_butt
 native_test(native_mods_page_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/mods_page_tests.cpp")
 # The settings menu: its rows, page buttons, answers and scroll bar, and its colours' contrast (header only).
 native_test(native_settings_layout_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_layout_tests.cpp")
+native_test(native_settings_question_text_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_question_text_tests.cpp")
+target_include_directories(native_settings_question_text_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../petari/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../include")
 # The benchmark's run panel: its frame-time line and the bars of a frame's parts (header only).
 native_test(native_run_graph_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/run_graph_tests.cpp")
 # The benchmark results' summary: where its graphs and figures stand on every shape of screen, and what the graphs draw.

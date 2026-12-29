@@ -371,6 +371,7 @@ unit/game	native_self_draw_inventory_check
 unit/game	native_self_draw_inventory_self_test
 unit/game	native_sensor_hit_tests
 unit/game	native_settings_layout_tests
+unit/game	native_settings_question_text_tests
 unit/game	native_small_walk_tests
 unit/game	native_sort_util_tests
 unit/game	native_sound_audience_tests
