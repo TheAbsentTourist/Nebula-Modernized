@@ -6,8 +6,6 @@
 // How many '|'-separated button labels the host sent on a NEBULA_SETTINGS_ROW_BUTTONS row (fillTexts).
 namespace NebulaSettingsRowButtonsParse {
 
-inline const char* kPreviewRecordingButtonValue = "OFF|ON|ERASE";
-
 inline bool hasPipeSeparatedWords(const char* value) {
     return value != nullptr && value[0] != '\0' && std::strchr(value, '|') != nullptr;
 }

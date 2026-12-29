@@ -100,10 +100,6 @@ inline std::string native_settings_row_button_value(const SettingsRow& row) {
         }
         return value;
     }
-    if (row.key.size() > kNativeSettingsPreviewRowKeyPrefix.size() &&
-        row.key.compare(0, kNativeSettingsPreviewRowKeyPrefix.size(), kNativeSettingsPreviewRowKeyPrefix) == 0) {
-        return "OFF|ON|ERASE";
-    }
     return row.value;
 }
 

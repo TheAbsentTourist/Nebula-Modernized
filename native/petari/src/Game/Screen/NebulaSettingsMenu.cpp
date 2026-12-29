@@ -3134,20 +3134,26 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         return;
     }
     if (pShown != nullptr && !pShown->open && rView.open) {
+        bool inPreviewSection = false;
         for (u32 i = 0; i < rView.total_rows; i++) {
             const NebulaSettingsRow& rData = rView.rows[i];
-            if ((rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0 || rData.label == nullptr || rData.label[0] == '\0') {
+            if (rData.label == nullptr) {
                 continue;
             }
-            if ((rData.flags & NEBULA_SETTINGS_ROW_BUTTONS) == 0 ||
-                rData.value == nullptr || std::strchr(rData.value, '|') == nullptr) {
+            // Subheadings ("  PREVIEW RECORDING") carry a two-space indent.
+            const char* const pLabel = rData.label[0] == ' ' && rData.label[1] == ' ' ? rData.label + 2 : rData.label;
+            if ((rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0) {
+                inPreviewSection = std::strcmp(pLabel, "PREVIEW RECORDING") == 0;
                 continue;
             }
-            if (rData.label[0] == ' ' && rData.label[1] == ' ') {
+            // Every row under the PREVIEW RECORDING heading, whatever flags or value the host sent.
+            if (!inPreviewSection) {
                 continue;
             }
-            nebula_log("settings preview row: label=%s flags=%u value=%s\n", rData.label, rData.flags,
-                       rData.value != nullptr ? rData.value : "");
+            const std::size_t computedButtons =
+                hasButtons(&rData) ? NebulaSettingsRowButtonsParse::countWords(rData.value) : 0u;
+            nebula_log("settings preview row: label=%s flags=%u value=%s buttons=%u\n", rData.label, rData.flags,
+                       rData.value != nullptr ? rData.value : "(null)", static_cast< unsigned >(computedButtons));
         }
     }
     // The page names, when they are new.
@@ -3274,9 +3280,6 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
             // Their words, '|' between them, each as a value in the played language ('-' before one: unavailable).
             s32 buttonIndex = 0;
             const char* pWord = rData.value;
-            if (!NebulaSettingsRowButtonsParse::hasPipeSeparatedWords(pWord)) {
-                pWord = NebulaSettingsRowButtonsParse::kPreviewRecordingButtonValue;
-            }
             while (*pWord != 0) {
                 const char* pEnd = strchr(pWord, '|');
                 const bool off = *pWord == '-';

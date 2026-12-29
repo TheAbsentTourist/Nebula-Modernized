@@ -140,7 +140,8 @@ int main() {
         row.value.clear();
         row.buttons.clear();
         ok &= expect(native_settings_row_is_button_row(row), "preview: key with press stays a button row");
-        ok &= expect(native_settings_row_button_value(row) == "OFF|ON|ERASE", "preview row regains default button value");
+        // No default words are invented: an empty model value is published empty, so the log shows the real data.
+        ok &= expect(native_settings_row_button_value(row).empty(), "stripped preview row publishes its empty value as is");
         NativeSettingsViewRow view_row;
         native_settings_view_row_from_settings_row(view_row, row);
         ok &= expect(view_row.buttons, "stripped model still publishes buttons on view row");

@@ -37,7 +37,6 @@ int main() {
     expect(skipUnchangedRow(true, true, true, true, true, true, 3, "OFF|ON|ERASE"),
            "unchanged button row with chips may skip");
 
-    expect(countWords(kPreviewRecordingButtonValue) == 3u, "fallback preview recording words");
 
     if (sFailures != 0) {
         std::fprintf(stderr, "settings_row_buttons_parse_tests FAILED (%d)\n", sFailures);
