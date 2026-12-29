@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 namespace {
 
@@ -56,6 +57,11 @@ int main() {
     ok &= expect(!galaxy::preview_input_rec::settings_overlay_holds_controls(),
                  "settings HUD visible must not block gameplay during positioning");
     ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 0, "hud status position");
+    {
+        std::string line;
+        ok &= expect(galaxy::preview_input_rec::live_status(line), "live status in position");
+        ok &= expect(!line.empty(), "position status line non-empty for settings question");
+    }
     ok &= expect(galaxy::preview_input_rec::overlay_can_begin_record(), "overlay can begin in position");
     ok &= expect(!galaxy::preview_input_rec::overlay_offers_save(), "overlay save only while recording");
     const std::uint32_t l3 = galaxy::input::pad::bit(galaxy::input::pad::kLeftStickBit);
@@ -82,6 +88,11 @@ int main() {
     ok &= expect(galaxy::preview_input_rec::start(options), "restart session");
     galaxy::preview_input_rec::testing::testing_set_phase(Phase::Record);
     ok &= expect(galaxy::preview_input_rec::overlay_status_number() == 1, "hud status recording");
+    {
+        std::string line;
+        ok &= expect(galaxy::preview_input_rec::live_status(line), "live status while recording");
+        ok &= expect(!line.empty(), "recording status line non-empty for settings question");
+    }
     galaxy::preview_input_rec::poll_recorder_hotkeys(pad_none, 1u);
     galaxy::preview_input_rec::poll_recorder_hotkeys(pad_l3_only, 1u);
     ok &= expect(!galaxy::preview_input_rec::testing::testing_stop_requested(), "L3 alone does not request save");
