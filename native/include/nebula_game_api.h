@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 193u
+#define NEBULA_GAME_API_VERSION 194u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -949,6 +949,8 @@ typedef struct NebulaSettingsRow {
     const uint8_t* thumb;
     uint16_t thumb_width;
     uint16_t thumb_height;
+    /* NEBULA_SETTINGS_ROW_BUTTONS: bit `i` set when button `i` has a saved preview (input script or published frames). */
+    uint16_t button_recorded_mask;
 } NebulaSettingsRow;
 
 /* The finger on a touch screen as Nebula's menus take it (menu_finger): the picture from -1 to 1 each way, left and top

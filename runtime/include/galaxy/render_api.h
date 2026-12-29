@@ -312,6 +312,8 @@ struct NativeSettingsViewRow {
     std::shared_ptr<const struct NativeSettingsPicture> thumb;  // a card's picture (NativeSettingsPicture)
     unsigned slider_steps = 0u;  // a setting along a range: its steps, and the one it is at
     unsigned slider_at = 0u;
+    // NEBULA_SETTINGS_ROW_BUTTONS: bit i set when button i has a saved preview recording.
+    std::uint16_t button_recorded_mask = 0u;
 };
 enum class NativeSettingsStatus : unsigned {
     Help,             // the selected row's description

@@ -2,11 +2,17 @@
 #include "galaxy/render/render_config.h"
 #include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
+#include "galaxy/launch_args.h"
 #include "galaxy/ui/native_settings_row_bridge.h"
+#include "galaxy/ui/preview_recorder.h"
+#include "galaxy/ui/preview_recording_presence.h"
 #include "galaxy/ui/settings_general_page.h"
 #include "galaxy/ui/settings_model.h"
 
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -27,9 +33,11 @@ using galaxy::ui::GeneralPageHost;
 using galaxy::ui::GeneralPageState;
 using galaxy::ui::SettingsRow;
 using galaxy::ui::general_page;
+using galaxy::ui::native_settings_row_button_recorded_mask;
 using galaxy::ui::native_settings_row_button_value;
 using galaxy::ui::native_settings_view_row_from_settings_row;
 using galaxy::ui::native_settings_view_row_host_flags;
+using galaxy::ui::preview_recording_presence::invalidate_all;
 
 bool expect(const bool ok, const char* what) {
     if (!ok) {
@@ -94,6 +102,33 @@ int main() {
         ok &= expect(view_row.value.find("OFF") != std::string::npos && view_row.value.find("ON") != std::string::npos &&
                          view_row.value.find("ERASE") != std::string::npos,
                      "view row value lists OFF ON ERASE");
+        ok &= expect(native_settings_row_button_recorded_mask(*turnaround) == 0u, "empty previews: no button bits");
+
+        namespace fs = std::filesystem;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path temp = fs::temp_directory_path() / ("galaxy_row_bridge_mask_" + std::to_string(stamp));
+        std::error_code setup_error;
+        fs::remove_all(temp, setup_error);
+        fs::create_directories(temp, setup_error);
+        const fs::path prior_data = galaxy::g_launch_args.data;
+        galaxy::g_launch_args.data = temp;
+        invalidate_all();
+        const fs::path on_script =
+            galaxy::ui::preview_recorder::script_path("movement.quick_turnaround", "on");
+        fs::create_directories(on_script.parent_path(), setup_error);
+        {
+            std::ofstream out(on_script);
+            out << "{}";
+        }
+        galaxy::ui::preview_recording_presence::invalidate_setting("movement.quick_turnaround");
+        const std::uint16_t on_only = native_settings_row_button_recorded_mask(*turnaround);
+        ok &= expect((on_only & (1u << 1u)) != 0u, "ON button bit set when on script exists");
+        ok &= expect((on_only & (1u << 0u)) == 0u, "OFF button bit clear when off script missing");
+        ok &= expect((on_only & (1u << 2u)) == 0u, "ERASE button never tinted");
+        native_settings_view_row_from_settings_row(view_row, *turnaround);
+        ok &= expect(view_row.button_recorded_mask == on_only, "view row carries recorded mask");
+        galaxy::g_launch_args.data = prior_data;
+        fs::remove_all(temp, setup_error);
     }
 
     std::fprintf(stderr, "native_settings_row_bridge_tests: %s\n", ok ? "every case holds" : "FAILED");

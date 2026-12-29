@@ -103,6 +103,7 @@
 #include "galaxy/ui/settings_access_page.h"
 #include "galaxy/ui/settings_general_page.h"
 #include "galaxy/ui/native_settings_row_bridge.h"
+#include "galaxy/ui/preview_recording_presence.h"
 #include "galaxy/ui/menu_keys.h"
 #include "galaxy/ui/settings_diff.h"
 #include "galaxy/ui/controls_settings_layout.h"
@@ -2160,6 +2161,7 @@ void set_native_settings_visible(bool visible) {
         (void)renderer_check();
 #endif
         arm_game_open_guard();
+        ui::preview_recording_presence::invalidate_all();
     }
     if (!visible) {
         disarm_game_open_guard();
@@ -7863,6 +7865,7 @@ public:
         using ui::preview_recorder::movement_clip_target;
         (void)erase_published_variant(movement_clip_target(pending.key, false, pending.field));
         (void)erase_published_variant(movement_clip_target(pending.key, true, pending.field));
+        ui::preview_recording_presence::invalidate_setting(pending.key);
         reset_inspector_preview();
     }
     void cancel_preview_erase() const override { s_preview_erase_confirm.reset(); }

@@ -380,7 +380,17 @@ galaxy_test(galaxy_spin_hold_tests SOURCES ${rt}/input/spin_hold_tests.cpp)
 galaxy_test(galaxy_settings_general_page_tests SOURCES ${rt}/ui/settings_general_page_tests.cpp
     ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_native_settings_row_bridge_tests SOURCES ${rt}/ui/native_settings_row_bridge_tests.cpp
-    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp)
+    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp ${rt}/ui/preview_recording_presence.cpp
+    ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_native_settings_row_bridge_tests PRIVATE "${galaxy_root}/runtime/src"
+    "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_recording_presence_tests SOURCES ${rt}/ui/preview_recording_presence_tests.cpp
+    ${rt}/ui/preview_recording_presence.cpp ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp
+    ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_preview_recording_presence_tests PRIVATE "${galaxy_root}/runtime/src"
+    "${galaxy_root}/native/include")
 galaxy_test(galaxy_settings_display_page_tests SOURCES ${rt}/ui/settings_display_page_tests.cpp
     ${rt}/ui/settings_display_page.cpp ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_advanced_page_tests SOURCES ${rt}/ui/settings_advanced_page_tests.cpp

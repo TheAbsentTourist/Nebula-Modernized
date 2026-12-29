@@ -23,6 +23,7 @@ namespace NebulaSettingsPalette {
     const u32 cFrameFill = 0xFFFFFFB4;   // a row's frame, over the window
     const u32 cFrameFixed = 0xFFFFFF5A;  // a row that only shows something
     const u32 cRowButtonFill = 0xE4F6FFFF;
+    const u32 cRowButtonRecordedFill = 0xC5E6FCFF;  // preview clip saved for this button's variant
     const u32 cRowButtonLit = 0xFFFFFFFF;
     const u32 cRowButtonOff = 0xEEF1F6FF;
     const u32 cThumb = 0x3F73C4FF;  // the scroll bar's, on its track and on the window
