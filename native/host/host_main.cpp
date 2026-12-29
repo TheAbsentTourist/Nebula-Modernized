@@ -133,6 +133,7 @@
 #include <Xinput.h>
 #endif
 #include "galaxy/render_api.h"
+#include "galaxy/ui/native_settings_row_bridge.h"
 #include "galaxy/progress_eta_tracks.h"
 #include "galaxy/native_audio.h"
 #include "galaxy/game_paths.h"
@@ -3424,18 +3425,7 @@ void svc_settings_view(void*, NebulaSettingsView* view) {
         out.value = row.value;
         out.mii = row.mii;
         out.thumb = row.thumb;
-        out.flags = (row.heading ? NEBULA_SETTINGS_ROW_HEADING : 0u) |
-                    (row.changes ? NEBULA_SETTINGS_ROW_CHANGES : 0u) | (row.name ? NEBULA_SETTINGS_ROW_NAME : 0u) |
-                    (row.active ? NEBULA_SETTINGS_ROW_ACTIVE : 0u) |
-                    (row.label_name ? NEBULA_SETTINGS_ROW_LABEL_NAME : 0u) |
-                    (row.buttons ? NEBULA_SETTINGS_ROW_BUTTONS : 0u) |
-                    (row.mod_list == 1u ? NEBULA_SETTINGS_ROW_MOD_OFF : 0u) |
-                    (row.mod_list == 2u ? NEBULA_SETTINGS_ROW_MOD_ON : 0u) | (row.held ? NEBULA_SETTINGS_ROW_HELD : 0u) |
-                    (row.slider_steps != 0u ? NEBULA_SETTINGS_ROW_SLIDER : 0u) |
-                    (row.inputs ? NEBULA_SETTINGS_ROW_BINDING : 0u) |
-                    (row.shared ? NEBULA_SETTINGS_ROW_SHARED : 0u) | (row.changed ? NEBULA_SETTINGS_ROW_CHANGED : 0u) |
-                    (row.off ? NEBULA_SETTINGS_ROW_OFF : 0u) |
-                    (row.swatch ? NEBULA_SETTINGS_ROW_SWATCH : 0u);
+        out.flags = galaxy::ui::native_settings_view_row_host_flags(row);
         out.slider_steps = static_cast<uint16_t>(row.slider_steps);
         out.slider_at = static_cast<uint16_t>(row.slider_at);
         if (row.mod_list != 0u && row.mod_list <= 2u && !row.heading) ++next.mod_list_count[row.mod_list - 1u];
