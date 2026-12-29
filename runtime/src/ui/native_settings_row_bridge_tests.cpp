@@ -135,7 +135,7 @@ int main() {
     }
 
     {
-        SettingsRow row = button_row("QUICK TURNAROUND", {}, [](RenderConfig&, unsigned) {}, {});
+        SettingsRow row = button_row("QUICK TURNAROUND", {}, [](galaxy::render::RenderConfig&, unsigned) {}, {});
         row.key = "preview:movement.quick_turnaround";
         row.value.clear();
         row.buttons.clear();
