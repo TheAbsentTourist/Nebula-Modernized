@@ -23,20 +23,7 @@ enum : std::uint8_t {
 };
 
 bool probe_disk(std::string_view setting_key, std::string_view state) noexcept {
-    using preview_recorder::clip_final_dir;
-    using preview_recorder::script_path;
-    const std::filesystem::path script = script_path(setting_key, state);
-    if (!script.empty()) {
-        std::error_code error;
-        if (std::filesystem::is_regular_file(script, error)) {
-            return true;
-        }
-    }
-    const std::filesystem::path dir = clip_final_dir(setting_key, state);
-    if (dir.empty()) {
-        return false;
-    }
-    return find_preview_media(dir).kind != PreviewMediaKind::None;
+    return preview_recorder::input_script_exists(setting_key, state);
 }
 
 bool variant_exists_locked(std::string_view setting_key, std::string_view state) noexcept {

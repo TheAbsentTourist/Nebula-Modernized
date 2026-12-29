@@ -63,15 +63,25 @@ int main() {
         out << "x";
     }
     invalidate_setting(on_target.setting_key);
-    ok &= expect(variant_exists(on_target.setting_key, "on"), "on frames detected");
+    ok &= expect(!variant_exists(on_target.setting_key, "on"), "rendered frames alone do not tint");
 
-    ok &= expect(erase_published_variant(off_target), "erase off");
+    const fs::path on_script = script_path(on_target.setting_key, on_target.state);
+    {
+        std::ofstream out(on_script);
+        out << "{}";
+    }
+    invalidate_setting(on_target.setting_key);
+    ok &= expect(variant_exists(on_target.setting_key, "on"), "on input script detected");
+
+    ok &= expect(erase_published_variant(off_target), "erase off script");
     invalidate_setting(off_target.setting_key);
     ok &= expect(!variant_exists(off_target.setting_key, "off"), "off cleared after erase");
-    ok &= expect(variant_exists(on_target.setting_key, "on"), "on untouched");
+    ok &= expect(variant_exists(on_target.setting_key, "on"), "on script untouched");
 
-    invalidate_all();
-    ok &= expect(variant_exists(off_target.setting_key, "on"), "cache repopulates from disk after invalidate_all");
+    ok &= expect(erase_published_variant(on_target), "erase on variant");
+    invalidate_setting(on_target.setting_key);
+    ok &= expect(!variant_exists(on_target.setting_key, "on"), "on cleared after erase");
+    ok &= expect(!fs::exists(on_frames, error), "erase removes published frames too");
 
     galaxy::g_launch_args.data = prior_data;
     fs::remove_all(temp, error);

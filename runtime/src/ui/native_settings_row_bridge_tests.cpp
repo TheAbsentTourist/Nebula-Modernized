@@ -117,6 +117,17 @@ int main() {
         ok &= expect((on_only & (1u << 2u)) == 0u, "ERASE button never tinted");
         native_settings_view_row_from_settings_row(view_row, *turnaround);
         ok &= expect(view_row.button_recorded_mask == on_only, "view row carries recorded mask");
+        const fs::path frames_only_dir =
+            galaxy::ui::preview_recorder::clip_final_dir("movement.quick_turnaround", "off");
+        fs::remove_all(on_script.parent_path(), setup_error);
+        fs::create_directories(frames_only_dir, setup_error);
+        {
+            std::ofstream frames_out(frames_only_dir / "frame_001.png");
+            frames_out << "x";
+        }
+        invalidate_all();
+        ok &= expect(native_settings_row_button_recorded_mask(*turnaround) == 0u,
+                     "published frames without input script do not tint");
         galaxy::g_launch_args.data = prior_data;
         fs::remove_all(temp, setup_error);
     }

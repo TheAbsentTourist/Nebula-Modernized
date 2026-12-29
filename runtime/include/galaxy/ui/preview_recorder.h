@@ -104,6 +104,8 @@ struct ClipScript {
 [[nodiscard]] std::filesystem::path staging_root();
 [[nodiscard]] std::filesystem::path scripts_root();
 [[nodiscard]] std::filesystem::path script_path(std::string_view setting_key, std::string_view state);
+// True when the debug input-recording JSON exists under previews/scripts/.
+[[nodiscard]] bool input_script_exists(std::string_view setting_key, std::string_view state) noexcept;
 [[nodiscard]] ManifestInfo read_manifest_info(const std::filesystem::path& path = {}) noexcept;
 [[nodiscard]] bool manifest_needs_recording(const std::filesystem::path& path = {}) noexcept;
 

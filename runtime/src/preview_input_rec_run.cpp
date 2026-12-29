@@ -12,6 +12,7 @@
 #include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/ui/preview_recorder.h"
+#include "galaxy/ui/preview_recording_presence.h"
 #include "nebula_game_api.h"
 
 #include <array>
@@ -124,7 +125,11 @@ bool save_script() noexcept {
     const std::string json = galaxy::ui::preview_recorder::write_script_json(g_state.script);
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    return galaxy::io::write_file_atomically(path, json);
+    if (!galaxy::io::write_file_atomically(path, json)) {
+        return false;
+    }
+    galaxy::ui::preview_recording_presence::invalidate_setting(g_state.script.target.setting_key);
+    return true;
 }
 
 bool save_recording_locked(State& state) noexcept {
@@ -399,6 +404,9 @@ void note_player_input(const float stick_x, const float stick_y, const std::uint
     key.look_x = look_x;
     key.look_y = look_y;
     g_state.script.keys.push_back(key);
+    if (g_state.script.keys.size() == 1u) {
+        (void)save_script();
+    }
 }
 
 bool holds_menus() noexcept {
@@ -511,6 +519,9 @@ void testing_add_script_keyframe() noexcept {
     galaxy::ui::preview_recorder::InputKeyframe key{};
     key.frame = g_state.record_frame;
     g_state.script.keys.push_back(key);
+    if (g_state.script.keys.size() == 1u) {
+        (void)save_script();
+    }
 }
 
 bool testing_try_save_recording() noexcept {

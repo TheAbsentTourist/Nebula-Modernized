@@ -101,8 +101,9 @@ int main() {
     ok &= expect(galaxy::preview_input_rec::testing::testing_stop_requested(), "L3+R3 requests save");
     galaxy::preview_input_rec::testing::testing_add_script_keyframe();
     if (!script_path.empty()) {
-        ok &= expect(galaxy::preview_input_rec::testing::testing_try_save_recording(), "save input script");
         std::error_code error;
+        ok &= expect(std::filesystem::is_regular_file(script_path, error), "first input keyframe persists script");
+        ok &= expect(galaxy::preview_input_rec::testing::testing_try_save_recording(), "final save input script");
         ok &= expect(std::filesystem::is_regular_file(script_path, error), "script json exists on disk");
         const std::filesystem::path clip_final =
             galaxy::ui::preview_recorder::clip_final_dir(options.target.setting_key, options.target.state);
