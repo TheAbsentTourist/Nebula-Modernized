@@ -385,6 +385,12 @@ galaxy_test(galaxy_native_settings_row_bridge_tests SOURCES ${rt}/ui/native_sett
     LIBS galaxy_runtime_settings)
 target_include_directories(galaxy_native_settings_row_bridge_tests PRIVATE "${galaxy_root}/runtime/src"
     "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_recording_publish_tests SOURCES ${rt}/ui/preview_recording_publish_tests.cpp
+    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp ${rt}/ui/preview_recording_presence.cpp
+    ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_preview_recording_publish_tests PRIVATE "${galaxy_root}/runtime/src"
+    "${galaxy_root}/native/include")
 galaxy_test(galaxy_preview_recording_presence_tests SOURCES ${rt}/ui/preview_recording_presence_tests.cpp
     ${rt}/ui/preview_recording_presence.cpp ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp
     ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp

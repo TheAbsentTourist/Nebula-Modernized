@@ -10322,6 +10322,24 @@ NativeSettingsView build_native_settings_view() {
         view.locked = true;
         view.footer = NativeSettingsFooter::None;
     }
+    static bool s_logged_preview_recording_rows = false;
+    if (!view.open) {
+        s_logged_preview_recording_rows = false;
+    } else if (!s_logged_preview_recording_rows && tab == kGeneralTab && row_runtime.debug_mode && page_tab) {
+        for (unsigned row = 0; row < page.size(); ++row) {
+            if (page[row].key.size() <= ui::kNativeSettingsPreviewRowKeyPrefix.size() ||
+                page[row].key.compare(0, ui::kNativeSettingsPreviewRowKeyPrefix.size(),
+                                      ui::kNativeSettingsPreviewRowKeyPrefix) != 0) {
+                continue;
+            }
+            NativeSettingsViewRow probe;
+            ui::native_settings_view_row_from_settings_row(probe, page[row]);
+            const std::uint32_t flags = ui::native_settings_view_row_host_flags(probe);
+            std::cerr << "[settings] preview row: key=" << page[row].key << " flags=" << flags
+                      << " value=" << probe.value << " buttons=" << (probe.buttons ? 1 : 0) << '\n';
+        }
+        s_logged_preview_recording_rows = true;
+    }
     if (const unsigned popup_choices = popup_choice_count_for_view(view.status, view.status_number); popup_choices > 0u) {
         s_status_popup_choice.sync(static_cast<std::uint32_t>(view.status), popup_choices,
                                   galaxy::host::menu_controller_led());

@@ -48,6 +48,7 @@
 #include "Game/Screen/NebulaSettingsLayout.hpp"
 #include "Game/Screen/NebulaSettingsPalette.hpp"
 #include "Game/Screen/NebulaSettingsQuestionText.hpp"
+#include "Game/Screen/NebulaSettingsRowButtonsParse.hpp"
 #include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
@@ -3132,6 +3133,23 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     if (!mBuilt) {
         return;
     }
+    if (pShown != nullptr && !pShown->open && rView.open) {
+        for (u32 i = 0; i < rView.total_rows; i++) {
+            const NebulaSettingsRow& rData = rView.rows[i];
+            if ((rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0 || rData.label == nullptr || rData.label[0] == '\0') {
+                continue;
+            }
+            if ((rData.flags & NEBULA_SETTINGS_ROW_BUTTONS) == 0 ||
+                rData.value == nullptr || std::strchr(rData.value, '|') == nullptr) {
+                continue;
+            }
+            if (rData.label[0] == ' ' && rData.label[1] == ' ') {
+                continue;
+            }
+            nebula_log("settings preview row: label=%s flags=%u value=%s\n", rData.label, rData.flags,
+                       rData.value != nullptr ? rData.value : "");
+        }
+    }
     // The page names, when they are new.
     bool samePages = pShown != nullptr && pShown->page_count == rView.page_count;
     for (u32 i = 0; samePages && i < rView.page_count; i++) {
@@ -3181,10 +3199,14 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
         const bool shown = i < static_cast< s32 >(rView.total_rows);
         rRow.mRoot->SetVisible(shown);
         // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
-        // now marks the row as having buttons but this slot never laid them out (e.g. a debug-only row appearing).
+        // marks it as a button row but this slot has not laid out its chips yet (e.g. a debug-only preview row appearing).
         const bool hostButtons = hasButtons(&rView.rows[i]);
-        if (!shown || (samePage && rRow.mOnPlace == place && i < static_cast< s32 >(pShown->total_rows) &&
-                       isSameRow(rView.rows[i], pShown->rows[i]) && !(hostButtons && rRow.mButtonCount == 0))) {
+        const char* const hostValue = rView.rows[i].value;
+        const bool sameIndexInShown =
+            pShown != nullptr && i < static_cast< s32 >(pShown->total_rows);
+        const bool sameRowData = sameIndexInShown && isSameRow(rView.rows[i], pShown->rows[i]);
+        if (NebulaSettingsRowButtonsParse::skipUnchangedRow(shown, samePage, rRow.mOnPlace == place, sameIndexInShown,
+                                                            sameRowData, hostButtons, rRow.mButtonCount, hostValue)) {
             continue;
         }
         const NebulaSettingsRow& rData = rView.rows[i];
@@ -3252,6 +3274,9 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
             // Their words, '|' between them, each as a value in the played language ('-' before one: unavailable).
             s32 buttonIndex = 0;
             const char* pWord = rData.value;
+            if (!NebulaSettingsRowButtonsParse::hasPipeSeparatedWords(pWord)) {
+                pWord = NebulaSettingsRowButtonsParse::kPreviewRecordingButtonValue;
+            }
             while (*pWord != 0) {
                 const char* pEnd = strchr(pWord, '|');
                 const bool off = *pWord == '-';
