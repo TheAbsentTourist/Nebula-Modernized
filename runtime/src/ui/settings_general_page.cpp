@@ -267,6 +267,21 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                         },
                         "SHOWS THE FRAME RATE IN THE TOP-RIGHT CORNER. FRAME TIME ALSO SHOWS HOW LONG EACH FRAME TAKES"});
     }
+    if (state.screenshots_offered) {
+        SettingsRow key{"SCREENSHOT KEY", state.screenshot_key,
+                        [&host](RenderConfig&, int delta) {
+                            if (delta > 0) host.act(GeneralPageAction::ChooseScreenshotKey);
+                        },
+                        "TAKES A PICTURE OF THE GAME. IF A CONTROL OR A MOD USES THE SAME KEY, NO PICTURE IS TAKEN"};
+        key.input = true;
+        key.waiting = state.choosing_screenshot_key;
+        rows.push_back(std::move(key));
+        if (state.folders_open) {
+            rows.push_back(button_row("SCREENSHOTS FOLDER", {"OPEN"},
+                                      [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::OpenScreenshotFolder); },
+                                      "YOUR SCREENSHOTS ARE SAVED HERE AS PNG FILES"));
+        }
+    }
     if (state.discord_offered) {
         rows.push_back({"DISCORD STATUS", runtime.discord_status ? std::string("ON") : std::string("OFF"),
                         [&draft_runtime](RenderConfig&, int delta) {
@@ -328,9 +343,27 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
                                 settings_step(now, static_cast<unsigned>(std::size(kCutsceneUpscale)), delta));
                         },
                         "PRE-RENDERED CUTSCENES FROM MOVIEDATA"});
-        rows.push_back(button_row("RUN LOCAL CUTSCENE UPSCALE", {"RUN"},
-                                  [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::RunCutsceneLocalUpscale); },
-                                  "WRITES UPSCALED COPIES INTO THE DATA FOLDER"));
+        {
+            const bool confirming = host.query(draft_runtime).cutscene_local_upscale_confirm;
+            if (confirming) {
+                rows.push_back(button_row(
+                    "RUN LOCAL CUTSCENE UPSCALE", {"YES", "NO"},
+                    [&host](RenderConfig&, unsigned button) {
+                        if (button == 0u) {
+                            host.act(GeneralPageAction::ConfirmCutsceneLocalUpscale);
+                        } else {
+                            host.act(GeneralPageAction::CancelCutsceneLocalUpscale);
+                        }
+                    },
+                    "CAN TAKE A LONG TIME."));
+            } else {
+                rows.push_back(button_row("RUN LOCAL CUTSCENE UPSCALE", {"RUN"},
+                                          [&host](RenderConfig&, unsigned) {
+                                              host.arm_cutscene_local_upscale_confirm();
+                                          },
+                                          "WRITES UPSCALED COPIES INTO THE DATA FOLDER"));
+            }
+        }
         rows.push_back(button_row("CLEAR CUTSCENE CACHE", {"CLEAR"},
                                   [&host](RenderConfig&, unsigned) { host.act(GeneralPageAction::ClearCutsceneCache); },
                                   "REMOVES LOCALLY UPSCALED CUTSCENE FILES"));

@@ -36,6 +36,14 @@ struct LivePad {
     // Motion from a DSU server (dsu_client.h) when this pad has no native sensors (for example Steam Input's Xbox pad).
     bool dsu_motion = false;
     bool dsu_gyro_pointer = false;
+    // input 1.6 (mods): the sensors as the controller gives them, and the finger on its touch surface.
+    bool raw_motion = false;       // gyro_rad and accel_g hold the last report's
+    float gyro_rad[3] = {};        // rad/s: about right, up, toward the player
+    float accel_g[3] = {};         // g, the same axes
+    bool touch_surface = false;
+    bool touch_held = false;
+    float touch_at[2] = {};        // 0..1 from the left and the top
+    std::uint32_t lacks = 0u;      // LUMA_INPUT_CAN_* its kind has and this one, or this host, has not
 };
 
 
@@ -116,6 +124,12 @@ struct LiveControlsFrame {
     // shake spins.
     const galaxy::input::tilt::Vec3* device_up = nullptr;
     bool device_shake = false;
+    // And its gyroscope pointing while the phone is played by touch (runtime_settings phone_gyro_pointer): the turn
+    // since the last sample (pointer units, up positive), and whether a finger is on the picture.
+    bool device_pointing = false;
+    float device_gyro_x = 0.0f;
+    float device_gyro_y = 0.0f;
+    bool device_finger_down = false;
 };
 struct RumbleSelection {
     std::optional<galaxy::input::DeviceKey> device;

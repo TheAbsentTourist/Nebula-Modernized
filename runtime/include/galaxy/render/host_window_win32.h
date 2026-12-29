@@ -49,6 +49,9 @@ extern std::atomic<bool> display_changed;
 // The window moved onto another monitor (its refresh rate may differ): the renderer measures the rate at once instead of at
 // its next periodic check. Set by the window's thread; the renderer clears it.
 extern std::atomic<bool> monitor_changed;
+// Windows said a display's mode changed (WM_DISPLAYCHANGE): the mode the vblanks are timed against is read again
+// (vblank_clock_win32.cpp).
+void display_mode_changed() noexcept;
 // The window is minimised, as the last message said.
 [[nodiscard]] bool is_minimized() noexcept;
 // Settings overlay visibility changed: show or hide the OS cursor on the window thread now.
