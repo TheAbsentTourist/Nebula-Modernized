@@ -6,7 +6,7 @@
 
 namespace galaxy::ui::preview_recording_presence {
 
-// True when an input script or published preview frames exist for this setting variant.
+// True when a debug input-recording script exists for this setting variant (OFF/ON value).
 [[nodiscard]] bool variant_exists(std::string_view setting_key, std::string_view state) noexcept;
 
 // Drop cached answers for every setting (menu open after external edits, tests).

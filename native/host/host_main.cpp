@@ -6279,11 +6279,10 @@ bool start_preview_input_recording_here(const galaxy::ui::preview_recorder::Clip
     }
     galaxy::preview_input_rec::Options options;
     options.target = target;
-    options.ended = [](bool saved) {
+    const std::string preview_setting_key = target.setting_key;
+    options.ended = [preview_setting_key](bool saved) {
         log_line("host:", saved ? "setting preview clip saved" : "setting preview recording stopped");
-        if (saved) {
-            galaxy::ui::preview_recording_presence::invalidate_all();
-        }
+        galaxy::ui::preview_recording_presence::invalidate_setting(preview_setting_key);
         galaxy::ui::preview_input_recorder_menu::close();
     };
     if (!galaxy::preview_input_rec::start(options)) {

@@ -259,6 +259,15 @@ std::filesystem::path script_path(const std::string_view setting_key, const std:
     return root / key / (slug + ".json");
 }
 
+bool input_script_exists(const std::string_view setting_key, const std::string_view state) noexcept {
+    const std::filesystem::path script = script_path(setting_key, state);
+    if (script.empty()) {
+        return false;
+    }
+    std::error_code error;
+    return std::filesystem::is_regular_file(script, error);
+}
+
 std::vector<ClipScript> build_suite() noexcept {
     std::vector<ClipScript> clips;
     const std::uint32_t dur = kFramesPerClip * kCaptureStepInterval;
