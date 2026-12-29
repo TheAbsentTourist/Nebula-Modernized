@@ -16,16 +16,6 @@
 #include <string>
 #include <vector>
 
-namespace galaxy::ui::preview_recorder {
-ClipTarget movement_clip_target(const std::string_view setting_key, const bool state_on,
-                                bool ModernizedMovementSettings::*) noexcept {
-    ClipTarget target;
-    target.setting_key = std::string(setting_key);
-    target.state = state_on ? "on" : "off";
-    return target;
-}
-}  // namespace galaxy::ui::preview_recorder
-
 namespace {
 using galaxy::RuntimeSettings;
 using galaxy::render::NativeSettingsViewRow;

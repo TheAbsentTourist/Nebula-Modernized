@@ -225,7 +225,7 @@ static_assert(offsetof(NebulaSettingsRow, thumb_height) == offsetof(NebulaSettin
 static_assert(offsetof(NebulaSettingsRow, button_recorded_mask) ==
                   offsetof(NebulaSettingsRow, thumb_height) + sizeof(std::uint16_t),
               "NebulaSettingsRow layout");
-static_assert(sizeof(NebulaSettingsRow) == offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(std::uint16_t),
+static_assert(sizeof(NebulaSettingsRow) == (offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(std::uint16_t) + alignof(NebulaSettingsRow) - 1u) / alignof(NebulaSettingsRow) * alignof(NebulaSettingsRow),
               "NebulaSettingsRow size");
 
 }  // namespace galaxy::ui
