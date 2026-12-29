@@ -34,7 +34,7 @@ namespace nebula::build {
 inline constexpr const wchar_t kVersion[] = L"2.0.0";
 inline constexpr const wchar_t kFileVersion[] = L"2.0.0.0";
 inline constexpr const wchar_t kCommit[] = L"test";
-inline constexpr const wchar_t kRepository[] = L"keepvaibin/nebula";
+inline constexpr const wchar_t kRepository[] = L"TheAbsentTourist/Nebula-Modernized";
 inline constexpr const wchar_t kReleasePublicKeyXml[] = L"$key";
 inline constexpr unsigned kStoreVersion = $store;
 inline constexpr long long kRoomNeeded = 1;

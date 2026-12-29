@@ -55,6 +55,11 @@ struct GeneralPageState {
     bool folders_open = true;  // the platform shows a folder's files (host_window::folders_open)
     bool focus_loss_offered = false;  // the host acts on a window that loses focus (the desktop hosts)
     bool discord_offered = false;     // Discord's desktop IPC exists here (galaxy::discord::supported)
+    // SCREENSHOT KEY: where a key takes screenshots (render/screenshot.h), the set one's name as the keyboard in use prints
+    // it, and whether the row waits for another.
+    bool screenshots_offered = false;
+    std::string screenshot_key;
+    bool choosing_screenshot_key = false;
     // SAVES: where the game has a save folder (save_transfer).
     bool saves_offered = false;
     bool saves_of_mod = false;  // the save in play is a mod's own: export and import act on it, and say so
@@ -71,6 +76,7 @@ struct GeneralPageState {
     SaveImportTargets import_targets{};
     // Preview recording debug rows: YES/NO after ERASE (empty key: not confirming).
     std::string preview_erase_confirm_key;
+    bool cutscene_local_upscale_confirm = false;
 };
 
 // ConfirmImport writes the choice (file by file, or the whole save); ReplaceAllSaves the whole save beside a choice
@@ -88,7 +94,11 @@ enum class GeneralPageAction {
     OpenHdTexturePackPage,
     ImportHdTexturePack,
     RunCutsceneLocalUpscale,
+    ConfirmCutsceneLocalUpscale,
+    CancelCutsceneLocalUpscale,
     ClearCutsceneCache,
+    ChooseScreenshotKey,
+    OpenScreenshotFolder
 };
 class GeneralPageHost {
 public:
@@ -99,6 +109,8 @@ public:
     virtual void arm_preview_erase_confirm(std::string_view setting_key) const = 0;
     virtual void commit_preview_erase() const = 0;
     virtual void cancel_preview_erase() const = 0;
+    virtual void arm_cutscene_local_upscale_confirm() const = 0;
+    virtual void cancel_cutscene_local_upscale_confirm() const = 0;
     // The per-file import's choice for imported file `file` (1 to 6), `delta` steps on (save_import_step).
     virtual void step_import_target(unsigned file, int delta) const = 0;
 };

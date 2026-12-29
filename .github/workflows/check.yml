@@ -5,10 +5,17 @@ name: Check
 # Android (Vulkan, on an x86_64 emulator) programs start without game data (--start-check). A push to a work branch starts
 # nothing: the landing's candidate is the one run of a commit that is read. What needs
 # a real GPU, the game's data or the tablet runs in the local gate (tools/gate/gate.py), whose results are kept in
-# docs/plan/gate-runs. The compiler caches (.github/actions/compiler-cache) are restored by every run and saved by main only.
+# docs/plan/gate-runs. The compiler caches (.github/actions/compiler-cache) are restored by every run and saved by main only
+# (compiler-cache-save: what the build used, and only when that changed), as are the pinned LLVM and the pinned downloads
+# (.github/actions/llvm, downloads), which are held against their digests each time. The release reads them.
+# The preflight job comes before every other: what a commit can be refused for without compiling anything (tools/preflight.py), in about
+# a minute. The two halves of the Mac app, and the Windows unit tests, are built on runners of their own at the same time.
+# The jobs that build the programs set NEBULA_REQUIRE_NASM: without NASM the movies' decoder would be its slow C functions, and the build
+# stops (cmake/dav1d.cmake). The sanitizer jobs go without it on purpose: a sanitizer sees into the C functions, not into assembly.
 # AMD's FSR 3 is in the Windows, Linux and Android programs: those jobs set NEBULA_REQUIRE_FSR3, so a build that leaves it out stops
 # (cmake/fidelityfx_vk_shaders.cmake). Its shader compiler runs on Windows only: the ffx-shaders job makes the headers and the Linux
-# job takes them (.github/actions/ffx-vk-shaders).
+# job takes them (.github/actions/ffx-vk-shaders). The tracer's shaders for the Mac and for Linux come the same way (rt-spirv,
+# rt-spirv-linux), so that both build here what release.yml packs; unchanged ones are not compiled again (.github/actions/rt-spirv).
 on:
   push:
     branches: [main, 'gate/**']
@@ -35,11 +42,29 @@ env:
   LLVM_SHA256_MACOS: 8059d9d9eeb059c30d812b4a37291888f8dcba04d2b5ace61fd12d2904eaa0e9
   LLVM_SHA256_SOURCE: 6e0b376a1f6d9873e7dfb09ae6e04b9c7024400f01733fa4c29be69d5c138bc2
   ANDROID_NDK: '28.2.13676358'
+  # NASM for Windows, the release PC's version (.github/actions/nasm); the digest is the one Scoop's and vcpkg's lists have for that file.
+  NASM_VERSION: '2.16.03'
+  NASM_SHA256: 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
+  # The DirectX Shader Compiler of release.yml, for the tracer's shaders (.github/actions/rt-spirv).
+  DXC_RELEASE: v1.9.2609
+  DXC_ARCHIVE: dxc_2026_09_29.zip
+  DXC_SHA256: ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1
 
 jobs:
+  # What a commit can be refused for without compiling anything, before anything is compiled.
+  preflight:
+    name: Source check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: The sources as the release check reads them, and the gate's own tests
+        run: python3 -X utf8 -I tools/preflight.py
+
   # FidelityFX's Vulkan shader headers, for the Linux job (the SDK's shader compiler runs on Windows only). Every run, a candidate too.
   ffx-shaders:
     name: FSR 3 shaders (Windows)
+    needs: preflight
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -54,113 +79,261 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  rt-spirv:
+    name: The tracer's shaders for the Mac build
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: ./.github/actions/rt-spirv
+        with:
+          system: metal
+
+  rt-spirv-linux:
+    name: The tracer's shaders for the Linux build
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: ./.github/actions/rt-spirv
+        with:
+          system: linux
+
+  # The tracer's Direct3D 12 header, for the Windows jobs, which each compiled it (and its SPIR-V, taken from rt-spirv-linux).
+  rt-dxil:
+    name: The tracer's shaders for Direct3D 12
+    needs: preflight
+    # Where the Windows jobs run.
+    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: ./.github/actions/rt-spirv
+        with:
+          target: dxil
+
+  # A runner for each renderer's program, as in release.yml: one after the other their links took 28 minutes (12-28).
   windows:
-    name: Windows (three renderers, unit tests)
+    name: Windows (${{ matrix.program }})
+    needs: [preflight, rt-dxil, rt-spirv-linux]
     # Main and a start by hand, not a candidate (file 04, 8): this machine builds and tests Windows and Android itself, and a
     # landing reads only the jobs of the class must.
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-2022
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [Nebula, NebulaVk, NebulaD11]
     env:
+      NEBULA_REQUIRE_NASM: 'ON'
       NEBULA_REQUIRE_FSR3: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - id: cache
         uses: ./.github/actions/compiler-cache
         with:
-          name: windows
-          size: 1024M
+          name: windows-${{ matrix.program }}
+          # What the one job of the three programs kept, for the first run of each.
+          also: windows
+          # One for each renderer: under one name the first leg to end kept its own and the two others' were lost.
+          stages: windows-${{ matrix.program }}
+          size: 512M
+      - uses: ./.github/actions/nasm
+      # dxc and fxc as the releases have them, not the runner's own SDK's.
+      - uses: ./.github/actions/shader-compilers
+      - uses: ./.github/actions/ffx-sdk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-dxil
+          path: ${{ runner.temp }}/rt-dxil
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-spirv-linux
+          path: ${{ runner.temp }}/rt-header
+      - uses: ./.github/actions/ffx-prebuilt
       - name: Repository audit (no game content, build outputs, oversized files or credentials)
         shell: pwsh
         run: |
           ./tools/audit_repo.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build Nebula, NebulaVk, NebulaD11 and the unit tests
+      # This renderer's program; NebulaD11's job, the smallest, also everything else the default build makes but the unit tests'
+      # programs, which the windows-unit jobs build.
+      - name: Build ${{ matrix.program }}
         shell: pwsh
         run: |
           . .\tools\enter_msvc_environment.ps1 | Out-Null
           $build = Join-Path $env:RUNNER_TEMP 'host'
           cmake -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEBULA_VULKAN=ON -DNEBULA_D3D11=ON `
+            "-DGALAXY_DXC=$env:GALAXY_DXC" "-DGALAXY_FXC=$env:GALAXY_FXC" `
+            "-DNEBULA_FFX_PREBUILT=$env:NEBULA_FFX_PREBUILT" `
+            "-DGALAXY_RT_SHADER_DIR_DXIL=$($env:RUNNER_TEMP.Replace('\','/'))/rt-dxil" `
+            "-DGALAXY_RT_SHADER_DIR_SPIRV=$($env:RUNNER_TEMP.Replace('\','/'))/rt-header" `
             "-DNEBULA_EXTRA_CMAKE=$((Resolve-Path tools/test_driver/test_driver.cmake).Path.Replace('\','/'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build $build
+          python -X utf8 -I tools/windows_shader_compilers.py use $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -I tools/ci_unit_parts.py programs $build ${{ matrix.program }}
+          $built = $LASTEXITCODE
+          # The runner ends sccache's server with the step: its figures are asked for here, and it is told to write what it holds.
+          sccache --show-stats
+          sccache --stop-server
+          if ($built -ne 0) { exit $built }
+          # The tests that read this program.
+          python -X utf8 -I tools/ci_unit_parts.py check $build ${{ matrix.program }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Each program loads on Windows 7 SP1 x64 as it ships: no DLL or function it imports at load time is one Windows 7
       # lacks (the Visual C++ runtime, which Setup installs beside it, said as such). Setup's build checks all it packs.
-      - name: Windows 7 imports (Nebula, NebulaVk, NebulaD11)
+      - name: Windows 7 imports
         shell: bash
-        run: python -X utf8 -I tools/check_win7_imports.py "$RUNNER_TEMP/host/Nebula.exe" "$RUNNER_TEMP/host/NebulaVk.exe" "$RUNNER_TEMP/host/NebulaD11.exe"
-      - name: Unit tests
-        shell: pwsh
-        run: |
-          . .\tools\enter_msvc_environment.ps1 | Out-Null
-          ctest --test-dir (Join-Path $env:RUNNER_TEMP 'host') --output-on-failure --timeout 600
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
+        run: python -X utf8 -I tools/check_win7_imports.py "$RUNNER_TEMP/host/${{ matrix.program }}.exe"
+      # Every one of these jobs builds all of FidelityFX when it configures; one of them keeps it.
+      - if: matrix.program == 'NebulaD11'
+        uses: ./.github/actions/ffx-prebuilt-save
       - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.cache.outputs.key }}
-      - name: Save the program stages
-        if: always() && steps.cache.outputs.stages-key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ${{ runner.temp }}/program-stages
-          key: ${{ steps.cache.outputs.stages-key }}
-      # Each program starts without game data: its window and renderer on the runner's software adapter, 300 frames
+          stages-key: ${{ steps.cache.outputs.stages-key }}
+      # The program starts without game data: its window and renderer on the runner's software adapter, 300 frames
       # drawn and shown (the action: Mesa's lavapipe and the Vulkan loader for NebulaVk).
-      - name: Start check (Direct3D 12, Vulkan and Direct3D 11)
+      - name: Start check of this renderer
         uses: ./.github/actions/start-check-windows
         with:
           folder: ${{ runner.temp }}\host
+          programs: ${{ matrix.program }}
 
-  windows-game:
-    name: Windows game modules
-    # Main and a start by hand, not a candidate (file 04, 8): this machine builds and tests Windows and Android itself, and a
-    # landing reads only the jobs of the class must.
+  # The Windows unit tests in three parts, each with the programs of its own tests. Their libraries are built without link-time code
+  # generation (NEBULA_HOST_IPO=OFF): it took the parts 26 to 30 minutes of linking, one program after the other (12-28). The programs
+  # players get keep it (the job above and release.yml).
+  windows-unit:
+    name: Windows unit tests (${{ matrix.part }} of 3)
+    needs: [preflight, rt-dxil, rt-spirv-linux]
+    # Main and a start by hand, as the job above.
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-2022
-    timeout-minutes: 240
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      NEBULA_REQUIRE_NASM: 'ON'
+      NEBULA_REQUIRE_FSR3: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - id: cache
         uses: ./.github/actions/compiler-cache
         with:
-          name: windows-game
-          size: 640M
-      - name: LLVM
-        shell: bash
+          name: windows-unit-${{ matrix.part }}
+          stages: windows-NebulaD11
+          size: 1G
+      - uses: ./.github/actions/nasm
+      - uses: ./.github/actions/shader-compilers
+      - uses: ./.github/actions/ffx-sdk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-dxil
+          path: ${{ runner.temp }}/rt-dxil
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-spirv-linux
+          path: ${{ runner.temp }}/rt-header
+      - uses: ./.github/actions/ffx-prebuilt
+      - name: Build this part's test programs
+        shell: pwsh
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o llvm.tar.xz \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/clang+llvm-$LLVM_VERSION-x86_64-pc-windows-msvc.tar.xz"
-          echo "$LLVM_SHA256_WINDOWS  llvm.tar.xz" | sha256sum -c -
-          mkdir llvm
-          tar -xJf llvm.tar.xz -C llvm --strip-components=1
-          rm llvm.tar.xz
+          . .\tools\enter_msvc_environment.ps1 | Out-Null
+          $build = Join-Path $env:RUNNER_TEMP 'host'
+          cmake -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEBULA_VULKAN=ON -DNEBULA_D3D11=ON -DNEBULA_HOST_IPO=OFF `
+            "-DGALAXY_DXC=$env:GALAXY_DXC" "-DGALAXY_FXC=$env:GALAXY_FXC" `
+            "-DNEBULA_FFX_PREBUILT=$env:NEBULA_FFX_PREBUILT" `
+            "-DGALAXY_RT_SHADER_DIR_DXIL=$($env:RUNNER_TEMP.Replace('\','/'))/rt-dxil" `
+            "-DGALAXY_RT_SHADER_DIR_SPIRV=$($env:RUNNER_TEMP.Replace('\','/'))/rt-header" `
+            "-DNEBULA_EXTRA_CMAKE=$((Resolve-Path tools/test_driver/test_driver.cmake).Path.Replace('\','/'))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -I tools/windows_shader_compilers.py use $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -I tools/ci_unit_parts.py build $build ${{ matrix.part }} 3
+          $built = $LASTEXITCODE
+          # The runner ends sccache's server with the step: its figures are asked for here, and it is told to write what it holds.
+          sccache --show-stats
+          sccache --stop-server
+          if ($built -ne 0) { exit $built }
+          exit 0
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          . .\tools\enter_msvc_environment.ps1 | Out-Null
+          python -X utf8 -I tools/ci_unit_parts.py test (Join-Path $env:RUNNER_TEMP 'host') ${{ matrix.part }} 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save the compiler cache
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
+        with:
+          key: ${{ steps.cache.outputs.key }}
+
+  windows-game:
+    name: Windows game modules (${{ matrix.level }})
+    needs: preflight
+    # Main and a start by hand, not a candidate (file 04, 8): this machine builds and tests Windows and Android itself, and a
+    # landing reads only the jobs of the class must.
+    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-2022
+    timeout-minutes: 240
+    env:
+      NEBULA_REQUIRE_NASM: 'ON'
+    # Both CPU levels at once, as the release builds them.
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [avx2, x86-64-v2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: ./.github/actions/luma-cache
+        with:
+          name: windows
+          leg: ${{ matrix.level }}
+      - id: cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          name: windows-game-${{ matrix.level }}
+          size: 640M
+      - uses: ./.github/actions/nasm
+      - name: LLVM
+        uses: ./.github/actions/llvm
       - name: Both game modules, the headless host and the self-description
         shell: pwsh
+        env:
+          LEVEL: ${{ matrix.level }}
         run: |
           $build = Join-Path $env:RUNNER_TEMP 'game'
           $llvm = Join-Path $env:RUNNER_TEMP 'llvm\bin'
-          & .\native\build.ps1 -Petari native\petari -Build $build -Llvm $llvm -Target all
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
-      - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+          $one = if ($env:LEVEL -eq 'x86-64-v2') { @{ OnlyBaseline = $true } } else { @{ NoBaseline = $true } }
+          & .\native\build.ps1 -Petari native\petari -Build $build -Llvm $llvm -Target all @one
+          $built = $LASTEXITCODE
+          # The runner ends sccache's server with the step: its figures are asked for here, and it is told to write what it holds.
+          sccache --show-stats
+          sccache --stop-server
+          if ($built -ne 0) { exit $built }
+          # sccache's own exit code is not the step's.
+          exit 0
+      - if: always()
+        uses: ./.github/actions/luma-cache-save
         with:
-          path: ${{ runner.temp }}/sccache
+          name: windows
+      - name: Save the compiler cache
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
+        with:
           key: ${{ steps.cache.outputs.key }}
+      # The tests and the kit's check are the avx2 build's, as when one job built both.
       - name: The game's unit tests
+        if: matrix.level == 'avx2'
         shell: pwsh
         run: |
           ctest --test-dir (Join-Path $env:RUNNER_TEMP 'game') --output-on-failure --timeout 600
@@ -169,19 +342,42 @@ jobs:
       # N-1097: installer/lumakit/lumakit.luma must be LumaKit as LumaLink builds it for this game's self-description, as the
       # release's LumaKit check asks; found here, a change to the game's self-description packs the kit again before a release.
       - name: LumaLink at the commit tools/lumacore/lumalink.commit pins
+        if: matrix.level == 'avx2'
         shell: bash
         run: |
-          git clone -c core.autocrlf=false --filter=blob:none https://github.com/keepvaibin/lumalink.git "$RUNNER_TEMP/lumalink"
-          git -C "$RUNNER_TEMP/lumalink" checkout "$(tr -d '\r\n' < tools/lumacore/lumalink.commit)"
-          git clone -c core.autocrlf=false --filter=blob:none https://github.com/keepvaibin/nebula.git "$RUNNER_TEMP/lumalink/nebula"
-          git -C "$RUNNER_TEMP/lumalink/nebula" checkout "$(tr -d '\r\n' < "$RUNNER_TEMP/lumalink/nebula.commit")"
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master on 2026-12-10; the toolchain is RUST_TOOLCHAIN
+          sh tools/fetch_commit.sh https://github.com/keepvaibin/lumalink.git \
+            "$(tr -d '\r\n' < tools/lumacore/lumalink.commit)" "$RUNNER_TEMP/lumalink"
+          sh tools/fetch_commit.sh https://github.com/keepvaibin/nebula.git \
+            "$(tr -d '\r\n' < "$RUNNER_TEMP/lumalink/nebula.commit")" "$RUNNER_TEMP/lumalink/nebula"
+      - if: matrix.level == 'avx2'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master on 2026-12-10; the toolchain is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # LumaLink's program is the same for the same pinned commits and Rust: built once, then kept.
+      - id: lumalink
+        if: matrix.level == 'avx2'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: ${{ runner.temp }}/lumalink/target/release/lumalink.exe
+          key: lumalink-exe-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('tools/lumacore/lumalink.commit') }}
+      - if: matrix.level == 'avx2' && steps.lumalink.outputs.cache-hit != 'true'
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: lumalink
+          lock: ${{ runner.temp }}/lumalink/Cargo.lock
+      - name: Build LumaLink
+        if: matrix.level == 'avx2' && steps.lumalink.outputs.cache-hit != 'true'
+        shell: bash
+        run: cd "$RUNNER_TEMP/lumalink" && cargo build --release --locked -p lumalink
+      - if: matrix.level == 'avx2' && steps.lumalink.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: ${{ runner.temp }}/lumalink/target/release/lumalink.exe
+          key: ${{ steps.lumalink.outputs.cache-primary-key }}
       - name: installer/lumakit/lumakit.luma is LumaLink's LumaKit, as built for this game
+        if: matrix.level == 'avx2'
         shell: bash
         run: |
-          (cd "$RUNNER_TEMP/lumalink" && cargo build --release --locked -p lumalink)
           game="$RUNNER_TEMP/game"
           self="$RUNNER_TEMP/self"
           mkdir -p "$self"
@@ -194,6 +390,7 @@ jobs:
 
   rust:
     name: Rust tests (${{ matrix.os }})
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -206,14 +403,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master on 2026-12-10; the toolchain is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: nebula
       - name: cargo test
         shell: bash
         run: cargo test --release --locked -p nebula-import -p luma-validate
 
   linux-unit:
     name: Linux unit tests
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      NEBULA_REQUIRE_NASM: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - id: cache
@@ -231,17 +434,12 @@ jobs:
       # .inc lacks shows its key (R:...) to the player.
       - name: Text table
         run: python3 -X utf8 -I tools/nebula_text.py --check
-      - name: LLVM
+      - name: Ninja
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o llvm.tar.xz \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
-          echo "$LLVM_SHA256_LINUX  llvm.tar.xz" | shasum -a 256 -c -
-          mkdir llvm
-          tar -xJf llvm.tar.xz -C llvm --strip-components=1
-          rm llvm.tar.xz
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build nasm
+      - name: LLVM
+        uses: ./.github/actions/llvm
       # The same list as Windows (cmake/unit_tests.cmake), with the Linux build's clang and lld.
       - name: Unit tests
         env:
@@ -260,15 +458,10 @@ jobs:
           cmake --build "$RUNNER_TEMP/game" --target native_tests
           ctest --test-dir "$RUNNER_TEMP/game" --output-on-failure --timeout 600
 
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
       - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.cache.outputs.key }}
   # The unit tests under the address and undefined-behaviour sanitizers, and under the thread sanitizer (file 00
   # section 4.2); the game's own tests under both (its arenas poison what is free under the first, NebulaArena.cpp; the
@@ -276,6 +469,7 @@ jobs:
   # recovery), so ctest fails. The tour under the sanitizers runs in the local gate.
   linux-sanitizers:
     name: Linux sanitizers (${{ matrix.sanitize }})
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
@@ -295,16 +489,14 @@ jobs:
           # A cache key holds no comma: 'address,undefined' is named address-undefined (N-1045).
           name: sanitizers-${{ matrix.sanitize == 'thread' && 'thread' || 'address-undefined' }}
           size: 512M
-      - name: LLVM
+      - name: Ninja
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
-          echo "$LLVM_SHA256_LINUX  $RUNNER_TEMP/llvm.tar.xz" | shasum -a 256 -c -
-          mkdir -p "$NEBULA_LLVM"
-          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$NEBULA_LLVM" --strip-components=1
-          rm "$RUNNER_TEMP/llvm.tar.xz"
+      - name: LLVM
+        uses: ./.github/actions/llvm
+        with:
+          folder: ${{ github.workspace }}/../llvm
       - name: Unit tests
         run: |
           s='${{ matrix.sanitize }}'
@@ -323,80 +515,129 @@ jobs:
           cmake --build "$RUNNER_TEMP/game" --target native_tests
           ctest --test-dir "$RUNNER_TEMP/game" --output-on-failure --timeout 1200
 
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
       - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.cache.outputs.key }}
-  linux:
-    name: Linux
-    needs: ffx-shaders
+  # The Linux build's three parts at the same time: the program with the importer, and the game module for each CPU level.
+  linux-part:
+    name: Linux (${{ matrix.part }})
+    needs: [ffx-shaders, rt-spirv-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [host, game, game-v2]
     env:
+      NEBULA_REQUIRE_NASM: 'ON'
       NEBULA_REQUIRE_FSR3: 'ON'
+      NEBULA_REQUIRE_RT: 'ON'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - if: matrix.part != 'host'
+        uses: ./.github/actions/luma-cache
+        with:
+          name: linux
+          leg: ${{ matrix.part }}
       - id: cache
         uses: ./.github/actions/compiler-cache
         with:
-          name: linux
-          size: 1536M
+          name: linux-${{ matrix.part }}
+          # What the one job that built all of it kept, for the first run of the parts (12-28).
+          also: linux
+          stages: linux
+          size: 1024M
       - name: Build tools and SDL's system libraries
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build pkg-config \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build nasm pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master on 2026-12-10; the toolchain is RUST_TOOLCHAIN
+        if: matrix.part == 'host'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - if: matrix.part == 'host'
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: nebula
       - name: LLVM
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o llvm.tar.xz \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
-          echo "$LLVM_SHA256_LINUX  llvm.tar.xz" | shasum -a 256 -c -
-          mkdir llvm
-          tar -xJf llvm.tar.xz -C llvm --strip-components=1
-          rm llvm.tar.xz
+        uses: ./.github/actions/llvm
+      - if: matrix.part == 'host'
+        uses: ./.github/actions/downloads
+        with:
+          name: deps
+          pins: ${{ hashFiles('tools/fetch_build_deps.sh') }}
       - name: Dependencies
+        if: matrix.part == 'host'
         run: sh tools/fetch_build_deps.sh "$RUNNER_TEMP/deps"
       # FSR 3's shader headers, made by the ffx-shaders job (its compiler runs on Windows only).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: ffx-vk-shaders
           path: ${{ runner.temp }}/ffx-vk-shaders
-      - name: Build Nebula
-        # NEBULA_REQUIRE_FSR3 is read by the script and by CMake: without the shader headers the build stops.
-        run: sh platform/linux/build_linux.sh -d "$RUNNER_TEMP/deps" -l "$RUNNER_TEMP/llvm" -w "$RUNNER_TEMP/work" -s "$RUNNER_TEMP/ffx-vk-shaders"
+      # The tracer's SPIR-V, made by the rt-spirv-linux job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-spirv-linux
+          path: ${{ runner.temp }}/rt-header
+      - if: matrix.part == 'host'
+        uses: ./.github/actions/ffx-sdk
+      - name: Build this part
+        # NEBULA_REQUIRE_FSR3 and NEBULA_REQUIRE_RT are read by the script and by CMake: without the shader headers the build stops.
+        run: sh platform/linux/build_linux.sh -o "${{ matrix.part }}" -d "$RUNNER_TEMP/deps" -l "$RUNNER_TEMP/llvm" -w "$RUNNER_TEMP/work" -s "$RUNNER_TEMP/ffx-vk-shaders" -r "$RUNNER_TEMP/rt-header"
+      - if: always() && matrix.part != 'host'
+        uses: ./.github/actions/luma-cache-save
+        with:
+          name: linux
+      - name: Save the compiler cache
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
+        with:
+          key: ${{ steps.cache.outputs.key }}
+          # The program stages are the host's alone.
+          stages-key: ${{ matrix.part == 'host' && steps.cache.outputs.stages-key || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: part-linux-${{ matrix.part }}
+          path: ${{ runner.temp }}/work/part-${{ matrix.part }}.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: linux-part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NEBULA_REQUIRE_NASM: 'ON'
+      NEBULA_REQUIRE_FSR3: 'ON'
+      NEBULA_REQUIRE_RT: 'ON'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Build tools and SDL's system libraries
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build nasm pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          pattern: part-linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/work
+      - name: Join the parts into the program folder
+        run: sh platform/linux/build_linux.sh -o pack -w "$RUNNER_TEMP/work"
       - name: FSR 3 (the program holds it)
         run: python3 -X utf8 -I tools/check_fsr3_package.py "$RUNNER_TEMP/work/bin/nebula"
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
-      - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: ${{ steps.cache.outputs.key }}
-      - name: Save the program stages
-        if: always() && steps.cache.outputs.stages-key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ${{ runner.temp }}/program-stages
-          key: ${{ steps.cache.outputs.stages-key }}
       - name: Start check (Vulkan on Mesa's software renderer, on a virtual display, with the validation layer)
         shell: bash
         run: |
+          set -o pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers xvfb xauth openbox
           d="$RUNNER_TEMP/start"
           mkdir -p "$d/data" "$d/settings"
@@ -416,6 +657,7 @@ jobs:
       - name: Start check with FSR 3 chosen (the settings file asks for it; the log says it was made, or what the device lacks)
         shell: bash
         run: |
+          set -o pipefail
           d="$RUNNER_TEMP/start-fsr3"
           mkdir -p "$d/data" "$d/settings"
           printf 'upscaler=fsr3\n' > "$d/settings/config.ini"
@@ -431,6 +673,7 @@ jobs:
       - name: Start check on Wayland (weston's headless compositor, a scale of 2)
         shell: bash
         run: |
+          set -o pipefail
           # SDL takes Wayland, as it does in a Wayland session. weston's headless output of --width=1920 --height=1080 --scale=2 is
           # 1920 x 1080 points and 3840 x 2160 pixels (the first run of this step read that from the compositor's own mode): the
           # display's desktop mode is 1920 x 1080 points at a density of 2, and the borderless window must come out at the display's
@@ -458,6 +701,7 @@ jobs:
       - name: Start check on Wayland in a window, resized (P-345)
         shell: bash
         run: |
+          set -o pipefail
           # The same compositor at a scale of 2, the game in a window of 1280 x 720 points, made 1600 x 900 points at the start
           # check's middle frame as a player drags its edge: the swap chain must follow the window's pixels (3200 x 1800), not
           # its points (swapchain_extent.h); the start check ends 7 when they differ.
@@ -480,37 +724,51 @@ jobs:
             grep -q "$line" "$d/start.log" || { echo "the start log has no line '$line':"; grep -e '^\[window\]' -e '^start check' "$d/start.log" || true; exit 1; }
           done
 
-  macos:
-    name: Mac
+  # The two halves of the Mac app at the same time, and each half's game modules and program too, as release.yml builds them.
+  macos-part:
+    name: Mac (${{ matrix.processor }}, ${{ matrix.build }})
+    needs: rt-spirv
     runs-on: macos-15
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        processor: [arm64, x86_64]
+        build: [game, host]
     env:
+      NEBULA_REQUIRE_NASM: 'ON'
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - if: matrix.build == 'game'
+        uses: ./.github/actions/luma-cache
+        with:
+          name: macos
+          leg: ${{ matrix.processor }}
       - id: cache
         uses: ./.github/actions/compiler-cache
         with:
-          name: macos
-          size: 1536M
+          name: macos-${{ matrix.processor }}-${{ matrix.build }}
+          # What the job that built both of a processor's parts kept, for the first run of the two (12-28).
+          also: macos-${{ matrix.processor }}
+          stages: macos
+          size: 1024M
       - name: Build tools
         run: |
           echo "TOOLS=$HOME/nebula-tools" >> "$GITHUB_ENV"
           echo "WORK=$HOME/nebula-work" >> "$GITHUB_ENV"
-          brew install ninja
-          llvm="$HOME/nebula-tools/toolchain/llvm"
-          mkdir -p "$llvm"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-macOS-ARM64.tar.xz"
-          echo "$LLVM_SHA256_MACOS  $RUNNER_TEMP/llvm.tar.xz" | shasum -a 256 -c -
-          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$llvm" --strip-components=1
-          rm "$RUNNER_TEMP/llvm.tar.xz"
-          test "$("$llvm/bin/llvm-config" --version)" = "$LLVM_VERSION"
+          brew install ninja nasm
           # The row generator's libclang (native/CMakeLists.txt: a cross build looks under LLVM_ROOT).
-          echo "LLVM_ROOT=$llvm" >> "$GITHUB_ENV"
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          echo "LLVM_ROOT=$HOME/nebula-tools/toolchain/llvm" >> "$GITHUB_ENV"
+          if [ "${{ matrix.build }}" = host ]; then
+            rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"
+            rustup target add "${{ matrix.processor == 'arm64' && 'aarch64' || 'x86_64' }}-apple-darwin"
+          fi
+      - name: LLVM
+        uses: ./.github/actions/llvm
+        with:
+          folder: ~/nebula-tools/toolchain/llvm
       - name: Restore libc++
         id: libcxx-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
@@ -522,7 +780,7 @@ jobs:
         run: |
           src="$RUNNER_TEMP/llvm-src"
           mkdir -p "$src"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm-project.tar.xz" \
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --speed-limit 10240 --speed-time 60 -o "$RUNNER_TEMP/llvm-project.tar.xz" \
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/llvm-project-$LLVM_VERSION.src.tar.xz"
           echo "$LLVM_SHA256_SOURCE  $RUNNER_TEMP/llvm-project.tar.xz" | shasum -a 256 -c -
           tar -xJf "$RUNNER_TEMP/llvm-project.tar.xz" -C "$src" --strip-components 1
@@ -537,23 +795,102 @@ jobs:
         with:
           path: ~/nebula-tools/toolchain/libcxx
           key: ${{ steps.libcxx-cache.outputs.cache-primary-key }}
+      - if: matrix.build == 'host'
+        uses: ./.github/actions/cargo-cache
+        with:
+          name: nebula
+      - if: matrix.build == 'host'
+        uses: ./.github/actions/downloads
+        with:
+          name: deps-apple
+          pins: ${{ hashFiles('tools/fetch_build_deps.sh') }}
       - name: Dependencies
+        if: matrix.build == 'host'
         run: sh tools/fetch_build_deps.sh "$TOOLS/deps" apple
-      - name: Build Nebula.app
+      - name: The tracer's shaders (SPIR-V at their Metal places, from the rt-spirv job)
+        if: matrix.build == 'host'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-spirv-metal
+          path: ${{ runner.temp }}/rt-spirv
+      # The Metal libraries, each kept by the content it is compiled from (cmake/metal_kept.cmake): the same for both
+      # processors, and taken by any later build of the same texts.
+      - id: metal
+        if: matrix.build == 'host'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: ${{ runner.temp }}/metal-prebuilt
+          key: metal-prebuilt-none
+          restore-keys: metal-prebuilt-
+      - if: matrix.build == 'host'
         run: |
-          mkdir -p "$RUNNER_TEMP/shipped"
-          cp installer/lumakit/lumakit.luma "$RUNNER_TEMP/shipped/"
-          sh platform/apple/build_macos.sh -t "$TOOLS" -w "$WORK" -a "x86_64 arm64" -m "$RUNNER_TEMP/shipped"
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
-      - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
+          mkdir -p "$RUNNER_TEMP/metal-prebuilt"
+          echo "NEBULA_METAL_PREBUILT=$RUNNER_TEMP/metal-prebuilt" >> "$GITHUB_ENV"
+      - name: Build this processor's part
+        run: |
+          if [ "${{ matrix.build }}" = game ]; then
+            sh platform/apple/build_macos.sh -t "$TOOLS" -w "$WORK" -a "${{ matrix.processor }}" -S -o game
+          else
+            sh platform/apple/build_macos.sh -t "$TOOLS" -w "$WORK" -a "${{ matrix.processor }}" -R "$RUNNER_TEMP/rt-spirv" -S -o host
+            # The Metal texts this build made of the tracer's shaders: the joined app is held against them.
+            mkdir "$WORK/part-${{ matrix.processor }}/rt-msl"
+            cp "$RUNNER_TEMP"/rt-spirv/*.metal "$WORK/part-${{ matrix.processor }}/rt-msl/"
+          fi
+      - if: always() && matrix.build == 'game'
+        uses: ./.github/actions/luma-cache-save
+        with:
+          name: macos
+      # Named by what the folder holds; over 300 MB the longest kept entries leave first.
+      - id: metal-now
+        if: matrix.build == 'host'
+        run: |
+          cd "$RUNNER_TEMP/metal-prebuilt"
+          while [ "$(du -sm . | cut -f1)" -gt 300 ]; do rm -rf "$(ls -tr | head -n 1)"; done
+          [ -z "$(ls)" ] || echo "key=metal-prebuilt-$(ls | shasum -a 256 | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - if: matrix.build == 'host' && github.ref == 'refs/heads/main' && steps.metal-now.outputs.key != '' && steps.metal-now.outputs.key != steps.metal.outputs.cache-matched-key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
-          path: ${{ runner.temp }}/sccache
+          path: ${{ runner.temp }}/metal-prebuilt
+          key: ${{ steps.metal-now.outputs.key }}
+      - name: Save the compiler cache
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
+        with:
           key: ${{ steps.cache.outputs.key }}
+          # The program stages are the same for both processors: one of the two keeps them.
+          stages-key: ${{ matrix.processor == 'arm64' && matrix.build == 'host' && steps.cache.outputs.stages-key || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: mac-part-${{ matrix.processor }}-${{ matrix.build }}
+          path: ${{ env.WORK }}/part-*
+          retention-days: 1
+          if-no-files-found: error
+
+  macos:
+    name: Mac
+    needs: [rt-spirv, macos-part]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: The two halves
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          pattern: mac-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/parts
+      - name: The tracer's shaders (what the app's are held against below)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rt-spirv-metal
+          path: ${{ runner.temp }}/rt-spirv
+      - name: Join them into Nebula.app
+        run: |
+          cp "$RUNNER_TEMP"/parts/part-arm64/rt-msl/*.metal "$RUNNER_TEMP/rt-spirv/"
+          echo "WORK=$HOME/nebula-work" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/shipped"
+          cp installer/lumakit/lumakit.luma "$RUNNER_TEMP/shipped/"
+          sh platform/apple/build_macos.sh -P "$RUNNER_TEMP/parts" -w "$HOME/nebula-work" -a "x86_64 arm64" -m "$RUNNER_TEMP/shipped"
       # The renderer's own shaders come from the app's utility.metallib (P-065): its start takes every one from there and
       # compiles none from its text (utility_library_mtl.mm logs each such compile and the count).
       - name: Start check (Metal)
@@ -579,7 +916,7 @@ jobs:
         timeout-minutes: 5
         run: |
           sh platform/apple/check_module.sh "$WORK/Nebula.app" "$RUNNER_TEMP/module-check"
-          python3 -X utf8 -I tools/check_macos_app.py "$WORK/Nebula.app" --mods
+          python3 -X utf8 -I tools/check_macos_app.py "$WORK/Nebula.app" --mods --rt-msl "$RUNNER_TEMP/rt-spirv"
 
   android:
     name: Android (${{ matrix.abi }})
@@ -593,6 +930,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
+      NEBULA_REQUIRE_NASM: 'ON'
       NEBULA_REQUIRE_FSR3: 'ON'
     strategy:
       fail-fast: false
@@ -600,10 +938,16 @@ jobs:
         abi: [arm64-v8a, x86_64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: ./.github/actions/luma-cache
+        with:
+          name: android
+          leg: ${{ matrix.abi }}
       - id: cache
         uses: ./.github/actions/compiler-cache
         with:
           name: android-${{ matrix.abi }}
+          # Both ABIs compile the same program stages: one entry, which the arm64 job keeps.
+          stages: android
           size: 2560M
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6
         with:
@@ -613,12 +957,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master on 2026-12-10; the toolchain is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: ${{ matrix.abi == 'arm64-v8a' && 'aarch64-linux-android' || 'x86_64-linux-android' }}
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: nebula
       # Ninja, and the system libraries SDL's project looks for when it is configured for this machine (the shader tools).
       - name: Build tools and SDL's system libraries
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build pkg-config \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ninja-build nasm pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev \
             libasound2-dev libpulse-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
@@ -629,32 +976,39 @@ jobs:
       # The row generator's libclang (LLVM_ROOT, native/CMakeLists.txt), and the compiler the shader tools are built with
       # (NEBULA_LLVM, platform/linux/llvm-toolchain.cmake).
       - name: LLVM
+        uses: ./.github/actions/llvm
+      - name: Where it is
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o llvm.tar.xz \
-            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
-          echo "$LLVM_SHA256_LINUX  llvm.tar.xz" | shasum -a 256 -c -
-          mkdir llvm
-          tar -xJf llvm.tar.xz -C llvm --strip-components=1
-          rm llvm.tar.xz
           echo "LLVM_ROOT=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
           echo "NEBULA_LLVM=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/downloads
+        with:
+          name: deps-android
+          pins: ${{ hashFiles('tools/fetch_build_deps.sh') }}
       - name: Dependencies
         run: sh tools/fetch_build_deps.sh "$RUNNER_TEMP/deps" android
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: ffx-vk-shaders
           path: ${{ runner.temp }}/ffx-vk-shaders
-      # galaxy_native_spirv and galaxy_utility_spirv for this machine: SDL's project configured for Linux makes them
-      # (platform/sdl/CMakeLists.txt), and the Android builds take them from NEBULA_HOST_TOOLS.
+      - uses: ./.github/actions/ffx-sdk
+      # galaxy_native_spirv and galaxy_utility_spirv for this machine, which the Android builds take from NEBULA_HOST_TOOLS. x86_64
+      # configures them every time: the SDL host's tests below are built in the same tree.
       - name: Shader tools
+        uses: ./.github/actions/shader-tools
+        with:
+          build: ${{ matrix.abi == 'x86_64' }}
+      # The tests beside the SDL host's code (platform/sdl/*_tests.cpp): no other build has them. The files make the list, and each
+      # has to be a target and a registered test of its name: one more is run without a word here, one that is lost stops the step.
+      - name: The SDL host's own tests
+        if: matrix.abi == 'x86_64'
+        shell: bash
         run: |
-          cmake -S platform/sdl -B "$RUNNER_TEMP/tools" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            "-DCMAKE_TOOLCHAIN_FILE=$PWD/platform/linux/llvm-toolchain.cmake" "-DNEBULA_DEPS=$RUNNER_TEMP/deps" \
-            "-DNEBULA_FFX_VK_SHADERS=$RUNNER_TEMP/ffx-vk-shaders"
-          cmake --build "$RUNNER_TEMP/tools" --target galaxy_native_spirv galaxy_utility_spirv
-          mkdir -p "$RUNNER_TEMP/host-tools"
-          cp "$RUNNER_TEMP/tools/galaxy_native_spirv" "$RUNNER_TEMP/tools/galaxy_utility_spirv" "$RUNNER_TEMP/host-tools/"
+          mapfile -t tests < <(printf '%s\n' platform/sdl/*_tests.cpp | sed 's#.*/\(.*\)\.cpp$#galaxy_\1#')
+          cmake --build "$RUNNER_TEMP/tools" --target "${tests[@]}"
+          only="^($(IFS='|'; echo "${tests[*]}"))\$"
+          ctest --test-dir "$RUNNER_TEMP/tools" -N -R "$only" | grep -x "Total Tests: ${#tests[@]}"
+          ctest --test-dir "$RUNNER_TEMP/tools" -R "$only" --no-tests=error --output-on-failure --timeout 600
       - name: Build the app
         shell: pwsh
         run: |
@@ -678,22 +1032,16 @@ jobs:
             -HostTools (Join-Path $temp 'host-tools') -FfxShaders (Join-Path $temp 'ffx-vk-shaders') -Abis x86_64 -Debuggable `
             -Harness (Join-Path $PWD 'tools/test_driver/android/java') `
             -ReleaseKey ''
-      - name: The compiler cache's hits and misses
-        if: always() && steps.cache.outputs.key != ''
-        shell: bash
-        run: sccache --show-stats
+      - if: always()
+        uses: ./.github/actions/luma-cache-save
+        with:
+          name: android
       - name: Save the compiler cache
-        if: always() && steps.cache.outputs.key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        if: always() && steps.cache.outputs.key != ''
+        uses: ./.github/actions/compiler-cache-save
         with:
-          path: ${{ runner.temp }}/sccache
           key: ${{ steps.cache.outputs.key }}
-      - name: Save the program stages
-        if: always() && steps.cache.outputs.stages-key != '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ${{ runner.temp }}/program-stages
-          key: ${{ steps.cache.outputs.stages-key }}
+          stages-key: ${{ matrix.abi == 'arm64-v8a' && steps.cache.outputs.stages-key || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         if: matrix.abi == 'x86_64'
         with:
@@ -729,7 +1077,7 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           mkdir -p "$ANDROID_AVD_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$SYSTEM_IMAGE" > /dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n start -k "$SYSTEM_IMAGE"
           if ! "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx start; then
             echo "the device was not made where the emulator reads it"
