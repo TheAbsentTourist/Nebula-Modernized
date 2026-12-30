@@ -111,11 +111,6 @@ SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 
     return SlerpUpStep{next_up, axis, step};
 }
 
-f32 smoothstep01(f32 t) {
-    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
-    return x * x * (3.0f - 2.0f * x);
-}
-
 f32 saturate01(f32 x) {
     return FloatUtil::clamp(x, 0.0f, 1.0f);
 }
@@ -285,6 +280,11 @@ Pose orthonormalPose(const Pose& pose) {
 }
 
 }  // namespace
+
+f32 smoothstep01(f32 t) {
+    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
 
 Pull pullStart() {
     return Pull{};

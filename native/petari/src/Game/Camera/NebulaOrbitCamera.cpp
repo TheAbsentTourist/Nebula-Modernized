@@ -253,8 +253,6 @@ bool cameraPointerMenu(const galaxy::orbit_camera::OrbitHostFrame& host) {
                                        sphereSelectorPointerMode(gameStarPointerMode()));
 }
 
-bool lockedCamera(CameraDirector* director);
-
 const char* currentCameraType(CameraDirector* director);
 
 FollowContext buildFollowContext(const Settings& settings, CameraDirector* director) {
@@ -365,16 +363,6 @@ const char* currentCameraType(CameraDirector* director) {
     }
     const char* const kind = holder->getNameStrOf(index);
     return kind != nullptr ? kind : "";
-}
-
-bool lockedCamera(CameraDirector* director) {
-    const bool round_left = MR::isCameraPossibleToRoundLeft();
-    const bool round_right = MR::isCameraPossibleToRoundRight();
-    const char* const kind = currentCameraType(director);
-    if (kind[0] == '\0') {
-        return hasStage() && MR::isEventCameraActive();
-    }
-    return angleLocked(kind, round_left, round_right);
 }
 
 Pose displayedOr(const Pose& fallback) {
