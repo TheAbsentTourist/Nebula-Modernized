@@ -43,6 +43,27 @@ int main() {
     expect(cameraYaw(0.4f, true) > 0.0f, "invert x keeps look yaw sign");
 
     {
+        const Vec3f up = v3(0.0f, 1.0f, 0.0f);
+        OrbitCam cam = snapCamToPose(v3(0.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 400.0f), up);
+        const auto elevation = [&](const Vec3f& dir) {
+            const f32 along = dot3(dir, up);
+            Vec3f flat = dir - up * along;
+            f32 horiz = flat.length();
+            if (horiz < 1.0e-8f) {
+                horiz = 1.0e-8f;
+            }
+            return atan2f(along, horiz);
+        };
+        const f32 before = elevation(cam.dir);
+        cam = addLookDir(cam, up, 0.0f, -0.08f, false);
+        const f32 after_look = elevation(cam.dir);
+        expect(fabsf(after_look - before) > 0.02f, "vertical look input changes pitch on cam.dir");
+        cam = smoothCamUp(cam, up, cam.dir);
+        const f32 after_gravity = elevation(cam.dir);
+        expect(near(after_gravity, after_look, 0.002f), "gravity frame step preserves pitch after look");
+    }
+
+    {
         const Vec3f watch = v3(10.0f, 0.0f, 0.0f);
         const Vec3f eye = v3(10.0f, 0.0f, 400.0f);
         const Vec3f up = v3(0.0f, 1.0f, 0.0f);
