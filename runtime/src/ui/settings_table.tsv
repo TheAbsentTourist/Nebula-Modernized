@@ -91,7 +91,7 @@ orbit.look_scale	runtime	orbit_camera.look_scale	float	0.05..4	0.4	Controls	Orbi
 orbit.pointer_gain	runtime	orbit_camera.pointer_gain	float	0..4	0.5	Controls	-	now	-	-	-	-	-
 orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	OrbitInvertX	now	-	y	y	-	Orbit invert yaw
 orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	OrbitInvertY	now	-	y	y	-	Orbit invert pitch
-orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit wall pull
+orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit spring-arm collision
 orbit.run_pitch_settle	runtime	orbit_camera.run_pitch_settle	bool	0|1	1	General	OrbitRunPitchSettle	now	-	y	y	-	Run pitch settle
 steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	SteamTrackpadCursor	now	-	y	y	Steam Controller selected	Right trackpad pointer; L1 and R1 fire Star Bits
 cutscene_upscale	runtime	modernized_cutscene.upscale	enum	off|shader|local	off	General	CutsceneUpscale	now	-	y	y	-	Cutscene upscale

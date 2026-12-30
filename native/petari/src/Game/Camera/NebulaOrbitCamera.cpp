@@ -8,10 +8,10 @@
 #include "Game/Camera/CameraManGame.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #include "Game/Camera/NebulaOrbitCameras.hpp"
+#include "Game/Camera/NebulaOrbitArmCollision.hpp"
 #include "Game/Camera/NebulaOrbitLookInput.hpp"
 #include "Game/Camera/NebulaOrbitMath.hpp"
 #include "Game/Camera/NebulaOrbitModes.hpp"
-#include "Game/Map/HitInfo.hpp"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
@@ -88,7 +88,9 @@ MenuClick sMenuClick = menuClickStart();
 bool sMenuWas = false;
 bool sMenuLeftWas = false;
 bool sMouseMiddleWas = false;
-Pull sPull = pullStart();
+NebulaOrbitArm::ArmState sArm = NebulaOrbitArm::armStateStart();
+Vec3f sPlayerPosPrev{};
+u32 sPlayerPosTick = 0xffffffffu;
 bool sWasGameView = false;
 ViewBlend sBlend = viewBlendIdle();
 bool sHolding = false;
@@ -366,10 +368,10 @@ Pose modViewPose() {
         return Pose{};
     }
     Pose pose = poseFromOrbitCam(sCam);
-    if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
+    if (sArm.shown_arm > 1.0f && sArm.shown_arm + 0.5f < sCam.dist) {
         const f32 len = sCam.dir.length();
         if (len > 1.0e-6f) {
-            pose.eye = sCam.watch + sCam.dir * (sPull.dist / len);
+            pose.eye = sCam.watch + sCam.dir * (sArm.shown_arm / len);
         }
     }
     pose.fov = sLastFov;
@@ -383,70 +385,99 @@ void beginGameViewBlend() {
     }
 }
 
-struct CameraStrike {
-    Vec3f hit{};
-    Vec3f normal{0.0f, 1.0f, 0.0f};
-    bool found = false;
-};
-
-CameraStrike cameraStrike(const Vec3f& at, const Vec3f& delta) {
-    CameraStrike strike{};
-    strike.hit = delta;
-    if (hasStage()) {
-        const s32 count = Collision::checkStrikeLineToMap(at, delta, 0, nullptr, nullptr);
-        for (s32 i = 0; i < count; i++) {
-            if (const HitInfo* const info = Collision::getStrikeInfoMap(static_cast< u32 >(i)); info != nullptr) {
-                if (!MR::isCameraCodeThrough(&info->mParentTriangle)) {
-                    const Vec3f hit = info->mHitPos;
-                    if (!strike.found || (hit - at).length() < (strike.hit - at).length()) {
-                        strike.hit = hit;
-                        if (const Vec3f* const face = info->mParentTriangle.getFaceNormal(); face != nullptr &&
-                                                                           face->squared() > 1.0e-8f) {
-                            strike.normal = *face;
-                        }
-                        strike.found = true;
-                    }
-                }
-            }
-        }
-        return strike;
+Vec3f armUnit(const Vec3f& v, const Vec3f& fallback) {
+    if (v.squared() < 1.0e-8f) {
+        return fallback;
     }
-    Vec3f n;
-    Vec3f hit;
-    if (MR::getFirstPolyNormalOnLineToMap(&n, at, delta, &hit, nullptr)) {
-        strike.hit = hit;
-        strike.normal = n;
-        strike.found = true;
+    Vec3f out = v;
+    const f32 len = out.length();
+    if (len > 1.0e-8f) {
+        out /= len;
     }
-    return strike;
+    return out;
 }
 
-Vec3f collide(const Vec3f& at, const Vec3f& eye, bool use_collision) {
-    const Vec3f delta = eye - at;
+NebulaOrbitArm::ArmPlayerFrame playerFrameForArm(const Vec3f& up) {
+    NebulaOrbitArm::ArmPlayerFrame frame{};
+    frame.up = up;
+    frame.tick = sCamTick;
+    frame.contiguous_tick = sPlayerPosTick != 0xffffffffu && sCamTick - sPlayerPosTick == 1u;
+    if (hasPlayer()) {
+        MarioActor* const mario = MarioAccess::getPlayerActor();
+        frame.pos = mario->mPosition;
+        frame.center = mario->mCenterPos;
+        mario->getUpVec(&frame.tall);
+        frame.tall = armUnit(frame.tall, up);
+        Vec3f drawn;
+        mario->getFrontVec(&drawn);
+        if (drawn.squared() > 1.0e-8f) {
+            frame.leans = armUnit(drawn, frame.tall);
+        } else {
+            frame.leans = frame.tall;
+        }
+        if (sPlayerPosTick != 0xffffffffu) {
+            frame.move = frame.pos - sPlayerPosPrev;
+        }
+        sPlayerPosPrev = frame.pos;
+        sPlayerPosTick = sCamTick;
+    } else {
+        frame.pos = sCam.watch;
+        frame.center = sCam.watch;
+        frame.tall = up;
+        frame.leans = up;
+    }
+    return frame;
+}
+
+f32 armPitch(const Vec3f& offset, const Vec3f& up) {
+    const f32 span = offset.length();
+    if (span < 0.0001f || up.squared() < 1.0e-8f) {
+        return 0.0f;
+    }
+    const Vec3f up_n = armUnit(up, up);
+    const f32 vertical = offset.dot(up_n);
+    Vec3f flat = offset - up_n * vertical;
+    f32 horiz = flat.length();
+    if (horiz < 0.0001f) {
+        horiz = 0.0001f;
+    }
+    return atan2f(vertical, horiz);
+}
+
+void applyPlayerBodyVisibility(bool hide_body) {
+    if (!hasPlayer()) {
+        return;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (hide_body) {
+        mario->mModHidden |= kModHiddenBody;
+    } else {
+        mario->mModHidden &= static_cast< u8 >(~kModHiddenBody);
+    }
+}
+
+Vec3f collideArm(const Vec3f& watch, const Vec3f& eye, const Vec3f& up, f32 fov, bool use_collision) {
+    const Vec3f delta = eye - watch;
     const f32 clear = delta.length();
-    if (!use_collision || clear < 1.0f) {
-        sPull = pullStep(sPull, clear, clear, false);
+    if (clear < 1.0e-6f) {
         return eye;
     }
-    f32 want = clear;
-    bool blocked = false;
-    const CameraStrike strike = cameraStrike(at, delta);
-    const Vec3f hit = strike.hit;
-    if ((hit - at).length() + 1.0f < clear) {
-        want = pullDistance(at, eye, hit, 30.0f);
-        want = softenWallPull(delta, strike.normal, want, clear);
-        blocked = want + 1.0f < clear;
+    NebulaOrbitArm::ArmOptions options{};
+    options.collision = use_collision;
+    options.foresee = use_collision;
+    options.stay_behind_thin = use_collision;
+    NebulaOrbitArm::ArmMapQueries map{};
+    if (hasStage()) {
+        NebulaOrbitArm::armMapQueriesFromStage(&map);
     }
-    sPull = pullStep(sPull, want, clear, blocked);
-    if (sPull.dist + 0.5f >= clear) {
-        return eye;
-    }
-    const Vec3f dir = delta;
-    const f32 len = dir.length();
-    if (len < 1e-6f) {
-        return eye;
-    }
-    return at + dir * (sPull.dist / len);
+    Vec3f pivot = watch;
+    const Vec3f arm_dir = armUnit(delta, delta);
+    const f32 pitch = armPitch(delta, up);
+    const NebulaOrbitArm::ArmCollideResult solved =
+        NebulaOrbitArm::armCollide(sArm, map, playerFrameForArm(up), &pivot, arm_dir, pitch, clear, fov, options,
+                                   NebulaOrbit::kCamStepDt);
+    applyPlayerBodyVisibility(solved.hide_player_body);
+    return solved.eye;
 }
 
 void releaseView() {
@@ -454,11 +485,12 @@ void releaseView() {
         luma::draw::view::nativeClearMainEye();
         sHolding = false;
     }
-    sPull = pullStart();
+    NebulaOrbitArm::armCollideReset(sArm);
 }
 
 void releaseCamera() {
     releaseView();
+    sPlayerPosTick = 0xffffffffu;
     sResetting = false;
     sCam.ready = false;
     sBlend = viewBlendIdle();
@@ -770,7 +802,7 @@ void afterCalcPose(CameraDirector* director) {
     orbit_pose.fov = fov;
 
     if (sBlend.active) {
-        const Vec3f shown_eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+        const Vec3f shown_eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
         Pose shown = orbit_pose;
         shown.eye = shown_eye;
         const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
@@ -779,7 +811,7 @@ void afterCalcPose(CameraDirector* director) {
         return;
     }
 
-    const Vec3f eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+    const Vec3f eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
     Vec3f pic = orbit_pose.up;
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
