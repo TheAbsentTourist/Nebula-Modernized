@@ -542,6 +542,16 @@ enum {
     NEBULA_OPTION_ORBIT_INVERT_Y,
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
+    /* 1 uses zoom presets and wheel zoom instead of following the game camera distance. */
+    NEBULA_OPTION_ORBIT_ZOOM,
+    /* 1 widens FOV slightly when zoomed out. */
+    NEBULA_OPTION_ORBIT_ZOOM_FOV,
+    /* Default zoom preset: 0 close, 1 normal, 2 far. */
+    NEBULA_OPTION_ORBIT_ZOOM_PRESET,
+    /* 1 eases the camera behind Mario on recenter; 0 snaps like vanilla orbit reset. */
+    NEBULA_OPTION_ORBIT_EASED_RECENTER,
+    /* 1 allows taking over fixed cameras in open areas after the player looks around. */
+    NEBULA_OPTION_ORBIT_FIXED_TAKEOVER,
     /* Movement (Nebula-Modernized Odyssey-style tweaks): 1 on, 0 off. */
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,

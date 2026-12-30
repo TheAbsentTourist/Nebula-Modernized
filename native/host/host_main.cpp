@@ -5166,6 +5166,36 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
+    case NEBULA_OPTION_ORBIT_ZOOM:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.zoom ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_ZOOM_FOV:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.zoom_fov ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_ZOOM_PRESET:
+#if defined(NEBULA_HOST_RENDERER)
+        return std::min(2u, galaxy::get_runtime_scalar_settings().orbit_camera.zoom_preset);
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_EASED_RECENTER:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.eased_recenter ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_FIXED_TAKEOVER:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.fixed_takeover ? 1u : 0u;
+#else
+        return 1u;
+#endif
     case NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP:
 #if defined(NEBULA_HOST_RENDERER)
         return galaxy::get_runtime_scalar_settings().modernized_movement.hip_drop_jump ? 1u : 0u;

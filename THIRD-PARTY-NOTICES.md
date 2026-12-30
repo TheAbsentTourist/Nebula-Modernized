@@ -417,6 +417,7 @@ Nebula was developed under the name GalaxyRecomp. Revisions before the change to
 | Dusklight | CC0 1.0 | Layout fitting and pointer focus handling | `runtime/include/galaxy/content_viewport.h`, `runtime/include/galaxy/native_input.h`, `runtime/include/galaxy/host_pointer_events.h` |
 | Dusklight | CC0 1.0 | Widescreen camera and HUD scaling | `runtime/include/galaxy/display_aspect.h` |
 | Petari | CC0 1.0 | Audio engine behaviour and command formats for the native audio host | `native/petari/src/Game/Sound`, `runtime/include/galaxy/native_audio_bus.h` |
+| [NebulaFreeCam](https://github.com/keepvaibin/NebulaFreeCam) | GPL-3.0 | Orbit zoom presets, eased recenter, game-camera yield and cut blending | `native/petari/src/Game/Camera/NebulaOrbitZoom.cpp`, `NebulaOrbitRecenter.cpp`, `NebulaOrbitYield.cpp` and their headers |
 
 GPL-2.0-or-later code is used under version 3 of the license in this GPL-3.0-only work.
 

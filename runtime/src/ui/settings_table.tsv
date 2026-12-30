@@ -92,6 +92,11 @@ orbit.pointer_gain	runtime	orbit_camera.pointer_gain	float	0..4	0.5	Controls	-	n
 orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	OrbitInvertX	now	-	y	y	-	Orbit invert yaw
 orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	OrbitInvertY	now	-	y	y	-	Orbit invert pitch
 orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit wall pull
+orbit.zoom	runtime	orbit_camera.zoom	bool	0|1	1	General	OrbitZoom	now	-	y	y	-	Orbit zoom
+orbit.zoom_fov	runtime	orbit_camera.zoom_fov	bool	0|1	1	General	OrbitZoomFov	now	-	y	y	-	Orbit zoom FOV
+orbit.zoom_preset	runtime	orbit_camera.zoom_preset	integer	0|1|2	1	General	OrbitZoomPreset	now	-	y	y	-	Orbit zoom preset
+orbit.eased_recenter	runtime	orbit_camera.eased_recenter	bool	0|1	1	General	OrbitEasedRecenter	now	-	y	y	-	Orbit eased recenter
+orbit.fixed_takeover	runtime	orbit_camera.fixed_takeover	bool	0|1	1	General	OrbitFixedTakeover	now	-	y	y	-	Orbit fixed takeover
 steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	SteamTrackpadCursor	now	-	y	y	Steam Controller selected	Right trackpad pointer; L1 and R1 fire Star Bits
 cutscene_upscale	runtime	modernized_cutscene.upscale	enum	off|shader|local	off	General	CutsceneUpscale	now	-	y	y	-	Cutscene upscale
 movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	MovementHipDropJump	now	-	y	y	-	Ground-pound jump boost
