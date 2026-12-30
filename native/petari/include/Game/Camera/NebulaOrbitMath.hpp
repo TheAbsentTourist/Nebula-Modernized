@@ -30,9 +30,12 @@ constexpr f32 kPullSmoothTime = 0.10f;
 constexpr f32 kPitchSettleStep = 0.08f;
 constexpr f32 kBasisTwistRate = 0.28f;
 constexpr f32 kBasisTwistMaxStep = 0.12f;
-constexpr f32 kGravitySmoothTime = 0.12f;  // critically damped spherical track of camera gravity-up
-constexpr f32 kGravitySampleRate = 0.32f;  // spherical low-pass of the raw gravity sample
-constexpr f32 kGravityMaxOmega = kUpSmoothMaxStep / kCamStepDt;
+// Gravity frame track (NebulaFreeCam camera.c frame_step, keepvaibin/NebulaFreeCam, GPL-3.0-only).
+constexpr f32 kGravityStepLo = 1.6f * kPi / 180.0f;
+constexpr f32 kGravityStepHi = 3.2f * kPi / 180.0f;
+constexpr f32 kGravityEaseTau = 1.0f / 7.0f;
+constexpr f32 kGravityMaxTurnRate = 5.0f;  // radians per second cap on the eased move
+constexpr f32 kGravityFlipAngle = 150.0f * kPi / 180.0f;
 constexpr s32 kViewBlendTotal = 27;
 constexpr s32 kIdleGraceFrames = 240;
 constexpr s32 kIdleRampFrames = 165;
@@ -83,10 +86,8 @@ struct ViewBlend {
 
 struct GravityTracker {
     bool ready = false;
-    Vec3f up{};
-    Vec3f sample{};
-    Vec3f twist{};
-    Vec3f omega{};
+    Vec3f up{};           // this frame's raw gravity-up target from the game
+    Vec3f last_target{};  // previous frame's raw target (cam.last_up in NebulaFreeCam)
 };
 
 struct DirAndDist {
@@ -125,6 +126,10 @@ f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
 Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir);
+OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir, GravityTracker* tracker);
+
+Vec3f carryVec(const Vec3f& v, const Vec3f& from_dir, const Vec3f& to_dir, const Vec3f& flip_spare);
+Vec3f stepGravityUp(const Vec3f& before, const Vec3f& target, const Vec3f& prev_target, const Vec3f& ref_dir);
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up);
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up, const Vec3f& prev_axis);
 
