@@ -23,6 +23,7 @@
 #include "Game/Util/EventUtil.hpp"
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Util/MapUtil.hpp"
+#include "Game/MapObj/GCapture.hpp"
 #include "Game/Util/PlayerUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
 #include "Game/System/StarPointerOnOffController.hpp"
@@ -116,18 +117,26 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
         return holdGravityUp(previous, previous);
     }
     MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (MR::isPlayerGCaptured()) {
+        return holdGravityUp(previous, previous);
+    }
     Vec3f primary{};
     Vec3f alternate{};
     bool have_primary = false;
     bool have_alternate = false;
 
+    // NebulaFreeCam tracks Mario's air gravity so the horizon follows the walk path.
+    have_primary = gravityUpFromVector(mario->getAirGravityVec(), &primary);
+
     // Bind/rush yields orbit view (`isPlayerInRush`). Pose Y from `getPlayerBaseMtx`
     // spins through Launch Star / pull-star / tumble animations, so gravity-up stays
-    // on Mario's gravity even if a bind frame is sampled.
+    // on sampled gravity when air gravity is unusable.
     if (MR::isPlayerElementModeBee()) {
-        have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
+        if (!have_primary) {
+            have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
+        }
         have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
-    } else {
+    } else if (!have_primary) {
         Vec3f gravity;
         mario->getGravityVector(&gravity);
         have_primary = gravityUpFromVector(gravity, &primary);
@@ -135,6 +144,8 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
         if (!have_primary) {
             have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
         }
+    } else {
+        have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
     }
 
     if (!have_primary && !have_alternate) {
@@ -158,14 +169,14 @@ Vec3f gravityUp() {
     if (sGravity.ready && sGravityTick == sCamTick) {
         return sGravity.up;
     }
-    const Vec3f previous = sGravity.ready ? sGravity.up : Vec3f(0.0f, 1.0f, 0.0f);
+    const Vec3f previous = sGravity.ready ? sGravity.last_target : Vec3f(0.0f, 1.0f, 0.0f);
     const Vec3f raw = queryPlayerGravityUp(previous);
     // Camera-kind changes and game-view exits also ask for gravity in the same
-    // tick as afterCalcPose; advancing twice doubled the inversion rate.
-    const Vec3f ref = sCam.dir.squared() > 1.0e-8f ? sCam.dir : Vec3f(0.0f, 0.0f, 1.0f);
-    sGravity = gravityTrackerStep(sGravity, raw, ref);
+    // tick as afterCalcPose; caching the raw target once per tick avoids double steps.
+    sGravity.up = raw;
+    sGravity.ready = true;
     sGravityTick = sCamTick;
-    return sGravity.up;
+    return raw;
 }
 
 bool menuActive() {
@@ -722,7 +733,7 @@ void afterCalcPose(CameraDirector* director) {
         sCam.up = gravity_target;
         sCam.watch = pose->mWatchPos;
     }
-    sCam = smoothCamUp(sCam, gravity_target, sCam.dir);
+    sCam = smoothCamUp(sCam, gravity_target, sCam.dir, &sGravity);
     const Vec3f up = sCam.up;
     sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
     Pose orbit_pose = poseFromOrbitCam(sCam);
