@@ -67,7 +67,9 @@
 #include "galaxy/mii_import.h"
 #include "galaxy/guarded_steps.h"
 #include "galaxy/ui/background_read.h"
+#include "galaxy/mod_fetch.h"
 #include "galaxy/mod_import.h"
+#include "galaxy/mod_link.h"
 #include "galaxy/mod_consent.h"
 #include "galaxy/luma_mods_service.h"
 #include "galaxy/mod_log.h"
@@ -90,11 +92,13 @@
 #include "galaxy/ui/launcher.h"
 #include "galaxy/ui/launcher_model.h"
 #include "galaxy/ui/menu_steps.h"
+#include "galaxy/ui/card_grid.h"
 #include "galaxy/ui/settings_lock.h"
 #include "galaxy/ui/settings_popup_choice.h"
 #include "galaxy/input/host_input.h"
 #include "galaxy/ui/sentences.h"
 #include "galaxy/ui/controls_rows.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/ui/graphics_rules.h"
 #include "galaxy/ui/settings_model.h"
 #include "galaxy/ui/settings_transaction.h"
@@ -104,6 +108,8 @@
 #include "galaxy/ui/settings_general_page.h"
 #include "galaxy/ui/native_settings_row_bridge.h"
 #include "galaxy/ui/preview_recording_presence.h"
+#include "galaxy/ui/settings_retro_page.h"
+#include "galaxy/retro_achievements.h"
 #include "galaxy/ui/menu_keys.h"
 #include "galaxy/ui/settings_diff.h"
 #include "galaxy/ui/controls_settings_layout.h"
@@ -115,6 +121,7 @@
 #include "galaxy/ui/settings_tabs.h"
 #include "galaxy/mod_support.h"
 #include "galaxy/achievements.h"
+#include "galaxy/recomp_achievements.h"
 #include "galaxy/host_extension.h"
 #include "galaxy/luma_capture_service.h"
 #include "galaxy/stats.h"
@@ -255,6 +262,10 @@ bool dlss_prompt_key(std::uintptr_t key, bool was_down, bool accept);
 bool restart_ask_key(std::uintptr_t key, bool was_down, bool accept);
 bool mod_question_key(std::uintptr_t key, bool was_down, bool accept);
 bool mod_question_up();
+void close_retro_phone();
+bool retro_phone_key(std::uintptr_t key, bool was_down);
+extern std::atomic<bool> s_retro_phone;
+extern std::atomic<bool> s_retro_ask_sign_out;
 bool mods_page_key(std::uintptr_t key, bool accept, bool was_down);
 // The MODS page's screen of its own, in the order mods_page_rows picks them (ui::SettingsScreen's Mod ones); None: the
 // lists, or another page.
@@ -275,6 +286,12 @@ std::vector<std::string> license_pages(const std::string& text, std::size_t firs
 void open_log_entry(std::size_t at);
 void open_text_page(const std::string& id, const std::string& text);
 void revert_mods_draft();
+void revert_mod_settings(const std::string& id);
+std::string mod_settings_open_pending();
+std::vector<ui::SettingChange> mod_settings_changes(const std::string& id);
+void back_from_mod_screen();
+bool mod_settings_shown();
+bool card_grid_key(std::uintptr_t key, bool accept, bool was_down);
 bool hold_for_consent();
 void dlss_dismiss_prompt();
 void poll_dlss_download();
@@ -289,11 +306,12 @@ constexpr unsigned kModsTab = 5u;
 // value for the draft, how left/right change the draft (none: the row is fixed) and a help line; a
 // heading starts a section and is never selected. CONTROLS keeps its own rows.
 using ui::SettingsRow;
+std::vector<std::pair<std::size_t, std::string>> changed_mod_rows_locked(const galaxy::mods::ModInfo& draft,
+                                                                         const std::vector<SettingsRow>& rows);
 using ui::button_row;
 std::vector<SettingsRow> settings_page(unsigned tab, const RenderConfig& draft, const RuntimeSettings& runtime,
                                        const RenderFeatureCaps& caps);
-bool settings_page_tab(unsigned tab) { return tab != kControlsTab && tab != 3u; }
-bool selected_row_takes_a_key(unsigned tab);
+bool settings_page_tab(unsigned tab) { return tab != kControlsTab && tab != 3u; }bool selected_row_takes_a_key(unsigned tab);
 
 // The temporal upscaler this configuration runs here, FSR 3.1 where it stands in for DLSS or XeSS (ui::temporal_upscaler_runs);
 // once the renderer spoke of this setting, the one that does run (upscaler_status.h).
@@ -336,7 +354,7 @@ std::vector<unsigned> available_upscalers() {
 float upscaler_render_fraction(const RenderConfig& render, Extent target) {
     const unsigned temporal = temporal_upscaler(render);
     const unsigned engine = ui::render_scale_engine(render.upscaler, temporal);
-    float fraction = render_scale_fraction(render_scale_run(render.chosen.render_scale, engine));
+    float fraction = render_scale_fraction(render_scale_run(render.chosen.render_scale, engine, render.chosen.dlaa));
     if (temporal == 3u && target.first != 0u) {
         const unsigned narrowest = host_window::dlss_min_width(render.temporal_quality, target.first, target.second);
         fraction = std::min(std::max(fraction, static_cast<float>(narrowest) / static_cast<float>(target.first)), 1.0f);
@@ -577,6 +595,10 @@ bool popup_choice_turn(std::uintptr_t key, bool was_down, unsigned count) {
 }
 // The leave question's list of changes, as it was when it was asked, and the page of it shown.
 std::vector<ui::SettingChange> s_leave_changes;
+// The mod whose Settings page the leave question was asked on (empty: it asks about closing the menu), and whether that
+// page closes once the Apply that answered it has landed. Under s_native_settings_mutex.
+std::string s_leave_mod;
+std::string s_back_from_mod;
 unsigned s_leave_page = 0u;
 std::vector<ui::SettingChange> settings_changes();
 // HDR was just turned on with Apply: the calibration opens by itself once the picture is HDR (the next frame, or when
@@ -704,6 +726,7 @@ std::uint64_t s_capture_seen_ms = 0u;
 std::atomic<bool> s_capture_focus_lost{false};  // the window lost the keyboard since the wait began
 constexpr std::uint64_t kCaptureTimeoutMs = 6000u;
 constexpr std::uint64_t kCaptureStepMs = 100u;
+galaxy::input::WheelNotches s_capture_wheel;  // the wheel's turn while a row waits (s_native_settings_mutex)
 std::string s_controls_message;
 std::uint64_t s_controls_message_until_ms = 0u;
 // The window thread's left/right-resolved code for the key being handled.
@@ -1009,36 +1032,6 @@ ControlsSensors controls_sensors() {
     return ui::with_device_motion(s_controls_scheme, have);
 }
 
-
-std::vector<ControlsRow> controls_tail_rows() {
-    using galaxy::input::scheme_is_gamepad;
-    std::vector<ControlsRow> rows{ControlsRow::PointerSpeed, ControlsRow::InvertPointerY};
-    if (scheme_is_gamepad(s_controls_scheme)) {
-        rows.push_back(ControlsRow::StickDeadzone);
-        rows.push_back(ControlsRow::PointerDeadzone);
-        rows.push_back(ControlsRow::PointerHide);
-        // A generic controller has no standard motor report: no vibration.
-        if (s_controls_scheme != galaxy::input::ControlScheme::Generic) {
-            rows.push_back(ControlsRow::Vibration);
-            rows.push_back(ControlsRow::VibrationStrength);
-        }
-    }
-    // The pointer's source where the controller has more than its stick, each source's sensitivity while it points.
-    const galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
-    const ControlsSensors have = controls_sensors();
-    if (have.gyro || have.touch) {
-        rows.push_back(ControlsRow::Pointer);
-        if (tuning.gyro_pointer && have.gyro) rows.push_back(ControlsRow::GyroSensitivity);
-        if (tuning.touch_pointer && have.touch) rows.push_back(ControlsRow::TouchSensitivity);
-    }
-    if (have.sensors) {
-        rows.push_back(ControlsRow::MotionShake);
-        rows.push_back(ControlsRow::ShakeSensitivity);
-    }
-    rows.push_back(ControlsRow::Reset);
-    return rows;
-}
-
 void refresh_controls_devices(bool force);
 
 void push_controls_heading(std::vector<ControlsRowInfo>& rows, std::string text) {
@@ -1084,10 +1077,6 @@ std::vector<ControlsRowInfo> controls_rows() {
         return rows;
     }
     if (galaxy::input::is_phone(s_controls_device)) {
-        if (s_controls_devices.count != 1u || !galaxy::input::is_phone(s_controls_devices.entries[0].key)) {
-            push_controls_heading(rows, "DEVICE");
-            rows.push_back({ControlsRow::Device});
-        }
 #if defined(__ANDROID__)
         for (const ControlsRow kind : ui::phone_motion_rows(
                  s_runtime_draft, galaxy::input::g_device_has_gyroscope.load(std::memory_order_relaxed),
@@ -1095,7 +1084,6 @@ std::vector<ControlsRowInfo> controls_rows() {
             rows.push_back({kind});
         }
 #endif
-        push_controls_heading(rows, "TOUCH");
         rows.push_back({ControlsRow::ArrangeTouch});
         if (galaxy::host::touch_controls_present()) {
             for (const ControlsRow kind : {ControlsRow::TouchSize, ControlsRow::TouchOpacity, ControlsRow::TouchVibration,
@@ -1105,15 +1093,10 @@ std::vector<ControlsRowInfo> controls_rows() {
         }
         return rows;
     }
-    push_controls_heading(rows, "DEVICE");
-    if (s_controls_devices.count != 1u || !galaxy::input::is_phone(s_controls_devices.entries[0].key)) {
-        rows.push_back({ControlsRow::Device});
-    }
     std::vector<ControlsRow> tail =
         ui::controls_tail_rows(s_controls_scheme, s_controls_draft.tune(s_controls_scheme), controls_sensors());
     // On a device that lends its sensors the motion rows come first, above the bindings.
     for (const ControlsRow kind : ui::lift_motion_rows(tail)) rows.push_back({kind});
-    push_controls_heading(rows, "KEYBINDINGS");
     for (unsigned index = 0; index < galaxy::input::kGameInputCount; ++index) {
         const GameInput target = index == 2u ? GameInput::JumpBack
                                  : index > 2u ? static_cast<GameInput>(index - 1u)
@@ -1187,632 +1170,6 @@ void start_controls_capture_at(std::size_t target) {
     s_capture_left_ms = kCaptureTimeoutMs;
     s_capture_seen_ms = galaxy::steady_ms();
     s_capture_focus_lost.store(false, std::memory_order_relaxed);
-    if (!capturing_a_key()) {
-        galaxy::host::arm_controller_binding_capture(s_controls_scheme, s_controls_device.slot);
-    }
-}
-
-void start_controls_capture(galaxy::input::GameInput target) {
-    start_controls_capture_at(static_cast<std::size_t>(target));
-}
-
-void set_screenshot_key(std::uint8_t key) {
-    s_runtime_draft.screenshot_key = key;
-    std::cerr << "[settings] SCREENSHOT KEY: " << screenshot_key_name(key) << '\n';
-}
-
-void finish_controls_capture(galaxy::input::InputSource source) {
-    if (!controls_capturing()) {
-        return;
-    }
-    if (s_capture_target == kScreenshotKeyCapture) {
-        end_controls_capture();
-        if (source.kind != galaxy::input::SourceKind::Key || !screenshot::key_allowed(source.code)) {
-            show_controls_message("THAT INPUT CANNOT DRIVE THIS ROW");
-            return;
-        }
-        set_screenshot_key(source.code);
-        return;
-    }
-    if (s_capture_target >= kModCaptureBase) {
-        // A mod's action: a source its game control could take (mod_actions::bind refuses the others).
-        const std::size_t index = s_capture_target - kModCaptureBase;
-        end_controls_capture();
-        const std::vector<galaxy::input::mod_actions::Listed> actions = mod_action_list();
-        if (index >= actions.size()) return;
-        const galaxy::input::mod_actions::Listed& action = actions[index];
-        if (!galaxy::input::binding_source_allowed(s_controls_scheme, action.follows, source)) {
-            show_controls_message("THAT INPUT CANNOT DRIVE THIS ROW");
-            return;
-        }
-        galaxy::input::TargetBindings bindings = mod_action_draft(s_controls_scheme, action);
-        galaxy::input::add_binding(bindings, source);
-        mod_binds_draft(s_controls_scheme)[mod_action_key(action)] = bindings;
-        std::cerr << "[settings] bind " << galaxy::input::control_scheme_id(s_controls_scheme) << ".mod "
-                  << mod_action_key(action) << " = " << galaxy::input::format_target_bindings(s_controls_scheme, bindings)
-                  << '\n';
-        return;
-    }
-    const auto target = static_cast<galaxy::input::GameInput>(s_capture_target);
-    end_controls_capture();
-    if (!galaxy::input::binding_source_allowed(s_controls_scheme, target, source)) {
-        show_controls_message("THAT INPUT CANNOT DRIVE THIS ROW");
-        return;
-    }
-    galaxy::input::add_binding(s_controls_draft.table(s_controls_scheme)[target], source);
-    std::cerr << "[settings] bind " << galaxy::input::control_scheme_id(s_controls_scheme) << '.'
-              << galaxy::input::game_input_id(target) << " = "
-              << galaxy::input::format_target_bindings(
-                     s_controls_scheme, s_controls_draft.table(s_controls_scheme)[target])
-              << '\n';
-}
-
-void expire_controls_capture() {
-    if (!controls_capturing()) {
-        return;
-    }
-    const std::uint64_t now = galaxy::steady_ms();
-    s_capture_left_ms -= std::min({now - s_capture_seen_ms, kCaptureStepMs, s_capture_left_ms});
-    s_capture_seen_ms = now;
-    if (s_capture_left_ms == 0u || s_capture_focus_lost.load(std::memory_order_relaxed)) {
-        end_controls_capture();
-    }
-}
-
-constexpr std::uint64_t kControlsDevicesRefreshMs = 500u;
-
-// Rebuilds the device list from what is attached and keeps the edited device
-// through hot plug (a controller of the same family takes over, else the
-// keyboard and mouse).
-void refresh_controls_devices(bool force) {
-    const std::uint64_t now = galaxy::steady_ms();
-    if (!force && s_controls_devices_ms != 0u && now - s_controls_devices_ms < kControlsDevicesRefreshMs) {
-        return;
-    }
-    s_controls_devices_ms = now;
-    std::array<galaxy::input::ControllerInfo, galaxy::input::kMaxControllers> connected{};
-    const std::size_t count = galaxy::host::connected_controllers(connected);
-    const std::optional<galaxy::input::DeviceKey> active = galaxy::host::last_input_device();
-#if defined(NEBULA_SETTINGS_PHONE)
-    constexpr bool kHasPhone = true;
-#else
-    constexpr bool kHasPhone = false;
-#endif
-    // Only what is attached, on every system.
-    galaxy::input::build_device_list(std::span<const galaxy::input::ControllerInfo>(connected.data(), count), active,
-                                     s_controls_devices, galaxy::host::keyboard_or_mouse_attached(), kHasPhone);
-    // Only what the input mode reads.
-    if (s_input_mode_draft != RuntimeInputMode::Auto) {
-        std::size_t kept = 0;
-        for (std::size_t i = 0; i < s_controls_devices.count; ++i) {
-            const galaxy::input::DeviceKey key = s_controls_devices.entries[i].key;
-            const bool phone = galaxy::input::is_phone(key);
-            const bool keyboard = !phone && key.scheme == galaxy::input::ControlScheme::Keyboard;
-            const bool wanted = s_input_mode_draft == RuntimeInputMode::Phone          ? phone
-                                : s_input_mode_draft == RuntimeInputMode::KeyboardMouse ? keyboard
-                                                                                        : !phone && !keyboard;
-            if (wanted) s_controls_devices.entries[kept++] = s_controls_devices.entries[i];
-        }
-        s_controls_devices.count = kept;
-    }
-    if (s_controls_devices.count == 0u) {
-        end_controls_capture();
-        return;
-    }
-    const galaxy::input::DeviceKey edited =
-        s_controls_devices.entries[galaxy::input::resolve_device(s_controls_devices, s_controls_device)].key;
-    if (!(edited == s_controls_device)) {
-        end_controls_capture();
-        s_controls_device = edited;
-        s_controls_scheme = edited.scheme;
-    }
-}
-
-unsigned native_settings_row_count(unsigned tab) {
-    tab %= kNativeSettingsTabCount;
-    if (settings_page_tab(tab)) {
-        return static_cast<unsigned>(
-            settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps()).size());
-    }
-    return controls_row_count();
-}
-
-// A heading row (never selected).
-bool native_settings_heading(unsigned tab, unsigned row) {
-    tab %= kNativeSettingsTabCount;
-    if (tab == kControlsTab) {
-        const std::vector<ControlsRowInfo> rows = controls_rows();
-        return row < rows.size() && rows[row].kind == ControlsRow::Heading;
-    }
-    const auto page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
-    return row < page.size() && page[row].heading;
-}
-
-bool settings_display_confirming() {
-    return s_display_confirm_deadline_ms != 0u;
-}
-
-// The mods' own lines of runtime_settings.ini as they would be with `next`'s bindings: the others (mods off or gone) as
-// they are.
-std::string mod_bindings_text(const ui::ModBinds& next) {
-    const std::string now = galaxy::input::mod_actions::format_settings();
-    std::map<std::string, std::string> lines;
-    for (std::size_t at = 0; at < now.size();) {
-        const std::size_t end = std::min(now.find('\n', at), now.size());
-        const std::string line = now.substr(at, end - at);
-        at = end + 1u;
-        if (const std::size_t eq = line.find('='); eq != std::string::npos) lines[line.substr(0u, eq)] = line.substr(eq + 1u);
-    }
-    for (std::size_t i = 0; i < galaxy::input::kControlSchemeCount; ++i) {
-        const auto scheme = static_cast<galaxy::input::ControlScheme>(i);
-        for (const auto& [action, bindings] : next[i]) {
-            const std::string key = std::string("modbind.") + galaxy::input::control_scheme_id(scheme) + "." + action;
-            if (no_bindings(bindings)) {
-                lines.erase(key);  // it follows its default
-            } else {
-                lines[key] = galaxy::input::format_target_bindings(scheme, bindings);
-            }
-        }
-    }
-    std::string text;
-    for (const auto& [key, sources] : lines) text += key + "=" + sources + "\n";
-    return text;
-}
-
-// ui::set_device_rebuild.
-std::atomic<ui::DeviceRebuild> s_device_rebuild{nullptr};
-
-void apply_live_mods();
-
-// What the transaction needs of the running game.
-class GameSettingsHost final : public ui::SettingsHost {
-public:
-    ui::SettingsValues live() const override {
-        ui::SettingsValues now;
-        now.config = {get_render_config_chosen(), next_start_choices(), output_lines()};
-        now.runtime = get_runtime_settings();
-        now.controls = galaxy::input::get_controls_config();
-        if (galaxy::input::mod_actions::any()) {
-            for (std::size_t i = 0; i < galaxy::input::kControlSchemeCount; ++i) {
-                for (const auto& action : galaxy::input::mod_actions::list(static_cast<galaxy::input::ControlScheme>(i))) {
-                    if (!no_bindings(action.bindings)) now.mod_binds[i][mod_action_key(action)] = action.bindings;
-                }
-            }
-        }
-        if (galaxy::host::touch_controls_present()) {
-            const galaxy::host::TouchControlsSettings touch = galaxy::host::touch_controls_settings();
-            now.touch = {touch.size, touch.opacity, touch.vibration};
-        }
-#if defined(NEBULA_UPDATE_CHECK)
-        now.update.check_at_start = galaxy::update::check_enabled();
-#endif
-        now.gpu_timing = gpu_timing_on();
-        return now;
-    }
-    void settle(ui::SettingsValues& next) const override {
-        // A settings file that was held when the game loaded it is read before the Apply writes over it.
-        static_cast<void>(read_held_render_config());
-        static_cast<void>(galaxy::read_held_runtime_settings());
-        RenderConfig& render = next.config.render;
-        sanitize_settings_draft(render);
-        (void)ui::normalize(render, graphics_capabilities());
-    }
-    void hold_back(ui::SettingsValues& next, const ui::SettingsValues& now) override {
-        hold_back_vendor_upscaler(next.config.render, now.config.render);
-        ask_dlss_part_download(next.config.render, now.config.render);
-    }
-    bool rebuild(const ui::SettingsValues& next, std::string& why) override {
-        auto* const make_again = s_device_rebuild.load(std::memory_order_acquire);
-        return make_again == nullptr || make_again(next.config.render, why);
-    }
-    std::vector<galaxy::settings::StagedFile> files(const ui::SettingsValues& next) const override {
-        std::vector<galaxy::settings::StagedFile> files;
-        if (std::filesystem::path path = render_config_file(); !path.empty()) files.push_back({std::move(path), config_text(next.config)});
-        if (std::filesystem::path path = galaxy::runtime_settings_file(); !path.empty()) {
-            files.push_back({std::move(path),
-                             galaxy::runtime_settings_text_to_apply(next.runtime, next.controls, mod_bindings_text(next.mod_binds))});
-        }
-#if defined(NEBULA_UPDATE_CHECK)
-        // Its file holds the last answer too: written only for a change of the setting.
-        if (ui::setting_differs(next, live(), "CheckAtStart")) {
-            galaxy::update::CheckFile check = galaxy::update::check_file_with(next.update.check_at_start);
-            if (!check.path.empty()) files.push_back({std::move(check.path), std::move(check.text)});
-        }
-#endif
-        return files;
-    }
-    std::filesystem::path journal_folder() const override { return render_config_file().parent_path(); }
-    void publish(const ui::SettingsValues& next, const ui::CommitToken& token) override {
-        const ui::SettingsValues before = live();
-        if (!(next.controls == before.controls)) galaxy::input::set_controls_config(next.controls);
-        publish_mod_binds(next.mod_binds);
-        if (!(next.runtime == before.runtime)) {
-            set_runtime_settings(next.runtime, token);
-            cutscene_upscale::sync_from_runtime_settings();
-            if (ui::setting_differs(next, before, "CutsceneUpscale")) {
-                apply_live_mods();
-            }
-        }
-        if (ui::setting_differs(next, before, "InputMode")) galaxy::host::input_mode_changed();
-        if (!(next.config.start == before.config.start)) set_next_start_choices(next.config.start, token);
-        if (!(next.config.render == before.config.render)) set_render_config(next.config.render, token);
-        if (next.config.render.hdr && ui::setting_differs(next, before, "Hdr")) s_hdr_calibration_due = true;
-        if (ui::setting_differs(next, before, "Upscaler")) ask_vendor_restart(next.config.render);
-        ask_denoiser_restart(next.config.render, before.config.render);
-        if (galaxy::host::touch_controls_present()) {
-            if (!(next.touch == before.touch)) {
-                galaxy::host::set_touch_controls_settings({next.touch.size, next.touch.opacity, next.touch.vibration});
-            }
-            if (next.reset_touch_places) galaxy::host::reset_touch_controls_places();
-        }
-#if defined(NEBULA_UPDATE_CHECK)
-        if (ui::setting_differs(next, before, "CheckAtStart")) {
-            galaxy::update::set_check_enabled(next.update.check_at_start, token);
-        }
-#endif
-        if (next.gpu_timing != before.gpu_timing) set_gpu_timing(next.gpu_timing);
-    }
-    void unconfirmed(const ui::SettingsValues* before) override {
-        hold_unconfirmed_settings(before != nullptr ? std::optional<RenderConfig>(before->config.render) : std::nullopt);
-        galaxy::hold_unconfirmed_input_mode(before != nullptr ? std::optional<galaxy::RuntimeInputMode>(before->runtime.input_mode)
-                                                             : std::nullopt);
-    }
-    // A new display always; a new input mode only when it would leave the controller in the player's hand dead.
-    bool asks(const ui::SettingsValues& next, const ui::SettingsValues& before) const override {
-        for (const char* id : {"DisplayMode", "Monitor", "WindowWidth", "WindowHeight"}) {
-            if (ui::setting_differs(next, before, id)) {
-                s_asking_input = false;
-                return true;
-            }
-        }
-        const bool input = ui::input_mode_asks(next.runtime.input_mode, galaxy::host::last_input_device());
-        if (input) s_asking_input = true;
-        return input;
-    }
-
-private:
-    static void publish_mod_binds(const ui::ModBinds& next) {
-        if (!galaxy::input::mod_actions::any()) return;
-        for (std::size_t i = 0; i < galaxy::input::kControlSchemeCount; ++i) {
-            const auto scheme = static_cast<galaxy::input::ControlScheme>(i);
-            for (const auto& action : galaxy::input::mod_actions::list(scheme)) {
-                const auto it = next[i].find(mod_action_key(action));
-                if (it == next[i].end() || it->second == action.bindings) continue;
-                if (!galaxy::input::mod_actions::bind(scheme, action.mod_id, action.id, it->second)) {
-                    std::cerr << "[settings] mod action " << mod_action_key(action) << ": binding refused\n";
-                }
-            }
-        }
-    }
-};
-GameSettingsHost s_settings_host;
-
-// On the settings' own thread. An Apply waiting writes every file as one; else the settings that changed by themselves (the
-// window's size, the first start's measured height) go to their two files.
-bool s_wrote_every_file = false;  // that thread's only
-std::atomic<bool> s_save_after_apply{false};
-bool write_settings_files() {
-    using Step = ui::SettingsTransaction::Step;
-    const Step step = s_transaction.step();
-    s_wrote_every_file = step != Step::Idle;
-    if (step == Step::Idle) return save_runtime_settings_to_file();
-    if (step == Step::Prepared) {
-        // This process's own write is no change made outside. A failure is the Apply's to say (settle_settings_apply):
-        // nothing is tried again behind the player.
-        if (s_transaction.write()) note_render_config_written();
-    } else {
-        // The files hold an Apply that does not run yet: what runs now would undo it there.
-        s_save_after_apply.store(true, std::memory_order_release);
-    }
-    return true;
-}
-bool write_render_config() {
-    if (std::exchange(s_wrote_every_file, false)) return true;
-    // Changed outside and not answered yet: left as it is (config_changed_row).
-    return render_config_changed_outside() || save_render_config_to_file();
-}
-
-// The Apply under way: how many changes it was asked for with, whether the menu closes after it, and whether Apply was
-// pressed again meanwhile. Under s_native_settings_mutex.
-unsigned s_applying_changes = 0u;
-bool s_close_after_apply = false;
-bool s_apply_again = false;
-
-void keep_display_settings() {
-    s_display_confirm_deadline_ms = 0u;
-    s_transaction.keep(s_settings_host);
-    s_settings_save.dirty.store(true, std::memory_order_release);
-    flush_native_settings_if_dirty();
-    std::cerr << "[settings] display kept\n";
-}
-
-// Returns the display to the settings it had before the last apply; the
-// other settings of that apply stay. No file ever had the display given up.
-void revert_display_settings() {
-    if (!settings_display_confirming()) {
-        // The menu closed on a slow disk before its Apply was written (settle_settings_apply): no new display was shown,
-        // none is kept.
-        if (s_transaction.step() != ui::SettingsTransaction::Step::Idle) s_transaction.go_back(s_settings_host);
-        return;
-    }
-    s_display_confirm_deadline_ms = 0u;
-    s_transaction.go_back(s_settings_host);
-    std::cerr << "[settings] display reverted\n";
-}
-
-void expire_display_confirmation() {
-    if (settings_display_confirming() && galaxy::steady_ms() >= s_display_confirm_deadline_ms) {
-        revert_display_settings();
-    }
-}
-
-void apply_native_settings_draft();
-void set_native_settings_visible(bool visible);
-// The draft starts over (the menu opened or closed, Cancel, an Apply landed): a change one GRAPHICS row made to another is
-// no longer the player's to undo or be told of.
-void forget_graphics_link();
-
-// The end of an Apply whose files are written: published, or said why not. `wait`: for the write too (the menu closes or
-// opens). The menu looks here at every key and every drawn frame.
-void settle_settings_apply(bool wait) {
-    using Outcome = ui::SettingsTransaction::Outcome;
-    if (s_transaction.step() == ui::SettingsTransaction::Step::Idle) return;
-    if (wait) (void)s_settings_save.save_now(std::chrono::seconds(2));
-    if (s_transaction.step() != ui::SettingsTransaction::Step::Written) return;
-    const bool confirmed = s_transaction.confirming();
-    const Outcome outcome = s_transaction.finish(s_settings_host);
-    if (outcome == Outcome::Applied) {
-        forget_graphics_link();
-        galaxy::note_runtime_settings_written(get_runtime_settings());
-        if (s_transaction.confirming() && (!confirmed || !settings_display_confirming())) {
-            s_display_confirm_deadline_ms = galaxy::steady_ms() + kDisplayConfirmMs;
-        }
-        s_settings_applied_ms = galaxy::steady_ms();
-        // Also to the extensions' log (a test's "cond log" waits on it): the Apply lands frames after its key, when the
-        // worker has written the files.
-        const std::string applied =
-            "applied " + std::to_string(s_applying_changes) + " change" + (s_applying_changes == 1u ? "" : "s");
-        std::cerr << "[settings] " << applied << '\n';
-        galaxy::extensions::log_line("settings:", applied.c_str());
-    } else if (outcome == Outcome::WriteFailed) {
-        std::cerr << "[settings] not applied: the settings files could not be written\n";
-        galaxy::extensions::log_line("settings:", "not applied: the settings files could not be written");
-        show_controls_message("COULD NOT SAVE THE SETTINGS. YOUR PREVIOUS SETTINGS WERE KEPT");
-    }
-    if (s_save_after_apply.exchange(false, std::memory_order_acq_rel)) {
-        s_settings_save.dirty.store(true, std::memory_order_release);
-        flush_native_settings_if_dirty();
-    }
-    const bool again = std::exchange(s_apply_again, false);
-    const bool close = std::exchange(s_close_after_apply, false);
-    if (again) {
-        s_close_after_apply = close;
-        apply_native_settings_draft();
-        return;
-    }
-    // A new display waits to be kept, DLSS to be downloaded and new mods to be restarted for, on the page; anything else
-    // closes. So does a write that failed: it stays open with its changes.
-    if (close && outcome == Outcome::Applied && !settings_display_confirming() && !vendor_prompting() && !restart_asking()) {
-        set_native_settings_visible(false);
-    }
-}
-
-// Every change at once: the device first where a row needs it, then the files as one on the settings' own thread, then the
-// running game (settle_settings_apply).
-void apply_native_settings_draft() {
-    settle_settings_apply(false);
-    if (s_transaction.step() != ui::SettingsTransaction::Step::Idle) {
-        s_apply_again = true;
-        return;
-    }
-    if (pending_settings_changes() == 0u) {
-        s_close_after_apply = false;
-        return;
-    }
-    if (s_config_changed_outside.load(std::memory_order_acquire)) {
-        // Apply writes the whole file: the player says first which of the two it keeps (config_changed_row).
-        s_close_after_apply = false;
-        s_native_settings_tab.store(0u, std::memory_order_relaxed);
-        s_native_settings_row.store(0u, std::memory_order_relaxed);
-        show_controls_message("CONFIG.INI WAS CHANGED. LOAD IT OR KEEP YOURS FIRST");
-        return;
-    }
-    if (hold_for_consent()) return;  // a mod turned on asks first; its last answer goes on with this Apply
-    if (hold_for_denoiser()) return;  // so does ray tracing whose denoiser is not on this computer yet
-    s_applying_changes = pending_settings_changes();
-    if (!s_transaction.prepare(s_settings_host)) {
-        s_close_after_apply = false;
-        if (s_transaction.outcome() == ui::SettingsTransaction::Outcome::RebuildFailed) {
-            std::cerr << "[settings] not applied: " << s_transaction.why() << '\n';
-            show_controls_message("COULD NOT START THE GRAPHICS WITH THESE SETTINGS. YOUR PREVIOUS SETTINGS WERE KEPT");
-        }
-        return;
-    }
-    s_settings_save.dirty.store(true, std::memory_order_release);
-    if (!flush_native_settings_if_dirty()) {
-        // No thread to write on: written here, or the change would wait for ever.
-        s_settings_save.write();
-        settle_settings_apply(false);
-    }
-}
-
-void revert_native_settings_draft() {
-    end_controls_capture();
-    s_transaction.revert();
-    forget_graphics_link();
-    std::cerr << "[settings] reverted\n";
-}
-
-// Every overlay change is logged with its new row text.
-void adjust_native_setting_unlogged(int delta);
-
-void adjust_native_setting(int delta) {
-    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    const unsigned tab =
-        s_native_settings_tab.load(std::memory_order_relaxed) %
-        kNativeSettingsTabCount;
-    const unsigned row = s_native_settings_row.load(std::memory_order_relaxed);
-    const auto text = [tab, row] {
-        return native_settings_row_text(tab, row, s_settings_draft,
-                                        s_runtime_draft,
-                                        get_render_feature_caps());
-    };
-    const std::string before = text();
-    adjust_native_setting_unlogged(delta);
-    const std::string after = text();
-    if (after != before) {
-        std::cerr << "[settings] " << after << '\n';
-    }
-}
-
-// What a step of a setting can change: the drafts, the settings that change at once, and the row's text (for what lives
-// elsewhere, as the galaxy chosen to travel to). Two values may read the same (anti-aliasing's modes while MSAA runs).
-struct SettingsStepState {
-    ui::SettingsValues values;
-    galaxy::input::DeviceKey device;
-    std::string text;
-    friend bool operator==(const SettingsStepState& a, const SettingsStepState& b) {
-        return a.device == b.device && a.text == b.text && ui::changed_rows(a.values, b.values).empty();
-    }
-};
-
-// A step that goes round at the ends (the pointer's arrows): on, or where it can go no further, back to the other end.
-void step_native_setting_round(int direction) {
-    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    const unsigned tab = s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount;
-    const unsigned row = s_native_settings_row.load(std::memory_order_relaxed);
-    // A binding (on: wait for an input) and the reset (on: the defaults) are no lists: stepped as the keys step them.
-    if (tab == kControlsTab &&
-        (controls_row(row).kind == ControlsRow::Binding || controls_row(row).kind == ControlsRow::ModAction ||
-         controls_row(row).kind == ControlsRow::Reset ||
-         controls_row(row).kind == ControlsRow::PairJoyCon || controls_row(row).kind == ControlsRow::ArrangeTouch ||
-         controls_row(row).kind == ControlsRow::TouchPlaces)) {
-        adjust_native_setting(direction);
-        return;
-    }
-    if (selected_row_takes_a_key(tab)) {
-        adjust_native_setting(direction);
-        return;
-    }
-    const auto state = [tab, row] {
-        return SettingsStepState{s_transaction.draft(), s_controls_device,
-                                 native_settings_row_text(tab, row, s_settings_draft, s_runtime_draft,
-                                                          get_render_feature_caps())};
-    };
-    const SettingsStepState before = state();
-    adjust_native_setting_unlogged(direction);
-    if (state() == before) {
-        // At its end: stepped back as far as it goes.
-        for (unsigned guard = 0u; guard < 256u; ++guard) {
-            const SettingsStepState was = state();
-            adjust_native_setting_unlogged(-direction);
-            if (state() == was) break;
-        }
-    }
-    const SettingsStepState after = state();
-    if (after != before) {
-        std::cerr << "[settings] " << after.text << '\n';
-    }
-}
-
-void adjust_native_setting_unlogged(int delta) {
-    const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    const unsigned tab =
-        s_native_settings_tab.load(std::memory_order_relaxed) %
-        kNativeSettingsTabCount;
-    const unsigned row = s_native_settings_row.load(std::memory_order_relaxed);
-    if (delta == 0 || settings_display_confirming()) {
-        return;
-    }
-    RenderConfig& draft = s_settings_draft;
-    const auto step = [delta](unsigned value, unsigned count) {
-        return static_cast<unsigned>(std::clamp(
-            static_cast<int>(value) + delta, 0, static_cast<int>(count) - 1));
-    };
-
-    if (settings_page_tab(tab)) {
-        const auto page = settings_page(tab, draft, s_runtime_draft, get_render_feature_caps());
-        if (row < page.size() && page[row].change) {
-            page[row].change(draft, delta);
-            // A change can bring rows or take them away (DLSS MODE under UPSCALING, the SMAA row): the focus stays on the
-            // row that was changed, found by its label (the same one of that label, counted from the top).
-            const std::size_t same = static_cast<std::size_t>(std::count_if(
-                page.begin(), page.begin() + row, [&](const SettingsRow& r) { return r.label == page[row].label; }));
-            const auto after = settings_page(tab, draft, s_runtime_draft, get_render_feature_caps());
-            if (row >= after.size() || after[row].label != page[row].label) {
-                std::size_t seen = 0u;
-                for (std::size_t i = 0u; i < after.size(); ++i) {
-                    if (after[i].label != page[row].label) continue;
-                    if (seen++ == same) {
-                        s_native_settings_row.store(static_cast<unsigned>(i), std::memory_order_relaxed);
-                        break;
-                    }
-                }
-            }
-        }
-        return;
-    }
-
-    RuntimeSettings& settings = s_runtime_draft;
-    if (tab == kControlsTab) {
-        using galaxy::input::ControlScheme;
-        galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
-        const auto step_float = [delta](float value, float increment, float lo, float hi) {
-            const float steps = value / increment;
-            const float from =
-                delta > 0 ? std::floor(steps + 1e-3f) : delta < 0 ? std::ceil(steps - 1e-3f) : std::round(steps);
-            return std::clamp((from + static_cast<float>(delta)) * increment, lo, hi);
-        };
-        const ControlsRowInfo info = controls_row(row);
-        if (ui::change_tuning(info.kind, tuning, controls_sensors(), delta) ||
-            ui::change_touch(info.kind, touch_draft_settings(), delta)) {
-            return;
-        }
-        switch (info.kind) {
-        case ControlsRow::InputMode: {
-#if defined(NEBULA_SETTINGS_PHONE)
-            static constexpr RuntimeInputMode kModes[] = {RuntimeInputMode::Auto, RuntimeInputMode::Phone,
-                                                          RuntimeInputMode::Controller, RuntimeInputMode::KeyboardMouse,
-                                                          RuntimeInputMode::RealWiimote, RuntimeInputMode::WiimoteMotion};
-#else
-            static constexpr RuntimeInputMode kModes[] = {RuntimeInputMode::Auto, RuntimeInputMode::KeyboardMouse,
-                                                          RuntimeInputMode::Controller, RuntimeInputMode::RealWiimote,
-                                                          RuntimeInputMode::WiimoteMotion};
-#endif
-            // The Wii Remote modes close the list; without a link (macOS, Linux, iOS) the list stops before them.
-            constexpr unsigned kCount = static_cast<unsigned>(std::size(kModes)) - (galaxy::host::wiimote_link::kBuilt ? 0u : 2u);
-            static_assert(kModes[std::size(kModes) - 2u] == RuntimeInputMode::RealWiimote &&
-                          kModes[std::size(kModes) - 1u] == RuntimeInputMode::WiimoteMotion);
-            unsigned index = 0u;
-            for (unsigned i = 0; i < kCount; ++i) {
-                if (kModes[i] == s_input_mode_draft) index = i;
-            }
-            s_input_mode_draft = kModes[step(index, kCount)];
-            refresh_controls_devices(true);
-            return;
-        }
-        case ControlsRow::Device: {
-            refresh_controls_devices(true);
-            if (s_controls_devices.count == 0u) return;
-            const unsigned current = static_cast<unsigned>(
-                galaxy::input::resolve_device(s_controls_devices, s_controls_device));
-            const unsigned next = step(current, static_cast<unsigned>(s_controls_devices.count));
-            s_controls_device = s_controls_devices.entries[next].key;
-            s_controls_scheme = s_controls_device.scheme;
-            return;
-        }
-        case ControlsRow::Binding:
-            if (delta > 0) start_controls_capture(info.target);
-            return;
-        case ControlsRow::ModAction:
-            if (delta > 0) start_controls_capture_at(kModCaptureBase + info.action);
-            return;
-        case ControlsRow::CoStar: {
-            // A runtime setting: drafted with the others and applied with them (runtime_draft_changes).
-            RuntimeSettings& runtime = s_runtime_draft;
-            runtime.co_star = !runtime.co_star;
-            return;
-        }
         case ControlsRow::OrbitEnabled:
             s_runtime_draft.orbit_camera.enabled = !s_runtime_draft.orbit_camera.enabled;
             return;
@@ -1833,64 +1190,11 @@ void adjust_native_setting_unlogged(int delta) {
             s_runtime_draft.steam_controller.trackpad_touch_cursor =
                 !s_runtime_draft.steam_controller.trackpad_touch_cursor;
             return;
-        case ControlsRow::PointerSpeed:
-            tuning.pointer_speed = step_float(tuning.pointer_speed, 0.2f, 0.2f, 6.0f);
-            return;
-        case ControlsRow::InvertPointerY:
-            tuning.invert_pointer_y = !tuning.invert_pointer_y;
-            return;
-        case ControlsRow::StickDeadzone:
-            tuning.stick_deadzone = step_float(tuning.stick_deadzone, 0.02f, 0.0f, 0.5f);
-            return;
-        case ControlsRow::PointerDeadzone:
-            tuning.pointer_deadzone = step_float(tuning.pointer_deadzone, 0.02f, 0.0f, 0.5f);
-            return;
-        case ControlsRow::PointerHide:
-            tuning.pointer_hide_seconds = step_float(tuning.pointer_hide_seconds, 1.0f, 0.0f, 30.0f);
-            return;
-        case ControlsRow::Vibration:
-            tuning.vibration = !tuning.vibration;
-            return;
-        case ControlsRow::VibrationStrength: {
-            // 10..100 percent in steps of 10 (rumble.h).
-            const unsigned index = std::min(9u, (std::max<unsigned>(tuning.rumble, 10u) - 5u) / 10u);
-            tuning.rumble = static_cast<std::uint8_t>(10u + step(index, 10u) * 10u);
-            return;
-        }
-        case ControlsRow::MotionShake:
-            tuning.motion_shake = static_cast<galaxy::input::MotionShake>(
-                step(static_cast<unsigned>(tuning.motion_shake), 3u));
-            return;
-        case ControlsRow::ShakeSensitivity:
-            tuning.shake_sensitivity = static_cast<std::uint8_t>(
-                step(tuning.shake_sensitivity - 1u, galaxy::input::kShakeSensitivitySteps) + 1u);
-            return;
-        case ControlsRow::Pointer: {
-            // Its sources by the controller's sensors: bit 0 motion, bit 1 the touchpad.
-            const ControlsSensors have = controls_sensors();
-            std::vector<unsigned> choices{0u};
-            if (have.gyro) choices.push_back(1u);
-            if (have.touch) choices.push_back(2u);
-            if (choices.size() == 3u) choices.push_back(3u);
-            const unsigned current = (tuning.gyro_pointer && have.gyro ? 1u : 0u) | (tuning.touch_pointer && have.touch ? 2u : 0u);
-            unsigned index = 0u;
-            for (unsigned i = 0; i < choices.size(); ++i) {
-                if (choices[i] == current) index = i;
-            }
-            const unsigned next = choices[step(index, static_cast<unsigned>(choices.size()))];
-            tuning.gyro_pointer = (next & 1u) != 0u;
-            tuning.touch_pointer = (next & 2u) != 0u;
-            return;
-        }
-        case ControlsRow::GyroSensitivity:
-            tuning.gyro_sensitivity = step_float(tuning.gyro_sensitivity, 0.1f, 0.2f, 5.0f);
-            return;
-        case ControlsRow::TouchSensitivity:
-            tuning.touch_sensitivity = step_float(tuning.touch_sensitivity, 0.1f, 0.2f, 5.0f);
-            return;
         case ControlsRow::PhonePointer:
         case ControlsRow::PhoneGyroSensitivity:
+        case ControlsRow::PhoneInvertX:
         case ControlsRow::PhoneInvertY:
+        case ControlsRow::PhoneTilt:
         case ControlsRow::PhoneShake:
         case ControlsRow::PhoneShakeSensitivity: {
             (void)ui::change_phone_motion(info.kind, s_runtime_draft, delta);
@@ -1904,6 +1208,9 @@ void adjust_native_setting_unlogged(int delta) {
         }
         case ControlsRow::PairJoyCon:
             if (delta > 0) open_joycon_pairing();
+            return;
+        case ControlsRow::PhoneRecentre:
+            if (delta > 0) galaxy::input::g_recentre_asked.store(true, std::memory_order_relaxed);
             return;
         case ControlsRow::ArrangeTouch:
             if (delta > 0) galaxy::host::arrange_touch_controls();
@@ -2142,6 +1449,8 @@ void set_native_settings_visible(bool visible) {
         return;
     }
     s_settings_leave_asking = false;
+    s_leave_mod.clear();
+    s_back_from_mod.clear();
     s_settings_held = false;
     if (visible && !s_native_settings_visible.load(std::memory_order_relaxed)) {
         // A fresh draft, monitor list and controller list each time the menu opens.
@@ -2175,6 +1484,8 @@ void set_native_settings_visible(bool visible) {
         // A mod's request screen left unanswered is the player's no (services/mods.md 9, services/save.md 8).
         deny_asks();
         end_text_edit(false);
+        close_retro_phone();
+        s_retro_ask_sign_out.store(false, std::memory_order_relaxed);
         // Closing discards an unapplied draft, an unconfirmed display, an
         // unanswered DLSS question and controls being arranged.
         close_joycon_pairing();
@@ -2279,7 +1590,7 @@ bool handle_controls_key(std::uintptr_t key, bool was_down, bool from_pad) {
             return true;
         }
         if (info.kind == ControlsRow::Reset || info.kind == ControlsRow::PairJoyCon || info.kind == ControlsRow::ArrangeTouch ||
-            info.kind == ControlsRow::TouchPlaces) {
+            info.kind == ControlsRow::TouchPlaces || info.kind == ControlsRow::PhoneRecentre) {
             adjust_native_setting(1);
             return true;
         }
@@ -2316,7 +1627,7 @@ std::size_t selected_settings_buttons() {
     if (tab == kControlsTab) {
         const ControlsRow kind = controls_row(row).kind;
         return kind == ControlsRow::Reset || kind == ControlsRow::PairJoyCon || kind == ControlsRow::ArrangeTouch ||
-                       kind == ControlsRow::TouchPlaces
+                       kind == ControlsRow::TouchPlaces || kind == ControlsRow::PhoneRecentre
                    ? 1u
                    : 0u;
     }
@@ -2501,11 +1812,25 @@ void request_native_settings_close() {
     settle_settings_apply(true);  // what is being written is no change left to ask about
     if (pending_settings_changes() != 0u) {
         s_leave_changes = settings_changes();
+        s_leave_mod.clear();
         s_leave_page = 0u;
         s_settings_leave_asking = true;
         return;
     }
     set_native_settings_visible(false);
+}
+
+// Back from a mod's page or the log. A Settings page with a draft asks first, as leaving the menu does.
+void back_from_mod_screen() {
+    settle_settings_apply(true);  // what is being written is no change left to ask about
+    if (const std::string id = mod_settings_open_pending(); !id.empty()) {
+        s_leave_changes = mod_settings_changes(id);
+        s_leave_mod = id;
+        s_leave_page = 0u;
+        s_settings_leave_asking = true;
+        return;
+    }
+    close_mod_options(s_settings_draft);
 }
 
 bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad = false) {
@@ -2688,17 +2013,29 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         const unsigned pages = ui::change_pages(s_leave_changes.size(), ui::kChangesAPage);
         if (key == VK_DOWN || key == VK_RIGHT || key == VK_NEXT) s_leave_page = std::min(s_leave_page + 1u, pages - 1u);
         if (key == VK_UP || key == VK_LEFT || key == VK_PRIOR) s_leave_page -= s_leave_page != 0u ? 1u : 0u;
+        // Asked on a mod's Settings page, the answers leave that page, not the menu: Apply applies, Discard drops that
+        // page's draft alone.
         if (key == VK_RETURN || key == VK_SPACE) {
             s_settings_leave_asking = false;
             // It closes once the files hold the changes (settle_settings_apply), unless something then waits for an answer.
-            s_close_after_apply = true;
+            if (s_leave_mod.empty()) {
+                s_close_after_apply = true;
+            } else {
+                s_back_from_mod = std::exchange(s_leave_mod, std::string());
+            }
             apply_native_settings_draft();
         } else if (key == VK_BACK) {
             s_settings_leave_asking = false;
-            revert_native_settings_draft();
-            set_native_settings_visible(false);
+            if (const std::string id = std::exchange(s_leave_mod, std::string()); !id.empty()) {
+                revert_mod_settings(id);
+                leave_mod_page(id);
+            } else {
+                revert_native_settings_draft();
+                set_native_settings_visible(false);
+            }
         } else if (key == VK_ESCAPE) {
             s_settings_leave_asking = false;
+            s_leave_mod.clear();
         }
         return true;
     }
@@ -2742,9 +2079,8 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
           ui::preview_input_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key),
                                                  was_down, accept)) ||
          (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
-         mod_question_key(key, was_down, accept) || dlss_prompt_key(key, was_down, accept) ||
-         restart_ask_key(key, was_down, accept) ||
-         (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
+         retro_phone_key(key, was_down) || mod_question_key(key, was_down, accept) || dlss_prompt_key(key, was_down, accept) ||
+         restart_ask_key(key, was_down, accept) ||         (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
                                                   show_controls_message)))) {
         // Run benchmark started the run: the menu closes, its draft not applied (the run measures the settings in use).
         if (galaxy::bench::running()) {
@@ -2777,7 +2113,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         case ui::SettingsKeyRoute::Close: galaxy::render::request_native_settings_close(); break;
         case ui::SettingsKeyRoute::Open: set_native_settings_visible(true); break;
         case ui::SettingsKeyRoute::Done: close_import_page(s_settings_draft); break;
-        case ui::SettingsKeyRoute::Back: close_mod_options(s_settings_draft); break;
+        case ui::SettingsKeyRoute::Back: back_from_mod_screen(); break;
         default: break;
         }
         return true;
@@ -2785,7 +2121,7 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     if (!s_native_settings_visible.load(std::memory_order_relaxed)) {
         return galaxy::ui::launcher_key(key, was_down, accept);
     }
-    if (mods_page_key(key, accept, was_down)) {
+    if (card_grid_key(key, accept, was_down) || mods_page_key(key, accept, was_down)) {
         return true;
     }
     if (const ui::SettingsFlow flow = settings_flow(); ui::settings_locked(flow)) {
@@ -2804,7 +2140,20 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
             if (!was_down) close_import_page(s_settings_draft);
             return true;
         case ui::SettingsKeyRoute::Back:
-            if (!was_down) close_mod_options(s_settings_draft);
+            if (!was_down) back_from_mod_screen();
+            return true;
+        case ui::SettingsKeyRoute::Apply:
+            if (!was_down) apply_native_settings_draft();
+            return true;
+        case ui::SettingsKeyRoute::Undo:
+            if (was_down) return true;
+            // X or Backspace: the page's draft dropped; with nothing to drop, back to the lists.
+            if (const std::string id = mod_settings_open_pending(); !id.empty()) {
+                revert_mod_settings(id);
+                std::cerr << "[settings] reverted\n";
+            } else {
+                back_from_mod_screen();
+            }
             return true;
         case ui::SettingsKeyRoute::Cancel:
             if (!was_down) cancel_screen(flow.screen);
@@ -3164,6 +2513,12 @@ void merge_imported_progress(const galaxy::save_transfer::ImportPlan& plan) {
     const unsigned unlocks = galaxy::achievements::merge(plan.achievements);
     const unsigned counters = galaxy::stats::merge(plan.stats);
     std::cerr << "[settings] save import: " << unlocks << " achievements and " << counters << " stats merged\n";
+    // RecompLauncher: they were had before, on the install the save came from.
+    std::vector<std::string> had;
+    for (const galaxy::recomp::Builtin& one : galaxy::recomp::builtins()) {
+        if (unlocks != 0u && galaxy::achievements::unlocked(one.id)) had.emplace_back(one.id);
+    }
+    galaxy::recomp::unlocked_earlier(had);
 }
 
 // Off the game thread: the chosen files put together with the save as the game read it at the write, then placed.
@@ -3178,7 +2533,8 @@ void write_saves_by_file(std::vector<std::byte> current, SavesByFile choice,
         const galaxy::save_transfer::ImportPlan plan =
             galaxy::save_transfer::plan_native_save(std::move(merged), galaxy::save_transfer::game_code());
         result = plan.error == galaxy::save_transfer::Error::kNone
-                     ? galaxy::save_transfer::commit_import(plan, galaxy::save_transfer::game_save_root())
+                     ? (galaxy::recomp::casual("A save was imported"),
+                        galaxy::save_transfer::commit_import(plan, galaxy::save_transfer::game_save_root()))
                      : galaxy::save_transfer::ImportResult{plan.error, {}, 0};
     }
     if (result.error == galaxy::save_transfer::Error::kNone && picked) merge_imported_progress(*picked);
@@ -3358,7 +2714,11 @@ void confirm_saves_import(bool whole) {
         galaxy::save_transfer::ImportResult result;
         result.error = galaxy::save_transfer::Error::kIo;  // what one that threw answers (guarded_steps.h)
         galaxy::guarded_steps(
-            "the save import", [&] { result = galaxy::save_transfer::commit_import(*plan, galaxy::save_transfer::game_save_root()); },
+            "the save import",
+            [&] {
+                galaxy::recomp::casual("A save was imported");
+                result = galaxy::save_transfer::commit_import(*plan, galaxy::save_transfer::game_save_root());
+            },
             [&] {
                 if (result.error != galaxy::save_transfer::Error::kNone) return;
                 merge_imported_progress(*plan);
@@ -3431,9 +2791,9 @@ struct ModColor {
     nebula_color::Pick pick;
     bool untold = false;
 };
-std::optional<ModColor> s_mod_color;
-std::optional<std::pair<std::string, std::string>> s_mod_mii;  // the Mii picker open: the mod, the option
-// The pages a modpack's CONTENTS went on from, the last on top: DONE on a member's page opened there goes back to the
+// The cards' grid as the menu last drew it (NativeSettingsInput::Grid): its columns and the lines in sight.
+std::atomic<unsigned> s_grid_columns{1u};
+std::atomic<unsigned> s_grid_lines{1u};// The pages a modpack's CONTENTS went on from, the last on top: DONE on a member's page opened there goes back to the
 // page it was opened from. Emptied when a page is opened from the lists.
 std::vector<std::string> s_mod_options_back;
 bool s_apply_after_consent = false;  // Apply was pressed: the consent question's last answer goes on with it
@@ -3677,6 +3037,10 @@ void apply_live_mods() {
     set_texture_pack_mod_folders(galaxy::mods::texture_folders(s_mods_saved),
                                  galaxy::mods::texture_folder_categories_off(s_mods_saved));
     set_movie_mod_folders(galaxy::cutscene_upscale::augment_movie_mod_folders(galaxy::mods::movie_folders(s_mods_saved)));
+    // RecompLauncher: a mod on, whether it applies at once or at the next start, ends Ranked for this session.
+    for (const galaxy::mods::ModInfo& mod : s_mods_saved) {
+        if (mod.enabled && !galaxy::mods::built_in(mod)) galaxy::recomp::casual("A mod was turned on");
+    }
 }
 
 // With s_mods_mutex held: the mods whose options differ from `before`'s are told (services/mods.md 8.2: options_applied
@@ -3813,507 +3177,44 @@ void start_mod_option_writer() {
     }).detach();
 }
 
-void take_mods_locked(ModsRead&& read) {
-    const unsigned drafted = mods_draft_changes_locked();
-    if (!s_mods_scanned || (std::exchange(s_mods_replace, false) && drafted == 0u)) {
-        // The first list is the start's own, already on. One that takes its place can hold a texture pack or movies that
-        // came since (an import, a folder copied in), or have lost some: on or off now, as the page shows it. Not in a
-        // safe start, whose list keeps the choices it leaves out.
-        const auto live = [] {
-            std::vector<std::tuple<std::filesystem::path, std::string, unsigned, std::vector<std::filesystem::path>, std::vector<std::filesystem::path>>> on;
-            for (const galaxy::mods::ModInfo& mod : s_mods_saved) {
-                if (mod.enabled && (mod.textures || mod.movies)) {
-                    on.emplace_back(mod.path, mod.problem, mod.categories_off, mod.luma_textures, mod.luma_movies);
-                }
-            }
-            return on;
-        };
-        const bool replaced = s_mods_scanned && galaxy::mods::safe_start() == galaxy::mods::SafeStart::kNo;
-        const auto before = live();
-        s_mods = std::move(read.list);
-        s_mods_draft.blocked = std::move(read.blocked);
-        s_mods_draft.save_copies = std::move(read.save_copies);
-        s_mods_draft.own_list.clear();
-        s_mods_base = s_mods_draft;
-        s_mods_scanned = true;
-        if (replaced && live() != before) apply_live_mods();
-        return;
-    }
-    // What the player changed of a list of ids and has not applied, over the list as it reads now.
-    const auto reread = [](std::set<std::string>& draft, std::set<std::string>& base, std::set<std::string> now) {
-        std::set<std::string> next = now;
-        for (const std::string& id : draft) {
-            if (!base.contains(id)) next.insert(id);
-        }
-        for (const std::string& id : base) {
-            if (!draft.contains(id)) next.erase(id);
-        }
-        draft = std::move(next);
-        base = std::move(now);
-    };
-    std::vector<galaxy::mods::ModInfo>& fresh = read.list;
-    // With nothing drafted the list is the one read: a new mod's place among mods without a line in mods.ini is the
-    // scan's, and the merge's own place for it (the top) would show as a change of the player's.
-    s_mods = drafted != 0u ? galaxy::mods::merge_rescan(s_mods, fresh) : fresh;
-    s_mods_saved = std::move(fresh);
-    reread(s_mods_draft.blocked, s_mods_base.blocked, std::move(read.blocked));
-    reread(s_mods_draft.save_copies, s_mods_base.save_copies, std::move(read.save_copies));
-    s_mods_kept_read = false;  // a folder that came back, or went
-    refresh_overlaps_locked();
-    apply_live_mods();
-    apply_option_writes(s_mods);
-    apply_option_writes(s_mods_saved);
-}
 
-// With s_mods_mutex held: the mods whose state or choices differ from mods.ini's, and one more when the order of the
-// mods on does.
-unsigned mods_draft_changes_locked() {
-    if (!s_mods_scanned) return 0u;
-    unsigned changes = 0u;
-    std::vector<std::string> order;
-    std::vector<std::string> saved_order;
-    // Each saved mod by its id, once (M-104: not a walk of the saved list for each mod).
-    std::unordered_map<std::string_view, const galaxy::mods::ModInfo*> saved_by_id;
-    saved_by_id.reserve(s_mods_saved.size());
-    // Dev Mode's mandatory toolkit and the player's own mod of its id it keeps off are no choice of the player's (they
-    // share the id, so are not told apart by it): never a change to apply or undo, which kept PROFILE, SAVE AS PROFILE
-    // and EXPORT refused in Dev Mode with nothing changed.
-    for (const galaxy::mods::ModInfo& m : s_mods_saved) {
-        if (!m.mandatory && !m.shadowed) saved_by_id.emplace(m.id, &m);
-    }
-    std::unordered_set<std::string_view> in_both;
-    for (const galaxy::mods::ModInfo& mod : s_mods) {
-        if (mod.mandatory || mod.shadowed) continue;
-        const auto found = saved_by_id.find(mod.id);
-        if (found == saved_by_id.end()) {
-            ++changes;
-            continue;
-        }
-        const galaxy::mods::ModInfo* const saved = found->second;
-        bool same = mod.enabled == saved->enabled && mod.own_text == saved->own_text &&
-                    mod.install_ask_never == saved->install_ask_never && mod.categories_off == saved->categories_off &&
-                    mod.options.size() == saved->options.size() && mod.code_allowed == saved->code_allowed &&
-                    mod.code_declined == saved->code_declined &&
-                    mod.permission_answers.size() == saved->permission_answers.size();
-        for (auto answer = mod.permission_answers.begin(); same && answer != mod.permission_answers.end(); ++answer) {
-            const auto was = saved->permission_answers.find(answer->first);
-            same = was != saved->permission_answers.end() && was->second.granted == answer->second.granted &&
-                   was->second.digest == answer->second.digest;
-        }
-        for (std::size_t o = 0; same && o < mod.options.size(); ++o) {
-            same = mod.options[o].selected == saved->options[o].selected && mod.options[o].text == saved->options[o].text;
-        }
-        same = same && s_mods_draft.blocked.contains(mod.id) == s_mods_base.blocked.contains(mod.id);
-        changes += same ? 0u : 1u;
-        if (mod.enabled && saved->enabled) {
-            order.push_back(mod.id);
-            in_both.insert(mod.id);
-        }
-    }
-    for (const galaxy::mods::ModInfo& mod : s_mods_saved) {
-        if (mod.enabled && in_both.count(mod.id) != 0u) saved_order.push_back(mod.id);
-    }
-    std::vector<std::string> copies;
-    std::set_symmetric_difference(s_mods_draft.save_copies.begin(), s_mods_draft.save_copies.end(),
-                                  s_mods_base.save_copies.begin(), s_mods_base.save_copies.end(), std::back_inserter(copies));
-    return changes + (order != saved_order ? 1u : 0u) + static_cast<unsigned>(copies.size());
-}
-
-// With s_mods_mutex held: the first mod on that waits for the player's answer about its code or a permission
-// (consent_needed: never a mod without code, never code the player said Not now to).
-galaxy::mods::ModInfo* first_code_to_allow_locked() {
-    for (galaxy::mods::ModInfo& mod : s_mods) {
-        if (mod.enabled && mod.problem.empty() && galaxy::mods::consent_needed(mod)) return &mod;
-    }
-    return nullptr;
-}
-
-// With s_mods_mutex held: the mods one consent question asks about. The first that waits (first_code_to_allow_locked)
-// and, when it is a modpack's member, every other member of that pack that is on and waits, in the list's order: a
-// pack is allowed with one answer, not one question per member. Empty when none waits.
-std::vector<galaxy::mods::ModInfo*> consent_group_locked() {
-    std::vector<galaxy::mods::ModInfo*> group;
-    galaxy::mods::ModInfo* const first = first_code_to_allow_locked();
-    if (first == nullptr) return group;
-    if (first->pack_id.empty()) {
-        group.push_back(first);
-        return group;
-    }
-    for (galaxy::mods::ModInfo& mod : s_mods) {
-        if (mod.pack_id == first->pack_id && mod.enabled && mod.problem.empty() && galaxy::mods::consent_needed(mod)) {
-            group.push_back(&mod);
-        }
-    }
-    return group;
-}
-
-// The key of the player's choice for one mod's permission while choosing (s_consent_chosen).
-std::string consent_choice_key(std::string_view mod, std::string_view permission) {
-    std::string key(mod);
-    key += '\n';
-    key += permission;
-    return key;
-}
-
-// With s_mods_mutex held: the question shows (or stays), its focus on Not now.
-void open_consent_locked() {
-    if (!s_consent_open) {
-        s_consent_choosing = false;
-        s_consent_choose_focus = false;
-        s_consent_chosen.clear();
-        s_consent_facts_for.clear();
-        s_consent_focus = true;
-    }
-    s_consent_open = true;
-    s_mod_options.clear();
-    s_mod_log_open = false;
-}
-
-void select_mods_row(const RenderConfig& render, const std::string& key);
-
-enum class ConsentAnswer { Allow, Chosen, NotNow };
-
-// The player's answer for the mods the question shows (consent.md 2.3; a modpack's waiting members together): Allow
-// grants each one's code and every permission and keeps it on; Chosen grants the code, the required permissions and
-// the ones chosen; Not now records the code's no for this token, leaves the permissions not asked and turns it off.
-// In the draft, as any other change of the page (S-5): then the next question, or the Apply that waited for it.
-void answer_consent(ConsentAnswer answer) {
-    std::vector<std::pair<std::string, std::string>> facts_out;
-    bool go_on = false;
-    std::string answered;  // the mod the focus goes back to on the lists when no question follows
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        const std::vector<galaxy::mods::ModInfo*> group = consent_group_locked();
-        if (!group.empty()) answered = group.front()->id;
-        for (galaxy::mods::ModInfo* const mod : group) {
-            const galaxy::mods::ModConsent facts = galaxy::mods::consent_facts(*mod);
-            const bool yes = answer != ConsentAnswer::NotNow;
-            if (facts.code) galaxy::mods::record_code_answer(*mod, yes);
-            std::string fact_json = std::string("{\"code\":\"") + (yes ? "yes" : "no") + "\",\"permissions\":{";
-            bool first = true;
-            for (const galaxy::mods::PermissionFacts& permission : facts.permissions) {
-                std::string said = "not asked";
-                if (yes && permission.absent) {
-                    said = "absent";  // never asked, nothing stored (mod_consent.h set_absent_permissions)
-                } else if (yes) {
-                    const auto chosen = s_consent_chosen.find(consent_choice_key(mod->id, permission.name));
-                    const bool granted = answer == ConsentAnswer::Allow || permission.required ||
-                                         chosen == s_consent_chosen.end() || chosen->second;
-                    (void)galaxy::mods::record_answer(*mod, permission.name, granted);
-                    said = granted ? "yes" : "no";
-                }
-                if (!first) fact_json += ',';
-                first = false;
-                galaxy::modlog::append_json_text(fact_json, permission.name);
-                fact_json += ':';
-                galaxy::modlog::append_json_text(fact_json, said);
-            }
-            fact_json += "}}";
-            mod->enabled = yes;
-            facts_out.emplace_back("consent.answer." + mod->id, std::move(fact_json));
-        }
-        s_consent_choosing = false;
-        s_consent_chosen.clear();
-        s_consent_facts_for.clear();
-        if (first_code_to_allow_locked() != nullptr) {
-            s_consent_focus = true;
-            answered.clear();
-        } else {
-            s_consent_open = false;
-            go_on = std::exchange(s_apply_after_consent, false);
-        }
-    }
-    for (const auto& [key, json] : facts_out) galaxy::modlog::fact(key, json);
-    // Back on the lists, the focus is on the mod answered, as after the crash question: the question's row and button
-    // were kept otherwise, which put it on a button of the page (IMPORT FOLDER) that the next press opened.
-    if (!answered.empty()) select_mods_row(s_settings_draft, "mod:" + answered);
-    if (go_on) apply_native_settings_draft();
-}
-
-// Apply waits while a mod turned on waits for the player's answer about its code or a permission: the question opens, and
-// its last answer goes on with the Apply. With s_native_settings_mutex held.
-bool hold_for_consent() {
-    const std::lock_guard<std::mutex> lock(s_mods_mutex);
-    if (mods_draft_changes_locked() == 0u || first_code_to_allow_locked() == nullptr) return false;
-    s_apply_after_consent = true;
-    open_consent_locked();
-    return true;
-}
-
-// The Mods page's part of the transaction (ui/settings_transaction.h): the draft's files with the others', published when
-// they are written.
-class ModsPart final : public ui::SettingsPart {
-public:
-    unsigned changes() const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        return mods_draft_changes_locked();
-    }
-    void revert() override { revert_mods_draft(); }
-    bool stage(std::vector<galaxy::settings::StagedFile>& files) const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        if (mods_draft_changes_locked() == 0u) return true;
-        for (std::size_t i = 0; i < s_mods.size(); ++i) s_mods[i].order = static_cast<unsigned>(i + 1u);
-        s_mods_undone = false;
-        s_mods_staged = s_mods_draft;
-        return galaxy::mods::mod_settings_files(*s_mods_staged, s_mods_base, files);
-    }
-    void publish(const ui::CommitToken& token) override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        if (!s_mods_staged) return;
-        galaxy::mods::set_mods(*s_mods_staged, token);
-        tell_options_applied(s_mods_staged->list, s_mods_base.list);
-        // A change made while the files were written stays a change; with none the folder is read again.
-        s_mods_base = std::move(*s_mods_staged);
-        s_mods_staged.reset();
-        apply_live_mods();
-        s_profile_text.clear();
-        if (galaxy::mods::mods_differ_from_session(s_mods_saved)) s_mods_restart_ask.store(true, std::memory_order_release);
-        if (mods_draft_changes_locked() == 0u) {
-            s_mod_held.clear();
-            s_mods_replace = true;
-            s_mods_read.ask();
-        }
-    }
-    void not_written() override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        s_mods_staged.reset();
-        if (std::exchange(s_mods_undone, false)) s_mods_draft = s_mods_base;
-    }
+// A one-click link (galaxy/mod_link.h): the player is asked before anything is requested, then the file is downloaded and
+// imported as one they opened. The first one stays: a page that sends another cannot change what a press answers.
+struct LinkAsk {
+    galaxy::mod_link::Link link;
+    bool fetching = false;  // allowed: the download runs (s_link_cancel stops it)
+    bool focus = true;      // as HostAsk's
 };
-ModsPart s_mods_part;
-[[maybe_unused]] const bool s_mods_part_added = (s_transaction.add_part(s_mods_part), true);
+std::optional<LinkAsk> s_link_ask;
+// Whether this system's Nebula downloads what a link names: where the update check's HTTPS is (not on Android and iOS).
+#if defined(_WIN32) || defined(NEBULA_UPDATE_CHECK)
+#define GALAXY_LINKS_INSTALL 1
+constexpr bool kLinksInstall = true;
+#else
+constexpr bool kLinksInstall = false;
+#endif
+std::atomic<bool> s_link_cancel{false};
+std::atomic<std::uint64_t> s_link_bytes{0};
+// The downloaded file, removed once its import is over (kept while the result page offers INSTALL THE OLDER VERSION). Under
+// s_mod_import_mutex.
+std::filesystem::path s_link_file;
 
-// With s_mods_mutex held: the mod the last run's crash named (mods.h crashed_mod), as the lists hold it; null when
-// none was named or it is gone (removed since).
-galaxy::mods::ModInfo* crashed_mod_locked() {
-    const galaxy::mods::CrashedMod crashed = galaxy::mods::crashed_mod();
-    if (crashed.id.empty()) return nullptr;
-    for (galaxy::mods::ModInfo& mod : s_mods) {
-        if (mod.id == crashed.id && !galaxy::mods::built_in(mod)) return &mod;
-    }
-    return nullptr;
+// With s_ask_mutex held: whether the link's screen shows. It waits for an import and its result.
+bool link_ask_shows_locked() {
+    return s_link_ask && !s_import_page_open.load(std::memory_order_acquire) && !s_mod_import_busy.load(std::memory_order_acquire) &&
+           !s_mod_dialog_open.load(std::memory_order_acquire);
 }
 
-void ask_mod_remove();
-void reset_open_pack();
-
-enum class CrashAnswer { KeepOff, TurnOn, Remove, Closed };
-
-// The player's answer to the crash question, in the draft (S-5). Keep it off: the mod off. Turn it on again: the mod on
-// (Apply offers the restart it starts with). Remove: the mod's
-// page with REMOVE's question. Closed (Escape): nothing changes. Not asked again this run. The lists come back with
-// that mod selected.
-void answer_crash(CrashAnswer answer) {
-    std::string id;
-    bool remove = false;
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        s_crash_asked = true;
-        s_crash_showing = false;
-        galaxy::mods::ModInfo* const mod = crashed_mod_locked();
-        if (mod == nullptr) return;
-        id = mod->id;
-        if (answer == CrashAnswer::KeepOff || answer == CrashAnswer::TurnOn) {
-            mod->enabled = answer == CrashAnswer::TurnOn;
-            refresh_overlaps_locked();
-        } else if (answer == CrashAnswer::Remove) {
-            s_mod_options = id;
-            s_mod_options_back.clear();
-            s_mod_settings_only = false;
-            remove = true;
-        }
-    }
-    const char* const said = answer == CrashAnswer::KeepOff  ? "off"
-                             : answer == CrashAnswer::TurnOn ? "on"
-                             : answer == CrashAnswer::Remove ? "remove"
-                                                             : "closed";
-    galaxy::modlog::fact("crash.answer." + id, std::string("{\"answer\":\"") + said + "\"}");
-    if (remove) {
-        ask_mod_remove();
-        return;
-    }
-    select_mods_row(s_settings_draft, "mod:" + id);
-}
-
-enum class CommonAnswer { TurnOff, TurnOn, Closed };
-
-// The player's answer to the common-place question about the library s_common. Turn it off: off in the
-// draft (Apply offers the restart). Turn them on again: the two mods it faulted under are loaded again
-// now (galaxy::mods::reload_later). Closed: nothing changes. Not asked again this run about it.
-void answer_common(CommonAnswer answer) {
-    std::string id;
-    std::optional<galaxy::modlog::FaultsUnder> under;
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        id = s_common;
-        if (id.empty()) return;
-        s_common.clear();
-        s_common_asked.insert(id);
-        s_common_focus = true;
-        if (answer == CommonAnswer::TurnOff) {
-            for (galaxy::mods::ModInfo& mod : s_mods) {
-                if (mod.id != id || !mod.enabled) continue;
-                mod.enabled = false;
-            }
-            refresh_overlaps_locked();
-        }
-    }
-    if (answer == CommonAnswer::TurnOn) {
-        under = galaxy::modlog::faults_under(id);
-        if (under.has_value()) {
-            if (!under->first.empty()) galaxy::mods::reload_later(under->first);
-            if (!under->second.empty()) galaxy::mods::reload_later(under->second);
-        }
-    }
-    const char* const said = answer == CommonAnswer::TurnOff ? "off" : answer == CommonAnswer::TurnOn ? "on" : "closed";
-    galaxy::modlog::fact("common.answer." + id, std::string("{\"answer\":\"") + said + "\"}");
-    select_mods_row(s_settings_draft, "mod:" + id);
-}
-
-// With s_mods_mutex held: the first library, on this start and not yet asked about, whose code failed under two
-// different mods' calls, and those two; null when none.
-galaxy::mods::ModInfo* common_place_locked(galaxy::modlog::FaultsUnder* under) {
-    for (galaxy::mods::ModInfo& mod : s_mods) {
-        if (!mod.enabled || s_common_asked.count(mod.id) != 0u) continue;
-        const std::optional<galaxy::modlog::FaultsUnder> faults = galaxy::modlog::faults_under(mod.id);
-        if (!faults.has_value() || faults->second.empty()) continue;
-        *under = *faults;
-        return &mod;
-    }
-    return nullptr;
-}
-
-void revert_mods_draft() {
-    const std::lock_guard<std::mutex> lock(s_mods_mutex);
-    s_mods_draft = s_mods_staged ? *s_mods_staged : s_mods_base;
-    s_mods_undone = s_mods_staged.has_value();
-    s_apply_after_consent = false;
-    s_mod_held.clear();
-}
-
-// With s_mods_mutex held: the draft's list settled again (the families of saves, overlaps and who wins them) by the
-// draft's order and on/off state; needs and conflicts by the draft as it stands (mark_needs: said before Apply),
-// another copy and the rest of the start's check by its results (mark_refused).
-void refresh_overlaps_locked() {
-    galaxy::mods::settle_mods(s_mods);
-    galaxy::mods::mark_needs(s_mods);
-    mark_refused(s_mods);
-}
-
-// With s_mods_mutex held: mod `id` into the list of mods on at `index` (0 the top), or off (`on` false: among the
-// others by name). The draft only.
-// Why the mod's code did not start this run, as its rows say it: a required permission the player declined is their
-// choice, Consent.OffDeclined as the mod log says it (consent.md 2.3), not the loader's L506.
-galaxy::mods::NotStartedText mod_not_started_text(const std::string& id) {
-    const std::string declined = galaxy::modlog::declined_at_start(id);
-    if (declined.empty()) return galaxy::mods::plugin_not_started_text(id);
-    return {galaxy::modlog::row_words("Consent.OffDeclined", id, {{"permission", declined}}), true};
-}
-
-void place_mod_locked(const std::string& id, bool on, std::size_t index) {
-    if (on && s_mods_draft.blocked.contains(id)) return;  // a blocked mod stays off until its page unblocks it
-    const auto find = [&] {
-        return std::find_if(s_mods.begin(), s_mods.end(), [&](const galaxy::mods::ModInfo& m) { return m.id == id; });
-    };
-    auto it = find();
-    if (it == s_mods.end()) return;
-    if (it->mandatory || it->shadowed) return;  // Dev Mode's mandatory mods stay on and first; the mods they stand in for stay off
-    const bool turned_on = on && !it->enabled;
-    const std::string pack = it->pack_id;
-    if (it->enabled != on) {
-        galaxy::mods::set_mod_enabled(s_mods, static_cast<std::size_t>(it - s_mods.begin()), on, &s_mods_draft.blocked);
-        it = find();
-    }
-    if (on) {
-        const std::size_t enabled = static_cast<std::size_t>(
-            std::count_if(s_mods.begin(), s_mods.end(), [](const galaxy::mods::ModInfo& m) { return m.enabled; }));
-        const std::size_t pinned = static_cast<std::size_t>(
-            std::count_if(s_mods.begin(), s_mods.end(), [](const galaxy::mods::ModInfo& m) { return m.mandatory; }));
-        const std::size_t from = static_cast<std::size_t>(it - s_mods.begin());
-        const std::size_t to = std::max(pinned, std::min(index, enabled - 1u));
-        if (from < to) {
-            std::rotate(s_mods.begin() + from, s_mods.begin() + from + 1, s_mods.begin() + to + 1);
-        } else if (from > to) {
-            std::rotate(s_mods.begin() + to, s_mods.begin() + from, s_mods.begin() + from + 1);
-        }
-        // A pack turned on from one member: its members where that one went, in the pack's order (MODQA-046).
-        if (turned_on) galaxy::mods::keep_pack_order(s_mods, pack);
-    }
-    for (std::size_t i = 0; i < s_mods.size(); ++i) {
-        s_mods[i].order = static_cast<unsigned>(i + 1u);
-    }
-    refresh_overlaps_locked();
-}
-
-// Mod import (the MODS page's rows and files dropped on the window): one batch at a time on its own thread; the
-// IMPORT MOD row shows its progress and result.
-std::mutex s_mod_import_mutex;
-std::string s_mod_import_value;    // the row's value: progress, then the outcome
-std::string s_mod_import_message;  // the outcome, the row's help
-std::atomic<bool> s_mod_import_busy{false};
-std::atomic<bool> s_mod_dialog_open{false};
-
-// The last batch's outcomes for the result page: the same page after a drop, the picker, Open with or a
-// link. Under s_mod_import_mutex; the page shows from the batch's end until Done.
-struct ImportOutcome {
-    std::string source;   // the file or folder's name
-    std::string outcome;  // IMPORTED, UPDATED, ALREADY IN YOUR MODS, OLDER VERSION, NOT IMPORTED or FAILED
-    std::string title;    // the mod's name (else the source's)
-    std::string id;       // its folder in the mods folder ("" when nothing was added)
-    std::string message;  // the importer's line (its words before ": " translated)
-    bool ok = false;
-    bool added = false;  // a mod added or updated: a restart plays it
-    bool checked = false;
-    bool refused = false;
-    std::vector<galaxy::mods::ImportResult::Finding> findings;
-    // An older version than the installed one, not placed: the file, for the page's INSTALL THE OLDER VERSION (M-106).
-    std::filesystem::path older;
-    // Its takes_over ids with no mod of theirs in the mods folder: what they kept moves to it at its first start
-    // (services/save.md 6), and the page says so under it ("Takes over what {old} kept"; installing is the answer).
-    std::vector<std::string> takes_over;
-};
-std::vector<ImportOutcome> s_import_outcomes;
-std::atomic<bool> s_import_page_open{false};
-
-// A mod's request screens (galaxy/mod_screens.h: mods.install, save.game's offer): at most one up, over the game on
-// MODS, answered once through post_screen_answer (the game thread runs it at a frame's start). Under s_ask_mutex, which
-// is taken after s_mods_mutex when both are (never the other way) and never with s_mod_import_mutex.
-std::mutex s_ask_mutex;
-struct InstallAsk {
+void drop_link_file() {
     std::filesystem::path file;
-    std::string asker;
-    std::function<void(std::int32_t)> done;
-    bool importing = false;  // INSTALL pressed: the import runs, its result page shows, and its outcome answers
-    galaxy::mods::ImportPeek peek;  // the file's mod and the installed one of its id, read when asked
-};
-std::optional<InstallAsk> s_install_ask;
-struct OfferAsk {
-    galaxy::mods::OfferFacts facts;
-    std::string asker;
-    std::function<void(std::int32_t, std::uint32_t)> done;
-    std::uint32_t picked = 0;  // 1-6: the file the confirm asks about; 0: the files to pick from
-};
-std::optional<OfferAsk> s_offer_ask;
-struct HostAsk {  // net.internet's request_host
-    std::string asker;
-    std::string host;
-    std::string why;
-    std::function<void(std::int32_t)> done;
-    bool focus = false;  // set once the screen is open: the focus goes to NOT NOW, so a press meant for the game allows nothing
-};
-std::optional<HostAsk> s_host_ask;
-constexpr const char* kHostAnswer = "net.host:";  // ModInfo::permission_answers' name of an allowed server
-
-struct StackAsk {
-    std::string asker;
-    std::function<void(std::int32_t)> done;
-    galaxy::mods::StackPlan plan;
-    std::vector<galaxy::mods::ModInfo> now;  // the list the plan changes
-    bool restore = true;                     // the player's list comes back the next time they launch Nebula
-    bool focus = false;                      // as HostAsk's: the focus goes to NOT NOW once the screen is open
-};
-std::optional<StackAsk> s_stack_ask;
-
+    {
+        const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
+        file.swap(s_link_file);
+    }
+#if defined(GALAXY_LINKS_INSTALL)
+    if (!file.empty()) galaxy::mods::drop_fetched(file);
+#endif
+}
 // With s_ask_mutex held: the install request's answer, its screen closed.
 void answer_install_locked(std::int32_t status) {
     if (!s_install_ask) return;
@@ -4354,8 +3255,7 @@ void answer_host_locked(std::int32_t status) {
 bool request_screen_up() {
     const std::lock_guard<std::mutex> lock(s_ask_mutex);
     return s_offer_ask.has_value() || s_host_ask.has_value() || s_stack_ask.has_value() ||
-           (s_install_ask && !s_install_ask->importing);
-}
+           (s_install_ask && !s_install_ask->importing) || link_ask_shows_locked();}
 
 // Escape, B, NO or the menu closed: an unanswered request is the player's no. An import already running answers by
 // its outcome.
@@ -4365,1091 +3265,40 @@ void deny_asks() {
     answer_offer_locked(LUMA_E_DENIED, 0u);
     answer_host_locked(LUMA_E_DENIED);
     answer_stack_locked(LUMA_E_DENIED);
-}
-
-// The import thread's end: an install request's import answers it by its outcome (J-SM2: it starts at the next start).
-void finish_install_ask(const std::vector<ImportOutcome>& outcomes) {
-    const std::lock_guard<std::mutex> lock(s_ask_mutex);
-    if (!s_install_ask || !s_install_ask->importing) return;
-    std::int32_t status = LUMA_E_FORMAT;  // refused by the validator, or failed (the file changed or went)
-    if (!outcomes.empty()) {
-        const std::string& outcome = outcomes.front().outcome;
-        if (outcome == "IMPORTED" || outcome == "UPDATED") {
-            status = LUMA_OK;
-        } else if (outcome == "ALREADY IN YOUR MODS" || outcome == "OLDER VERSION") {
-            status = LUMA_E_EXISTS;  // the same or a newer version is installed (services/mods.md: install.DoneEvent)
-        }
-    }
-    answer_install_locked(status);
-}
-
-// ---- A text option typed in (services/mods.md 8.4) ----
-// The row being typed in: keys and typed text go to it until Enter (kept in the draft, applied as any option) or
-// Escape (dropped). A pad edits the last character: up and down change it, right adds one, left or X deletes one,
-// A or Y keeps, B drops. Under s_text_mutex, taken last: nothing else is locked while it is held.
-struct TextEdit {
-    std::string mod;
-    std::string key;
-    std::string text;
-    std::uint32_t max_length = 0;
-    bool pad = false;  // the last key was a pad's: its help says the pad's keys
-    bool number = false;  // a number option's value typed in: digits, a point and a minus only
-};
-std::mutex s_text_mutex;
-std::optional<TextEdit> s_text_edit;
-std::atomic<bool> s_text_editing{false};
-
-// The characters a pad steps through (the overlay's font draws capitals).
-constexpr std::string_view kPadCharacters = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?-_'";
-constexpr std::string_view kPadDigits = "0123456789.-";
-constexpr std::uint32_t kNumberTyped = 24u;  // characters of a typed number at most
-
-// A number option's left or right, held: the steps it moves. Each press within a quarter second of the last one the same
-// way (a held key's repeats) counts; after 8 the step is 10 times larger, after 16 a hundred, after 24 a thousand, then
-// ten thousand: a range of 65535 values crosses in a few seconds. With s_mods_mutex held.
-struct NumberHold {
-    std::string row;
-    int direction = 0;
-    unsigned count = 0;
-    std::chrono::steady_clock::time_point last{};
-};
-NumberHold s_number_hold;
-
-double number_hold_steps(const std::string& row, int delta) {
-    const auto now = std::chrono::steady_clock::now();
-    const int direction = delta < 0 ? -1 : 1;
-    if (s_number_hold.row == row && s_number_hold.direction == direction && now - s_number_hold.last < std::chrono::milliseconds(250)) {
-        ++s_number_hold.count;
-    } else {
-        s_number_hold = NumberHold{row, direction, 0u, now};
-    }
-    s_number_hold.last = now;
-    const unsigned tier = std::min(s_number_hold.count / 8u, 4u);
-    double scale = 1.0;
-    for (unsigned i = 0; i < tier; ++i) scale *= 10.0;
-    return static_cast<double>(delta) * scale;
-}
-
-// What a typed character may add to the edit.
-bool edit_takes(const TextEdit& edit, std::string_view point) {
-    if (!edit.number) return true;
-    return point.size() == 1u && kPadDigits.find(point[0]) != std::string_view::npos;
-}
-
-std::uint32_t code_points(std::string_view text) {
-    std::uint32_t n = 0u;
-    for (const char c : text) n += (static_cast<unsigned char>(c) & 0xC0u) != 0x80u ? 1u : 0u;
-    return n;
-}
-
-void drop_last_point(std::string& text) {
-    while (!text.empty()) {
-        const bool lead = (static_cast<unsigned char>(text.back()) & 0xC0u) != 0x80u;
-        text.pop_back();
-        if (lead) return;
-    }
-}
-
-void begin_text_edit(std::string mod, std::string key, std::string text, std::uint32_t max_length, bool pad, bool number = false) {
-    const std::lock_guard<std::mutex> lock(s_text_mutex);
-    s_text_edit = TextEdit{std::move(mod), std::move(key), std::move(text), number ? kNumberTyped : max_length, pad, number};
-    s_text_editing.store(true, std::memory_order_release);
-}
-
-// Enter keeps the typed text in the draft (an empty one is the mod's default); Escape, closing the menu or the mod's
-// page drops it.
-void end_text_edit(bool keep) {
-    std::optional<TextEdit> edit;
-    {
-        const std::lock_guard<std::mutex> lock(s_text_mutex);
-        edit.swap(s_text_edit);
-        s_text_editing.store(false, std::memory_order_release);
-    }
-    if (!keep || !edit) return;
-    const std::lock_guard<std::mutex> lock(s_mods_mutex);
-    for (galaxy::mods::ModInfo& mod : s_mods) {
-        if (mod.id != edit->mod) continue;
-        for (galaxy::mods::ModOption& option : mod.options) {
-            if (option.key != edit->key) continue;
-            if (option.kind == "text" && !edit->number) option.text = edit->text;
-            if (option.kind != "number" || !edit->number || mod.luma == nullptr) continue;
-            // A typed number is kept when it is one of the option's values; anything else leaves it as it was.
-            for (const galaxy::luma::Option& entry : mod.luma->options) {
-                if (entry.id != option.key) continue;
-                if (const std::optional<std::string> value = galaxy::luma::number_value(entry, edit->text)) option.text = *value;
-            }
-        }
-    }
-}
-
-// Typed text (WM_CHAR, SDL's text input): each character that fits is added; controls are not text.
-bool type_text(std::string_view utf8) {
-    const std::lock_guard<std::mutex> lock(s_text_mutex);
-    if (!s_text_edit) return false;
-    for (std::size_t i = 0; i < utf8.size();) {
-        std::size_t length = 1u;
-        const auto b = static_cast<unsigned char>(utf8[i]);
-        if (b >= 0xF0u) length = 4u; else if (b >= 0xE0u) length = 3u; else if (b >= 0xC0u) length = 2u;
-        const std::string_view point = utf8.substr(i, length);
-        i += length;
-        s_text_edit->pad = false;
-        if (!edit_takes(*s_text_edit, point)) continue;
-        std::string next = s_text_edit->text;
-        next.append(point);
-        if (galaxy::mods::text_option_fits(next, s_text_edit->max_length)) s_text_edit->text = std::move(next);
-    }
-    return true;
-}
-
-// A key while a text is typed in: every key is the editor's (the game and the menu see none; F1 does nothing). A
-// keyboard's arrows do nothing (the text is typed); a pad's edit the last character.
-bool text_edit_key(std::uintptr_t key, bool was_down, bool accept, bool from_pad) {
-    if (accept || key == VK_RETURN) {
-        if (!was_down) end_text_edit(true);
-        return true;
-    }
-    if (key == VK_ESCAPE) {
-        if (!was_down) end_text_edit(false);
-        return true;
-    }
-    if (key == VK_F1) return true;
-    const std::lock_guard<std::mutex> lock(s_text_mutex);
-    if (!s_text_edit) return true;
-    std::string& text = s_text_edit->text;
-    s_text_edit->pad = from_pad;
-    if (!from_pad && key != VK_BACK) return true;
-    if (key == VK_BACK || key == VK_LEFT) {
-        drop_last_point(text);
-    } else if (key == VK_RIGHT) {
-        const char first = s_text_edit->number ? '0' : 'A';
-        std::string next = text + (text.empty() ? first : text.back() & 0x80 ? first : text.back());
-        if (galaxy::mods::text_option_fits(next, s_text_edit->max_length)) text = std::move(next);
-    } else if (key == VK_UP || key == VK_DOWN) {
-        const std::string_view characters = s_text_edit->number ? kPadDigits : kPadCharacters;
-        if (text.empty()) {
-            const std::string first(1u, characters[s_text_edit->number ? 0u : 1u]);
-            if (galaxy::mods::text_option_fits(first, s_text_edit->max_length)) text = first;
-            return true;
-        }
-        std::size_t at = characters.find(text.back());
-        if ((text.back() & 0x80) != 0 || at == std::string_view::npos) {
-            drop_last_point(text);
-            at = 0u;
-        } else {
-            text.pop_back();
-        }
-        const std::size_t count = characters.size();
-        at = key == VK_UP ? (at + 1u) % count : (at + count - 1u) % count;
-        text.push_back(characters[at]);
-    }
-    return true;
-}
-
-// The player's DON'T ASK AGAIN for `id`, pressed on the request a mod made during play: a transaction of its own with that
-// one answer (S-5). The page's draft keeps it too, and nothing else of the draft is written.
-class InstallAnswerPart final : public ui::SettingsPart {
-public:
-    explicit InstallAnswerPart(std::string id) : id_(std::move(id)) {}
-    unsigned changes() const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        (void)mods_list();
-        return std::any_of(s_mods_saved.begin(), s_mods_saved.end(),
-                           [&](const galaxy::mods::ModInfo& m) { return m.id == id_ && !m.install_ask_never; }) ? 1u : 0u;
-    }
-    void revert() override {}
-    bool stage(std::vector<galaxy::settings::StagedFile>& files) const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        galaxy::mods::ModSettings next = s_mods_base;
-        answer(next.list);
-        return galaxy::mods::mod_settings_files(next, s_mods_base, files);
-    }
-    void publish(const ui::CommitToken&) override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        answer(s_mods);
-        answer(s_mods_saved);
-    }
-
-private:
-    void answer(std::vector<galaxy::mods::ModInfo>& mods) const {
-        for (galaxy::mods::ModInfo& mod : mods) {
-            if (mod.id == id_) mod.install_ask_never = true;
-        }
-    }
-    std::string id_;
-};
-
-// The player's ALLOW for a server a mod asked for during play: a transaction of its own with that one answer, as
-// InstallAnswerPart. The mod's page takes it back.
-class HostAnswerPart final : public ui::SettingsPart {
-public:
-    HostAnswerPart(std::string id, const std::string& host) : id_(std::move(id)), name_(kHostAnswer + host) {}
-    unsigned changes() const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        (void)mods_list();
-        return std::any_of(s_mods_saved.begin(), s_mods_saved.end(), [&](const galaxy::mods::ModInfo& m) {
-                   const auto found = m.permission_answers.find(name_);
-                   return m.id == id_ && (found == m.permission_answers.end() || !found->second.granted);
-               }) ? 1u : 0u;
-    }
-    void revert() override {}
-    bool stage(std::vector<galaxy::settings::StagedFile>& files) const override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        galaxy::mods::ModSettings next = s_mods_base;
-        answer(next.list);
-        return galaxy::mods::mod_settings_files(next, s_mods_base, files);
-    }
-    void publish(const ui::CommitToken&) override {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        answer(s_mods);
-        answer(s_mods_saved);
-    }
-
-private:
-    void answer(std::vector<galaxy::mods::ModInfo>& mods) const {
-        for (galaxy::mods::ModInfo& mod : mods) {
-            if (mod.id == id_) mod.permission_answers[name_] = {true, "1"};
-        }
-    }
-    std::string id_;
-    std::string name_;
-};
-
-const char* import_outcome_word(const galaxy::mods::ImportResult& result) {
-    if (result.refused) return "NOT IMPORTED";
-    if (!result.ok) return "FAILED";
-    if (result.already) return "ALREADY IN YOUR MODS";
-    if (result.older) return "OLDER VERSION";
-    return result.replaced ? "UPDATED" : "IMPORTED";
-}
-
-// In a harness run, each line the result page shows for a file as the fact import.<file name> (test-harness.md 4), in
-// the page's order: line 1 what happened {"line": 1, "text": the outcome word, "title", "id" ("" when nothing was
-// added), "checked", "refused"}; then each finding {"line", "text", "code", "file", "at" ("<line>:<column>", when it
-// names one), "error"}.
-void write_import_facts() {
-    std::vector<ImportOutcome> outcomes;
-    {
-        const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-        outcomes = s_import_outcomes;
-    }
-    for (const ImportOutcome& o : outcomes) {
-        const std::string key = "import." + o.source;
-        std::string json = "{\"line\":1,\"text\":";
-        galaxy::modlog::append_json_text(json, o.outcome);
-        json += ",\"title\":";
-        galaxy::modlog::append_json_text(json, o.title);
-        json += ",\"id\":";
-        galaxy::modlog::append_json_text(json, o.id);
-        json += std::string(",\"checked\":") + (o.checked ? "true" : "false") + ",\"refused\":" + (o.refused ? "true" : "false") + "}";
-        galaxy::modlog::fact(key, json);
-        std::uint32_t line = 1;
-        for (const std::string& old : o.takes_over) {
-            std::string one = "{\"line\":" + std::to_string(++line) + ",\"text\":";
-            galaxy::modlog::append_json_text(one, galaxy::modlog::row_words("Mods.TakesOver", o.id, {{"old", old}}));
-            one += ",\"takes_over\":";
-            galaxy::modlog::append_json_text(one, old);
-            one += '}';
-            galaxy::modlog::fact(key, one);
-        }
-        for (const galaxy::mods::ImportResult::Finding& f : o.findings) {
-            std::string one = "{\"line\":" + std::to_string(++line) + ",\"text\":";
-            galaxy::modlog::append_json_text(one, f.text);
-            one += ",\"code\":" + std::to_string(f.code) + ",\"file\":";
-            galaxy::modlog::append_json_text(one, f.file);
-            if (f.line != 0u) {
-                one += ",\"at\":\"" + std::to_string(f.line) + (f.column != 0u ? ":" + std::to_string(f.column) : std::string()) + "\"";
-            }
-            one += std::string(",\"error\":") + (f.error ? "true" : "false") + "}";
-            galaxy::modlog::fact(key, one);
-        }
-    }
-}
-
-// The validator on a package before it is placed (validator.md 2 "at import"), against the packages placed now but the
-// one it replaces. Off the UI thread: takes s_mods_mutex only to copy the list.
-bool check_import_package(const std::filesystem::path& staged, const std::string& id, galaxy::mods::ImportResult& result) {
-    std::vector<galaxy::modlog::StartPackage> others;
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        for (const galaxy::mods::ModInfo& mod : mods_list()) {
-            if (mod.package && mod.id != id) others.push_back({mod.id, mod.path, mod.enabled});
-        }
-    }
-    const galaxy::modlog::ImportCheck found = galaxy::modlog::check_import(staged, others);
-    result.checked = found.ran;
-    result.refused = found.refused;
-    for (const galaxy::modlog::ImportFinding& f : found.findings) {
-        result.findings.push_back({f.error, f.code, f.file, f.text, f.line, f.column});
-    }
-    return !found.refused;
-}
-
-// One file or folder imported, off the UI thread: its outcome, as the result page shows it. `i` of `count`, for the progress.
-ImportOutcome import_one(const std::filesystem::path& source, const std::filesystem::path& folder, std::size_t i, std::size_t count, bool allow_older) {
-    const auto progress = [&](const galaxy::mods::ImportProgress& p) {
-        progress_eta_tracks::on_mod_import_progress(p.done, p.total, false);
-        std::string line = progress_eta_tracks::mod_import_row_readout();
-        if (count > 1u) {
-            line = std::to_string(i + 1u) + "/" + std::to_string(count) + (line.empty() ? "" : " ") + line;
-        }
-        const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-        s_mod_import_value = line.empty() ? "IMPORTING" : line;
-    };
-    galaxy::mods::ImportResult result;
-    if (folder.empty()) {
-        result.message = "NO MODS FOLDER";
-    } else {
-        // An exception out of this thread ends the process: a failed import is a result.
-        try {
-            // A .lumas is a modpack: checked whole, placed in the packs folder (CONTRACT-M1-M2 6).
-            result = galaxy::mods::is_pack_file(source)
-                         ? galaxy::mods::import_pack(source, folder, galaxy::modlog::check_pack_import(), progress)
-                         : galaxy::mods::import_mod(source, folder, progress, nullptr, check_import_package, allow_older);
-        } catch (const std::exception&) {
-            result = galaxy::mods::ImportResult{};
-            result.message = "THE IMPORT FAILED";
-        }
-    }
-    std::cerr << "[mods] import " << galaxy::path_text(source) << ": " << result.message << " (" << result.files
-              << " files, " << (result.bytes >> 20u) << " MB)\n";
-    // A host that kept a copy of the file (iOS Documents/Imported) lets it go once the mod is in.
-    galaxy::imported_file(source, result.ok);
-    ImportOutcome one;
-    one.ok = result.ok;
-    one.added = result.ok && !result.already;
-    one.source = galaxy::path_text(source.filename());
-    one.outcome = import_outcome_word(result);
-    one.title = result.title.empty() ? one.source : result.title;
-    one.id = result.ok ? result.id : std::string();
-    one.message = result.message;
-    one.checked = result.checked;
-    one.refused = result.refused;
-    one.findings = std::move(result.findings);
-    // What another archive held that no mod may have is said, with the first few names (M-7). A package that holds
-    // any is refused, its findings naming each.
-    if (result.ok && result.skipped != 0u) {
-        std::string names;
-        for (const std::string& name : result.skipped_names) names += (names.empty() ? "" : ", ") + name;
-        if (result.skipped > result.skipped_names.size()) names += ", ...";
-        const std::string left_out = std::to_string(result.skipped);
-        std::string text = galaxy::modlog::row_words("Mods.EntriesLeftOut", one.title, {{"n", left_out}, {"names", names}});
-        if (text.empty()) {  // a game library of another release has no such row
-            text = left_out + " entries were left out, because a mod may not have links or names that lead out of its folder: " + names;
-        }
-        one.findings.push_back({false, 0u, one.source, std::move(text), 0u, 0u});
-    }
-    if (result.older) one.older = source;
-    if (result.ok && !result.already && !result.id.empty()) {
-        if (const std::optional<galaxy::luma::Manifest> manifest = galaxy::luma::read_manifest(folder / result.id)) {
-            for (const std::string& old : manifest->takes_over) {
-                std::error_code exists_error;
-                if (!old.empty() && !std::filesystem::exists(folder / old, exists_error)) one.takes_over.push_back(old);
-            }
-        }
-    }
-    return one;
-}
-
-// What the result page says of a file whose import threw: never an import that still runs.
-ImportOutcome import_threw(const std::filesystem::path& source) {
-    ImportOutcome one;
-    one.source = galaxy::path_text(source.filename());
-    one.title = one.source;
-    one.outcome = "FAILED";
-    one.message = "THE IMPORT FAILED";
-    return one;
-}
-
-// False when it did not begin (nothing to import, or an import running). `problem`: what the picker could not hand over
-// (galaxy::picked_files_problem), said with the imports' outcome, or alone when nothing came.
-// `allow_older`: the player chose INSTALL THE OLDER VERSION for these files (M-106).
-bool run_mod_imports(std::vector<std::filesystem::path> sources, std::string problem = {}, bool allow_older = false) {
-    if (sources.empty()) {
-        if (!problem.empty()) {
-            const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-            s_mod_import_value = "FAILED";
-            s_mod_import_message = std::move(problem);
-        }
-        return false;
-    }
-    if (s_mod_import_busy.exchange(true, std::memory_order_acq_rel)) {
-        const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-        s_mod_import_message = "AN IMPORT IS RUNNING: TRY AGAIN WHEN IT ENDS";
-        return false;
-    }
-    progress_eta_tracks::reset_mod_import();
-    // Started as a whole or not at all: no thread means no import runs.
-    const bool started = galaxy::guarded_step("the mod import", [&] {
-        std::thread([sources = std::move(sources), problem = std::move(problem), allow_older, run = s_writers.begin()] {
-            std::vector<ImportOutcome> outcomes = galaxy::guarded_outcomes<ImportOutcome>(
-                "a mod import", sources.size(),
-                [&](std::size_t i) { return import_one(sources[i], galaxy::mods::mods_folder(), i, sources.size(), allow_older); },
-                [&](std::size_t i) { return import_threw(sources[i]); });
-            galaxy::guarded_steps(
-                "the mod import's end", [&] { finish_install_ask(outcomes); },
-                [&] {
-                    std::string message;
-                    bool added = false;
-                    std::size_t failed = sources.size();
-                    for (const ImportOutcome& one : outcomes) {
-                        message += (message.empty() ? "" : ". ") + one.message;
-                        added = added || one.added;
-                        failed -= one.ok ? 1u : 0u;
-                    }
-                    const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-                    if (!problem.empty()) message += ". " + problem;
-                    s_mod_import_value = failed == 0u && problem.empty() ? "DONE" : failed == sources.size() ? "FAILED" : "SOME FAILED";
-                    // The restart note only when a mod was added or updated: one already there changes nothing.
-                    s_mod_import_message = added ? message + ". MODS APPLY WHEN NEBULA RESTARTS" : message;
-                    s_import_outcomes = std::move(outcomes);
-                },
-                // Its facts once the module's words are there (a takes_over line is a row of its table): an import at the
-                // start (Open with, --import) runs before the game module's log is found.
-                [] { galaxy::modlog::after_begin(write_import_facts); },
-                // The lists read again first: the result page opens on them as they now are, and its keys never meet them half read.
-                [] {
-                    ModsRead read = s_mods_read.read_now();
-                    const std::lock_guard<std::mutex> lock(s_mods_mutex);
-                    (void)mods_list();
-                    take_mods_locked(std::move(read));
-                },
-                [] { s_import_page_open.store(true, std::memory_order_release); }, [] { s_mod_import_busy.store(false, std::memory_order_release); });
-        }).detach();
-    });
-    if (!started) {
-        {
-            const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-            s_mod_import_value = "FAILED";
-            s_mod_import_message = "THE IMPORT FAILED";
-        }
-        finish_install_ask({});
-        s_mod_import_busy.store(false, std::memory_order_release);
-    }
-    return started;
-}
-
-// The picker for archives or folders (the game keeps running).
-void start_mod_import_dialog(bool folders) {
-    if (!opens_on_desktop("the mod picker")) {
-        return;
-    }
-    if (s_mod_dialog_open.exchange(true, std::memory_order_acq_rel)) {
-        return;
-    }
-    host_window::pick_files(folders ? host_window::FilePick::ModFolders : host_window::FilePick::ModArchives, [](galaxy::PickedFiles picked) {
-        s_mod_dialog_open.store(false, std::memory_order_release);
-        run_mod_imports(std::move(picked.files), galaxy::picked_files_problem(picked));
-    });
-}
-
-std::vector<SettingsRow> mods_page(const RenderConfig& render);
-
-// The name of a language folder as the menu says it.
-std::string language_name(std::string_view folder) {
-    static constexpr std::pair<const char*, const char*> kNames[] = {
-        {"English", "ENGLISH"}, {"French", "FRENCH"}, {"Spanish", "SPANISH"}, {"German", "GERMAN"},
-        {"Italian", "ITALIAN"}, {"Dutch", "DUTCH"}, {"Japanese", "JAPANESE"}, {"Korean", "KOREAN"},
-        {"Portuguese", "PORTUGU\xC3\x8AS"},
-        {"SimpChinese", "SIMPLIFIED CHINESE"}, {"TradChinese", "TRADITIONAL CHINESE"}};
-    for (const auto& [suffix, name] : kNames) {
-        if (folder.ends_with(suffix)) return name;
-    }
-    return mods_ui_text(folder, 12u);
-}
-
-// The language folder the next start plays in (the language setting applies at the next start, as mods do).
-std::string next_start_language_folder() {
-    std::string game_id = galaxy::mods::mods_game_id();
-    if (game_id.empty()) game_id = "RMGE01";
-    const RuntimeSettings settings = get_runtime_settings();
-    return galaxy::game_language_folder(game_id, galaxy::story_language_resolved(settings.language, settings.story_language));
-}
-
-// The selection to a row of the MODS page (after a change moved it).
-void select_mods_row(const RenderConfig& render, const std::string& key) {
-    const std::vector<SettingsRow> rows = mods_page(render);
-    for (std::size_t r = 0; r < rows.size(); ++r) {
-        if (rows[r].key == key) {
-            s_native_settings_row.store(static_cast<unsigned>(r), std::memory_order_relaxed);
-            return;
-        }
-    }
-}
-
-// What a mod changes, its conflicts by the draft's order, or why it does nothing: the line under the page.
-// What two mods both change, counted: "2 FILES, 1 TEXTURE".
-std::string overlap_counts(const galaxy::mods::ModOverlap& overlap) {
-    std::string what;
-    if (overlap.files != 0u) what = std::to_string(overlap.files) + (overlap.files == 1u ? " FILE" : " FILES");
-    if (overlap.textures != 0u) {
-        what += (what.empty() ? "" : ", ") + std::to_string(overlap.textures) + (overlap.textures == 1u ? " TEXTURE" : " TEXTURES");
-    }
-    if (overlap.settings != 0u) {
-        what += (what.empty() ? "" : ", ") + std::to_string(overlap.settings) + (overlap.settings == 1u ? " SETTING" : " SETTINGS");
-    }
-    return what;
-}
-
-std::string mod_details(const galaxy::mods::ModInfo& mod) {
-    // Official Dev Mode's toolkit (--mandatory-mod): on and first for the session, never turned off, blocked or removed
-    // here. The player's own mod of its id stays off while it stands in.
-    if (mod.mandatory) {
-        const std::string kinds = galaxy::mods::change_kinds(mod);
-        return std::string("DEV TOOLKIT") + ". " + "ALWAYS ON IN DEV MODE" + (kinds.empty() ? "" : ". " + kinds);
-    }
-    if (mod.shadowed && !mod.used_instead.empty()) {
-        // Another copy of its id is used (MODQA-037): which, and its version.
-        const auto used = std::find_if(s_mods.begin(), s_mods.end(), [&](const galaxy::mods::ModInfo& m) { return m.id == mod.used_instead; });
-        const std::string name = used != s_mods.end() ? mod_title(*used) : mod.used_instead;
-        const std::string version = used != s_mods.end() && used->luma ? used->luma->version : std::string();
-        std::string line = galaxy::modlog::row_words("Mods.CopyUsed", mod.id, {{"other", name}, {"version", version}});
-        return line.empty() ? "NOT USED: " + name + " " + version + " IS USED" : line;
-    }
-    if (mod.shadowed) return "OFF WHILE DEV MODE RUNS";
-    // A .luma's problem is why it is refused (another region, a newer Nebula...): it does nothing, whatever it holds.
-    if (!mod.problem.empty() && (mod.package || mod.unreadable || mod.pack_textures != nullptr || mod.code_patches != 0u || (!mod.files && !mod.textures && !mod.movies && !mod.loose))) {
-        return mods_ui_text(mod.problem, 120u);
-    }
-    std::string kinds = galaxy::mods::change_kinds(mod);
-    if (!mod.languages.empty()) {
-        std::string languages;
-        for (const std::string& folder : mod.languages) {
-            const std::string name = language_name(folder);
-            if (languages.find(name) == std::string::npos) languages += languages.empty() ? name : ", " + name;
-        }
-        kinds += ". TEXT: " + languages;
-    }
-    for (const galaxy::mods::ModOverlap& overlap : mod.overlaps) {
-        // The other mod's name apart from the words, so that the menu can name both ("OVERRIDDEN BY: X (2 FILES)").
-        kinds += std::string(overlap.other_above ? ". OVERRIDDEN BY: " : ". OVERRIDES: ") + mods_ui_text(overlap.other, 24u) +
-                 " (" + overlap_counts(overlap) + ")";
-    }
-    return kinds.empty() ? std::string("NOTHING THIS GAME USES") : kinds;
-}
-
-void close_mod_options(const RenderConfig& render);
-void add_kept_rows_locked(std::vector<SettingsRow>& rows);
-void add_exchange_rows_locked(std::vector<SettingsRow>& rows);
-void close_import_page(const RenderConfig& render);
-
-void open_mod_about();
-void ask_mod_remove();
-
-// Whether a mod's ABOUT has anything to show: its description, icon or pictures.
-bool mod_has_about(const galaxy::mods::ModInfo& mod) {
-    return !mod.pack_description.empty() || !mod.pack_about.empty() ||
-           (mod.luma != nullptr && (!mod.luma->icon.empty() || !mod.luma->pictures.empty() || !mod.luma->banner.empty()));
-}
-
-// With s_mods_mutex held: the draft's mod in that folder, or null (a rescan or an import that ended took it). A row's
-// change finds its mod by this, not by its place: an import ending while the page shows reorders the list.
-galaxy::mods::ModInfo* mod_by_id_locked(const std::string& id) {
-    const auto it = std::find_if(s_mods.begin(), s_mods.end(), [&](const galaxy::mods::ModInfo& m) { return m.id == id; });
-    return it != s_mods.end() ? &*it : nullptr;
-}
-
-// The mod log on the MODS page: what was said about the mods this session, kept by the game
-// module and read through galaxy::modlog. Its words come in the played language already (names 1, 2 and 4).
-
-// A log row's value: where in the mod, and how many times it was said.
-std::string log_place(const galaxy::modlog::PageEntry& entry) {
-    std::string place = entry.file;
-    if (!place.empty() && entry.line != 0u) place += ":" + std::to_string(entry.line);
-    if (entry.count > 1u) {
-        if (!place.empty()) place += ' ';
-        place += "\xC3\x97";  // the multiplication sign
-        place += std::to_string(entry.count);
-    }
-    return place;
-}
-
-// Who wrote an entry and its code's name, in the played language: "Loader (Validator.SignatureMismatch)".
-std::string log_source(const galaxy::modlog::PageEntry& entry) {
-    static constexpr const char* kSourceRows[] = {"ModLog.Source.Validator", "ModLog.Source.Loader", "ModLog.Source.Cook",
-                                                  "ModLog.Source.Code",      "ModLog.Source.Content", "ModLog.Source.Guard"};
-    std::string source = entry.source < sizeof(kSourceRows) / sizeof(kSourceRows[0])
-                             ? galaxy::modlog::words(kSourceRows[entry.source], entry.mod, 0u)
-                             : std::string();
-    if (!entry.code_name.empty()) source += (source.empty() ? "" : " (") + entry.code_name + (source.empty() ? "" : ")");
-    return source;
-}
-
-// The rows of one mod's entries, then its ModLog.TooMany line. The line under the page (the source in words, the
-// code, the whole text) is made for the row `selected` only: it is the one shown.
-void add_log_rows(std::vector<SettingsRow>& rows, const std::vector<galaxy::modlog::PageEntry>& entries,
-                  const galaxy::modlog::PageMod& mod, unsigned selected) {
-    // One row for the entries that say one thing of each platform's code (galaxy/ui/log_groups.h).
-    for (const galaxy::ui::LogGroup& group : galaxy::ui::group_log_entries(entries, mod.id)) {
-        const std::size_t e = group.members.front();
-        const galaxy::modlog::PageEntry& entry = group.entry;
-        // Its words as the row, cut where they do not fit, and OPEN for the whole entry a page at a time
-        // (open_log_entry; A or Space on the row too): a finding runs longer than any row (MODQA-033).
-        SettingsRow row = button_row(entry.text, {"OPEN"}, [e](RenderConfig&, unsigned) { open_log_entry(e); }, {});
-        row.names = 1u;
-        row.key = "log:" + std::to_string(e);
-        if (rows.size() == selected) {
-            // One line under the page: the file and line it names, then where it came from and its words.
-            std::string help = log_place(entry);
-            const std::string source = log_source(entry);
-            if (!source.empty()) help += (help.empty() ? "" : "  ") + source;
-            if (!help.empty()) help += ": ";
-            help += entry.text;
-            row.help = std::move(help);
-            row.names |= 4u;
-        }
-        rows.push_back(std::move(row));
-    }
-    if (mod.past != 0u) {
-        SettingsRow more{galaxy::modlog::words("ModLog.TooMany", mod.id, mod.past), {}, nullptr, {}};
-        more.names = 1u;
-        rows.push_back(std::move(more));
-    }
-}
-
-// A safe start's notice, on the Mods lists and on the log's page: every mod is off for this start, and why.
-const char* safe_start_notice(galaxy::mods::SafeStart safe) {
-    return safe == galaxy::mods::SafeStart::kAsked
-               ? "SAFE START: EVERY MOD IS OFF UNTIL THE NEXT START"
-               : "NEBULA CLOSED UNEXPECTEDLY WITH MODS ON. EVERY MOD IS OFF UNTIL THE NEXT START";
-}
-
-// The log page (the LOG button): a safe start's notice, what removed mods keep (add_kept_rows_locked), then the entries
-// grouped under each mod, in the MODS lists' order (the mods the lists do not have, a .luma that could not be read or
-// Nebula's own lines, after them, in the log's order); Done goes back. In a harness
-// run its rows are written as facts once each time it opens. With s_mods_mutex held.
-std::vector<SettingsRow> log_page(const std::vector<galaxy::mods::ModInfo>& mods) {
-    std::vector<SettingsRow> rows;
-    // A safe start on top: every mod is off for this start, and why; the lists keep the player's choices.
-    if (const galaxy::mods::SafeStart safe = galaxy::mods::safe_start(); safe != galaxy::mods::SafeStart::kNo) {
-        rows.push_back(SettingsRow{safe_start_notice(safe), {}, nullptr, {}, true});
-        modscreen_facts_locked("nebula", "log", rows.data(), rows.size());
-    }
-    add_kept_rows_locked(rows);
-    add_exchange_rows_locked(rows);
-    const std::vector<galaxy::modlog::PageEntry> entries = galaxy::modlog::entries();
-    std::vector<galaxy::modlog::PageMod> said = galaxy::modlog::mods();
-    const auto place_of = [&mods](const std::string& id) {
-        const auto found = std::find_if(mods.begin(), mods.end(), [&id](const galaxy::mods::ModInfo& m) { return m.id == id; });
-        return static_cast<std::size_t>(found - mods.begin());
-    };
-    std::stable_sort(said.begin(), said.end(), [&place_of](const galaxy::modlog::PageMod& a, const galaxy::modlog::PageMod& b) {
-        return place_of(a.id) < place_of(b.id);
-    });
-    const unsigned selected = s_native_settings_row.load(std::memory_order_relaxed);
-    for (const galaxy::modlog::PageMod& mod : said) {
-        const std::size_t at = place_of(mod.id);
-        SettingsRow heading{at < mods.size() ? mod_title(mods[at]) : mods_ui_text(mod.id, 40u), {}, nullptr, {}, true};
-        heading.names = 1u;
-        rows.push_back(std::move(heading));
-        add_log_rows(rows, entries, mod, selected);
-    }
-    if (rows.empty()) {
-        SettingsRow none{galaxy::modlog::words("ModLog.Empty", {}, 0u), {}, nullptr, {}};
-        none.names = 1u;
-        rows.push_back(std::move(none));
-    }
-    if (!s_mod_log_facts) {
-        s_mod_log_facts = true;
-        // Each row as shown, and an entry's place and count, which the page shows under it once it is selected.
-        for (std::size_t r = 0; galaxy::modlog::facts_wanted() && r < rows.size(); ++r) {
-            std::string json = "{\"row\":" + std::to_string(r) + ",\"label\":";
-            galaxy::modlog::append_json_text(json, rows[r].label);
-            json += ",\"value\":";
-            galaxy::modlog::append_json_text(json, rows[r].value);
-            if (rows[r].key.starts_with("log:")) {
-                json += ",\"place\":";
-                galaxy::modlog::append_json_text(json, log_place(entries[std::stoul(rows[r].key.substr(4u))]));
-            }
-            json += '}';
-            galaxy::modlog::fact("modlog.page", json);
-        }
-    }
-    return rows;
-}
-
-// The imports' result, one page whatever started them: under each source's mod (its name, as is) what
-// happened, its file or folder as the value and the importer's line as the help; then each of the validator's
-// findings in the played language (as is), the entry inside the mod as the value; Done goes back to the lists.
-// With s_mods_mutex held.
-std::vector<SettingsRow> import_page() {
-    std::vector<ImportOutcome> outcomes;
-    {
-        const std::lock_guard<std::mutex> lock(s_mod_import_mutex);
-        outcomes = s_import_outcomes;
-    }
-    std::vector<SettingsRow> rows;
-    for (const ImportOutcome& o : outcomes) {
-        SettingsRow heading{mods_ui_text(o.title, 40u), {}, nullptr, {}, true};
-        heading.names = 1u;
-        rows.push_back(std::move(heading));
-        SettingsRow what{o.outcome, mods_ui_text(o.source, 40u), nullptr, mods_ui_text(o.message, 120u)};
-        what.names = 2u;
-        rows.push_back(std::move(what));
-        if (!o.older.empty()) {
-            // Asked, never done in silence (M-106): the installed newer version is replaced only when chosen.
-            SettingsRow older = button_row({}, {"INSTALL THE OLDER VERSION"}, [file = o.older](RenderConfig&, unsigned) {
-                (void)run_mod_imports({file}, {}, true);
-            }, {});
-            rows.push_back(std::move(older));
-        }
-        for (const std::string& old : o.takes_over) {
-            SettingsRow takes{galaxy::modlog::row_words("Mods.TakesOver", o.id, {{"old", old}}), {}, nullptr, {}, true};
-            takes.names = 1u;
-            rows.push_back(std::move(takes));
-        }
-        // Each finding with OPEN: the whole of it a page at a time, as a log entry (MODQA-012: a long one is cut on its
-        // row); the line under the page starts with its file.
-        for (const galaxy::mods::ImportResult::Finding& f : o.findings) {
-            const std::string whole = f.file.empty() ? f.text : f.file + "\n\n" + f.text;
-            SettingsRow found = button_row(f.text, {"OPEN"}, [id = o.id, whole](RenderConfig&, unsigned) { open_text_page(id, whole); },
-                                           f.file.empty() ? f.text : f.file + ": " + f.text);
-            found.names = 1u | 4u;
-            rows.push_back(std::move(found));
-        }
-    }
-    return rows;
-}
-
-// The removed mods' kept data, read when first wanted and again after a FORGET. With s_mods_mutex held.
-const std::vector<galaxy::luma_mods::KeptMod>& kept_mods_locked() {
-    if (!s_mods_kept_read) {
-        galaxy::luma_mods::kept(s_mods_kept);
-        s_mods_kept_read = true;
-    }
-    return s_mods_kept;
-}
-
-// The LOG button's word: LOG, and how many lines its page holds when there are any (the log's entries, the removed
-// mods that keep data, a safe start's notice). With s_mods_mutex held.
-std::string mod_log_word_locked() {
-    const std::size_t lines = galaxy::modlog::kept() + kept_mods_locked().size() +
-                              (galaxy::mods::safe_start() != galaxy::mods::SafeStart::kNo ? 1u : 0u);
-    return lines != 0u ? std::string("LOG") + " (" + std::to_string(lines) + ")" : std::string("LOG");
-}
-
-// Opens the log's page (the LOG button) on its first line that is not a heading (log_page): under a safe start's notice,
-// the first removed mod or entry under its heading, else DONE (after Nothing to report when the page has nothing).
-// With s_mods_mutex held.
-void open_mod_log_locked() {
-    s_mod_log_open = true;
-    s_mod_log_facts = false;
-    galaxy::luma_fs::exchange_use(s_exchange_use);
-    s_mod_options.clear();
-    s_mod_held.clear();
-    const bool safe = galaxy::mods::safe_start() != galaxy::mods::SafeStart::kNo;
-    const bool lines = !kept_mods_locked().empty() || galaxy::modlog::kept() != 0u;
-    const unsigned row = (safe ? 1u : 0u) + (lines || !safe ? 1u : 0u);
-    s_native_settings_row.store(row, std::memory_order_relaxed);
-    s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
-}
-
-// The consent question as rows (consent.md 2.2) for `group` (consent_group_locked): for one mod, its name and version;
-// the code's warning (and that this version changes the code); each declared permission in the manifest's order
-// (`native` first): its short name (new when asked again), whether the mod needs it to start, and as the help line
-// what it does with the hosts and the mod's own words. For a modpack's members, the pack's name and one warning for
-// them all, then each member's name and version with its own permissions. Then Allow, Choose (with an optional
-// permission) and Not now, the focus on Not now: one answer for every mod shown. Choosing, each optional permission
-// turns between allowed and not allowed, and Done records them. Every word is in the played language (row_words),
-// shown as it is. With s_mods_mutex held.
-std::vector<SettingsRow> consent_page(const std::vector<galaxy::mods::ModInfo*>& group) {
-    std::vector<SettingsRow> rows;
-    const galaxy::mods::ModInfo& lead = *group.front();
-    const bool pack = group.size() > 1u;
-    const auto line = [&rows](std::string text) {
-        SettingsRow row{std::move(text), {}, nullptr, {}, true};
-        row.names = 1u;
-        rows.push_back(std::move(row));
-    };
-    const auto titled = [](const galaxy::mods::ModInfo& mod) {
-        std::string title = mod_title(mod);
-        if (mod.luma != nullptr && !mod.luma->version.empty()) title += "  " + mods_ui_text(mod.luma->version, 24u);
-        return title;
-    };
-    if (pack) {
-        line(mods_ui_text(lead.pack_name.empty() ? lead.pack_id : lead.pack_name, 64u));
-        bool code = false;
-        for (const galaxy::mods::ModInfo* const mod : group) code = code || galaxy::mods::consent_facts(*mod).code;
-        if (code) line(galaxy::modlog::row_words("Consent.PackAsk", lead.id, {}));
-    }
-    bool optional = false;
-    std::size_t first_choice = static_cast<std::size_t>(-1);  // the first row Choose turns, once choosing
-    std::string shown_for;
-    std::vector<std::pair<std::string, std::string>> shown;
-    for (const galaxy::mods::ModInfo* const member : group) {
-        const galaxy::mods::ModInfo& mod = *member;
-        const galaxy::mods::ModConsent facts = galaxy::mods::consent_facts(mod);
-        const std::string id = mod.id;
-        const auto words = [&id](const char* row, std::vector<std::pair<std::string, std::string>> values = {}) {
-            return galaxy::modlog::row_words(row, id, values);
-        };
-        line(titled(mod));
-        if (facts.code) {
-            if (facts.code_changed) line(words("Consent.CodeChanged"));
-            if (!pack) line(words("SettingsModsCodeAsk"));
-        }
-        std::string fact_rows;
-        for (const galaxy::mods::PermissionFacts& permission : facts.permissions) {
-            // One this build cannot serve (mod_consent.h set_absent_permissions) is shown, not asked: no choice, never new.
-            optional = optional || (!permission.required && !permission.absent);
-            const bool fresh = !permission.absent &&
-                               (permission.changed || (permission.answer == galaxy::mods::Answer::NotAsked &&
-                                                       facts.code_answer == galaxy::mods::Answer::Granted));
-            std::string label = words(permission.row.c_str());
-            if (label.empty()) label = permission.name;
-            // The aside as the language writes one (full-width brackets in Japanese and Chinese; F-C27-3).
-            if (fresh) label = words("SettingsJoinAside", {{"0", label}, {"1", words("Consent.New")}});
-            const std::string hosts = permission.hosts == "*" ? words("Permission.net.internet.Any")
-                                      : permission.hosts.empty() ? words("Permission.net.internet.Asked")
-                                                                 : permission.hosts;
-            std::string help = words(permission.text_row.c_str(), {{"hosts", hosts}});
-            if (!permission.roots.empty()) help += ' ' + words("Consent.Roots", {{"roots", permission.roots}});
-            if (!permission.why.empty()) {
-                help += ' ' + words("Consent.Why") + " \u201C" + mods_ui_text(permission.why, 200u) + "\u201D";
-            }
-            if (permission.absent) help += ' ' + words("Consent.AbsentText");
-            const std::string key = consent_choice_key(id, permission.name);
-            const auto chosen = s_consent_chosen.find(key);
-            const bool allowed = chosen == s_consent_chosen.end() || chosen->second;
-            std::string value;
-            std::function<void(RenderConfig&, int)> change;
-            if (permission.absent) {
-                value = words("Consent.Absent");
-            } else if (permission.required) {
-                value = words("Consent.Required");
-            } else if (s_consent_choosing) {
-                value = words(allowed ? "Consent.Allowed" : "Consent.Denied");
-                change = [key](RenderConfig&, int delta) {
-                    if (delta == 0) return;
-                    const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
-                    const auto at = s_consent_chosen.find(key);
-                    s_consent_chosen[key] = at != s_consent_chosen.end() && !at->second;
-                };
-            } else {
-                value = words("Consent.Optional");
-            }
-            if (change && first_choice == static_cast<std::size_t>(-1)) first_choice = rows.size();
-            SettingsRow row{label, value, std::move(change), help};
-            row.names = 1u | 2u | 4u;
-            rows.push_back(std::move(row));
-            // The harness's view of the row (consent.md 2.6).
-            if (!fact_rows.empty()) fact_rows += ',';
-            fact_rows += "{\"name\":";
-            galaxy::modlog::append_json_text(fact_rows, permission.name);
-            fact_rows += ",\"label\":";
-            galaxy::modlog::append_json_text(fact_rows, label);
-            fact_rows += ",\"text\":";
-            galaxy::modlog::append_json_text(fact_rows, words(permission.text_row.c_str(), {{"hosts", hosts}}));
-            fact_rows += ",\"why\":";
-            galaxy::modlog::append_json_text(fact_rows, permission.why);
-            fact_rows += ",\"roots\":";
-            galaxy::modlog::append_json_text(fact_rows, permission.roots);
-            // "absent" only when it is: a row the player is asked about reads as before (the tests match a row whole).
-            fact_rows += std::string(",\"required\":") + (permission.required ? "true" : "false") +
-                         ",\"new\":" + (fresh ? "true" : "false") + (permission.absent ? ",\"absent\":true" : "") + '}';
-        }
-        std::string json = std::string("{\"code\":") + (facts.code ? "true" : "false") +
-                           ",\"code_changed\":" + (facts.code_changed ? "true" : "false") + ",\"rows\":[" + fact_rows + "]";
-        if (pack) {
-            json += ",\"pack\":";
-            galaxy::modlog::append_json_text(json, mod.pack_id);
-        }
-        shown.emplace_back(id, std::move(json));
-        shown_for += id;
-        shown_for += '\n';
-    }
-    std::vector<std::string> buttons;
-    std::vector<ConsentAnswer> answers;
-    if (s_consent_choosing) {
-        buttons = {"DONE", "NOT NOW"};
-        answers = {ConsentAnswer::Chosen, ConsentAnswer::NotNow};
-    } else if (optional) {
-        buttons = {"ALLOW", "CHOOSE", "NOT NOW"};
-        answers = {ConsentAnswer::Allow, ConsentAnswer::Chosen, ConsentAnswer::NotNow};
-    } else {
-        buttons = {"ALLOW", "NOT NOW"};
-        answers = {ConsentAnswer::Allow, ConsentAnswer::NotNow};
-    }
-    const bool choose_button = !s_consent_choosing && optional;
-    SettingsRow choice = button_row({}, buttons,
-                                    [answers, choose_button](RenderConfig&, unsigned pressed) {
-                                        if (pressed >= answers.size()) return;
-                                        if (choose_button && pressed == 1u) {
-                                            // Choose: the permissions turn one by one; Done records them.
-                                            const std::lock_guard<std::mutex> lock(s_mods_mutex);
-                                            s_consent_choosing = true;
-                                            s_consent_choose_focus = true;
-                                            return;
-                                        }
-                                        answer_consent(answers[pressed]);
-                                    },
-                                    {});
-    choice.key = "consent-buttons";
-    rows.push_back(std::move(choice));
-    if (s_consent_focus) {
-        s_consent_focus = false;
-        s_native_settings_row.store(static_cast<unsigned>(rows.size() - 1u), std::memory_order_relaxed);
-        select_settings_button(static_cast<unsigned>(buttons.size() - 1u));
-    }
-    // Choose pressed: the buttons became DONE and NOT NOW, and the one selected kept its place, NOT NOW, so a second
-    // press of the same button turned the mod off. The focus goes to the first permission to turn instead.
-    if (s_consent_choose_focus && s_consent_choosing) {
-        s_consent_choose_focus = false;
-        if (first_choice != static_cast<std::size_t>(-1)) {
-            s_native_settings_row.store(static_cast<unsigned>(first_choice), std::memory_order_relaxed);
-        }
-    }
-    if (s_consent_facts_for != shown_for) {
-        s_consent_facts_for = shown_for;
-        for (auto& [id, json] : shown) {
-            json += ",\"focus\":";
-            galaxy::modlog::append_json_text(json, buttons.back());
-            json += '}';
-            galaxy::modlog::fact("consent.shown." + id, json);
-        }
-    }
-    return rows;
-}
-
-// The question after a crash that named `mod` (when-a-mod-fails.md, "The next start after a crash"): its name, what happened, what the
-// next start does, then Keep it off (the focus), Turn it on again and Remove. With s_mods_mutex held.
-std::vector<SettingsRow> crash_page(const galaxy::mods::ModInfo& mod) {
-    std::vector<SettingsRow> rows;
-    const bool twice = galaxy::mods::crashed_mod().twice;
-    const std::string title = mod_title(mod);
-    const auto line = [&rows](std::string text) {
-        SettingsRow row{std::move(text), {}, nullptr, {}, true};
-        row.names = 1u;
-        rows.push_back(std::move(row));
-    };
-    line(title);
-    line(galaxy::modlog::row_words(twice ? "Mods.CrashedTwice" : "Mods.Crashed", mod.id, {{"mod", title}}));
-    line(galaxy::modlog::row_words(twice ? "Mods.CrashedAskTwice" : "Mods.CrashedAskOnce", mod.id, {}));
-    const std::vector<std::string> buttons = {"KEEP IT OFF", "TURN IT ON AGAIN", "REMOVE"};
-    SettingsRow choice = button_row({}, buttons,
-                                    [](RenderConfig&, unsigned pressed) {
-                                        constexpr CrashAnswer kAnswers[] = {CrashAnswer::KeepOff, CrashAnswer::TurnOn,
-                                                                            CrashAnswer::Remove};
-                                        if (pressed < std::size(kAnswers)) answer_crash(kAnswers[pressed]);
-                                    },
-                                    {});
-    choice.key = "crash-buttons";
-    rows.push_back(std::move(choice));
-    if (s_crash_focus) {
-        s_crash_focus = false;
-        s_native_settings_row.store(static_cast<unsigned>(rows.size() - 1u), std::memory_order_relaxed);
-        select_settings_button(0u);
-    }
-    if (!s_crash_facts) {
-        s_crash_facts = true;
-        std::string json = std::string("{\"twice\":") + (twice ? "true" : "false") + ",\"enabled\":" +
-                           (mod.enabled ? "true" : "false") + ",\"text\":";
-        galaxy::modlog::append_json_text(json, rows[1].label);
-        json += ",\"focus\":";
-        galaxy::modlog::append_json_text(json, buttons.front());
-        json += '}';
-        s_modscreen_pending.emplace_back("crash.shown." + mod.id, std::move(json));
-    }
-    return rows;
-}
-
-// The common-place question about `mod` (when-a-mod-fails.md): its name, what happened (Guard.CommonPlace) a sentence
-// a line, then Turn it off (the focus) and Turn them on again. With s_mods_mutex held.
-std::vector<SettingsRow> common_page(const galaxy::mods::ModInfo& mod, const galaxy::modlog::FaultsUnder& under) {
-    std::vector<SettingsRow> rows;
-    const std::string title = mod_title(mod);
-    const auto line = [&rows](std::string text) {
-        SettingsRow row{std::move(text), {}, nullptr, {}, true};
-        row.names = 1u;
-        rows.push_back(std::move(row));
-    };
-    line(title);
-    const std::string told =
-        galaxy::modlog::row_words("Guard.CommonPlace", mod.id, {{"mod", title}, {"first", under.first}, {"second", under.second}});
-    for (std::string& sentence : ui::sentences_of(told)) line(std::move(sentence));
-    const std::vector<std::string> buttons = {"TURN IT OFF", "TURN THEM ON AGAIN"};
-    SettingsRow choice = button_row({}, buttons,
-                                    [](RenderConfig&, unsigned pressed) {
-                                        if (pressed < 2u) answer_common(pressed == 0u ? CommonAnswer::TurnOff : CommonAnswer::TurnOn);
-                                    },
-                                    {});
-    choice.key = "common-buttons";
-    rows.push_back(std::move(choice));
-    if (s_common_focus) {
-        s_common_focus = false;
-        s_native_settings_row.store(static_cast<unsigned>(rows.size() - 1u), std::memory_order_relaxed);
-        select_settings_button(0u);
-        std::string json = "{\"first\":";
-        galaxy::modlog::append_json_text(json, under.first);
-        json += ",\"second\":";
-        galaxy::modlog::append_json_text(json, under.second);
-        json += ",\"text\":";
-        galaxy::modlog::append_json_text(json, told);
-        json += ",\"focus\":";
-        galaxy::modlog::append_json_text(json, buttons.front());
-        json += '}';
-        s_modscreen_pending.emplace_back("common.shown." + mod.id, std::move(json));
-    }
-    return rows;
-}
-
-// A world clock's rate as the page writes it, in thousandths: "2X", "0.5X", "1.25X" (S.#X words it in each language).
-std::string clock_rate_text(std::uint32_t rate) {
-    std::string text = std::to_string(rate / 1000u);
-    const std::uint32_t part = rate % 1000u;
-    if (part != 0u) {
-        std::string digits{static_cast<char>('0' + part / 100u), static_cast<char>('0' + part / 10u % 10u),
-                           static_cast<char>('0' + part % 10u)};
-        while (digits.back() == '0') digits.pop_back();
-        text += '.' + digits;
-    }
-    return text + "X";
-}
-
-// A mod's page instead of the lists: what it is (version, makers, license, website, folder), whether it is on (left and
-// right turn it on or off), what it changes, then its options (Riivolution choices, a .luma's options, the text it
-// shows, a pack's texture categories), all part of the draft; ABOUT shows its description and pictures, REMOVE removes
-// it, its log entries follow, Done, Escape or B goes back to the lists. With s_mods_mutex held.
-// Whether a mod has anything to set on a page: an option that is not a key (bound in CONTROLS), or a Riivolution one.
+// Whether a mod has anything on a Settings page: an option (a key's shows there, bound in CONTROLS), a text to choose
+// or texture kinds.
+bool mod_text_row_applies(const galaxy::mods::ModInfo& mod);
 bool mod_has_settings(const galaxy::mods::ModInfo& mod) {
-    if (mod.luma != nullptr) {
-        return std::any_of(mod.luma->options.begin(), mod.luma->options.end(),
-                           [](const galaxy::luma::Option& o) { return o.kind != "key"; });
-    }
-    return !mod.options.empty();
+    const bool options = mod.luma != nullptr ? !mod.luma->options.empty() : !mod.options.empty();
+    return options || mod.textures || mod_text_row_applies(mod);
 }
 
-// A button option pressed: what the page shows of this mod is its own at once (as Apply would make it, for this mod's
-// options alone), so the mod's handler reads it, then its OPTION event.
-void commit_mod_options_locked(const std::string& id, bool save) {
-    const galaxy::mods::ModInfo* const draft = mod_by_id_locked(id);
-    if (draft == nullptr) return;
-    for (galaxy::mods::ModInfo& saved : s_mods_saved) {
-        if (saved.id != id) continue;
-        bool differs = false;
-        for (const galaxy::mods::ModOption& option : draft->options) {
-            for (galaxy::mods::ModOption& was : saved.options) {
-                if (was.key != option.key || (was.selected == option.selected && was.text == option.text)) continue;
-                was.selected = option.selected;
-                was.text = option.text;
-                differs = true;
-            }
-        }
-        if (differs) galaxy::luma_mods::options_applied(saved);
-    }
-    if (save && !galaxy::luma_mods::keep_mod_options(s_mods_saved)) std::cerr << "[mods] mods.ini could not be written\n";
-}
+bool mod_settings_differ_locked(const std::string& id);
 
+// A button option pressed: an action of the mod's, which reads its options as they are applied. With changes on the page
+// not applied yet, it says so and does nothing.
 void press_mod_button(const std::string& id, const std::string& key) {
     const std::lock_guard<std::mutex> lock(s_mods_mutex);
-    commit_mod_options_locked(id, true);
+    if (mod_settings_differ_locked(id)) {
+        show_controls_message("APPLY YOUR CHANGES FIRST");
+        return;
+    }
     galaxy::luma_mods::option_pressed(id, key);
 }
+
 
 // The Mii row's button: the picker's page, and a row of it pressed. With s_mods_mutex not held.
 void open_mod_mii(const std::string& id, const std::string& key) {
     const std::lock_guard<std::mutex> lock(s_mods_mutex);
     s_mod_mii.emplace(id, key);
-    s_native_settings_row.store(0u, std::memory_order_relaxed);
+    // A grid of cards opens on the card the option has.
+    unsigned row = 0u;
+    if (const galaxy::mods::ModInfo* const mod = mod_by_id_locked(id)) {
+        for (const galaxy::mods::ModOption& option : mod->options) {
+            if (option.key == key && option.kind != "mii" && option.selected != 0u) row = option.selected - 1u;
+        }
+    }
+    s_native_settings_row.store(row, std::memory_order_relaxed);
     s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
 }
 
@@ -5458,10 +3307,7 @@ void close_mod_options(const RenderConfig& render);
 void choose_mod_value(const RenderConfig& render, const std::string& id, const std::string& key, const std::string& value) {
     {
         const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        if (galaxy::mods::ModInfo* const mod = mod_by_id_locked(id)) {
-            (void)galaxy::mods::set_mod_option(*mod, key, value);
-            commit_mod_options_locked(id, true);
-        }
+        if (galaxy::mods::ModInfo* const mod = mod_by_id_locked(id)) (void)galaxy::mods::set_mod_option(*mod, key, value);
     }
     close_mod_options(render);
 }
@@ -5473,14 +3319,14 @@ void open_mod_color(const std::string& id, const std::string& key, const std::st
     if (mod == nullptr) return;
     for (const galaxy::mods::ModOption& option : mod->options) {
         if (option.key != key) continue;
-        ModColor color{id, key, name, option.text, {}, false};
+        ModColor color{id, key, name, option.text, {}};
         color.pick.alpha = alpha;
         (void)nebula_color::read_text(color.pick, option.text.c_str());
         s_mod_color = std::move(color);
     }
 }
 
-// The picked colour written into the option (the page shows it at once; the mod is told once a frame).
+// The picked colour written into the option's draft; the mod has it with Apply.
 void take_mod_color_locked() {
     char text[10];
     nebula_color::write_text(s_mod_color->pick, text);
@@ -5490,13 +3336,11 @@ void take_mod_color_locked() {
     s_mod_color->untold = true;
 }
 
-// The picker closed: `keep` the colour it shows, else the one it opened on; either is committed and written to
-// mods.ini.
+// The picker closed: `keep` the colour it shows, else the one it opened on.
 void close_mod_color_locked(bool keep) {
     if (galaxy::mods::ModInfo* const mod = mod_by_id_locked(s_mod_color->mod); mod != nullptr && !keep) {
         (void)galaxy::mods::set_mod_option(*mod, s_mod_color->key, s_mod_color->old);
     }
-    commit_mod_options_locked(s_mod_color->mod, true);
     s_mod_color.reset();
 }
 
@@ -5637,6 +3481,8 @@ void add_card_rows(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo& 
                                      shut ? std::string("CHOOSE A MII FIRST") : std::string());
         row.key = "card:" + value;
         row.names = 1u;
+        row.card = true;
+        row.chosen = in_use && !shut;
         row.off = shut;
         if (shut) row.press = nullptr;
         for (const auto& [of, file] : entry.value_images) {
@@ -5717,6 +3563,7 @@ void add_option_row(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo&
                          },
                          std::move(help)};
         text.names = 1u | 2u | 4u;
+        text.key = "option:" + option.key;
         rows.push_back(std::move(text));
         return;
     }
@@ -5839,6 +3686,7 @@ void add_option_row(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo&
                        : option.gone != 0u && option.selected == option.gone ? std::string("THIS CHOICE IS NO LONGER OFFERED")
                                     : mods_ui_text(option.section, kOptionNameRoom)};
     choice.names = option.selected != 0u && !toggle ? 3u : 1u;
+    choice.key = "option:" + option.key;
     rows.push_back(std::move(choice));
 }
 
@@ -5926,6 +3774,227 @@ void add_key_rows(std::vector<SettingsRow>& rows, const std::string& id) {
     }
 }
 
+// Whether a mod's text can be turned between its own and the game's: it has text, and none in the language played.
+bool mod_text_row_applies(const galaxy::mods::ModInfo& mod) {
+    const std::string playing = next_start_language_folder();
+    return !mod.languages.empty() && !playing.empty() &&
+           std::find(mod.languages.begin(), mod.languages.end(), playing) == mod.languages.end();
+}
+
+// Text in the language played: the mod's own (in a language it has) or the game's.
+void add_text_row(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo& mod) {
+    if (!mod_text_row_applies(mod)) return;
+    const std::string id = mod.id;
+    const std::string playing = next_start_language_folder();
+    std::string theirs = language_name(mod.languages.front());
+    for (const std::string& folder : mod.languages) {
+        if (language_name(folder) == "ENGLISH") theirs = "ENGLISH";
+    }
+    // Whole sentences of the played language (M-108), the language named as it names itself (its S. row).
+    const auto said = [&id](const char* row, const std::string& language) {
+        return galaxy::modlog::row_words(row, id, {{"language", galaxy::modlog::row_words(("S." + language).c_str(), {}, {})}});
+    };
+    SettingsRow text{"TEXT", mod.own_text ? said("Mods.TextOwn", theirs) : said("Mods.TextGame", language_name(playing)),
+                     [id](RenderConfig&, int delta) {
+                         const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
+                         galaxy::mods::ModInfo* const found = mod_by_id_locked(id);
+                         if (found == nullptr || delta == 0) return;
+                         found->own_text = !found->own_text;
+                     },
+                     said("Mods.TextHelp", language_name(playing))};
+    text.names = 2u | 4u;  // value and help are the played language's already
+    text.key = "mod-text";
+    rows.push_back(std::move(text));
+}
+
+// A pack's textures by what they are: each kind on or off, applied with the rest of the page.
+void add_category_rows(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo& mod) {
+    if (!mod.textures) return;
+    const std::string id = mod.id;
+    SettingsRow heading{"TEXTURE CATEGORIES", {}, nullptr, {}, true};
+    rows.push_back(std::move(heading));
+    if (!mod.categories_final) {
+        rows.push_back({"SORTING TEXTURES", {}, nullptr, "THE GAME'S TEXTURES ARE BEING SORTED. THIS HAPPENS ONCE"});
+    }
+    for (std::size_t c = 0; c < galaxy::textures::kCategoryCount; ++c) {
+        const unsigned count = mod.category_textures[c];
+        if (count == 0u) continue;
+        const auto category = static_cast<galaxy::textures::Category>(c);
+        const bool off = (mod.categories_off & galaxy::textures::category_bit(category)) != 0u;
+        rows.push_back({galaxy::textures::category_name(category),
+                        std::string(off ? "OFF" : "ON") + " (" + std::to_string(count) + ")",
+                        [id, category](RenderConfig&, int delta) {
+                            const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
+                            galaxy::mods::ModInfo* const found = mod_by_id_locked(id);
+                            if (found == nullptr || delta == 0) return;
+                            found->categories_off ^= galaxy::textures::category_bit(category);
+                        },
+                        mods_ui_text(mod.pack_title.empty() ? mod.id : mod.pack_title, 40u)});
+        rows.back().key = "category:" + std::to_string(c);
+    }
+    rows.push_back(button_row({}, {"ALL ON", "ALL OFF"},
+                              [id](RenderConfig&, unsigned button) {
+                                  const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
+                                  if (galaxy::mods::ModInfo* const found = mod_by_id_locked(id)) {
+                                      std::uint32_t off = 0u;
+                                      for (std::size_t c = 0; button != 0u && c < galaxy::textures::kCategoryCount; ++c) {
+                                          if (found->category_textures[c] == 0u) continue;
+                                          off |= galaxy::textures::category_bit(static_cast<galaxy::textures::Category>(c));
+                                      }
+                                      found->categories_off = off;
+                                  }
+                              },
+                              {}));
+}
+
+// A mod's Settings page: its options, the text it shows, its keys and its texture kinds. Nothing of this is on Details.
+void add_mod_settings_rows(std::vector<SettingsRow>& rows, const galaxy::mods::ModInfo& mod) {
+    add_option_rows(rows, mod);
+    if (mod_text_row_applies(mod)) {
+        // After the options and before RESET TO DEFAULTS, which is of the options alone; a heading of its own without any.
+        const bool reset = !rows.empty() && rows.back().key == "mod-reset";
+        if (!reset) rows.push_back(SettingsRow{"OPTIONS", {}, nullptr, {}, true});
+        add_text_row(rows, mod);
+        if (reset) std::swap(rows[rows.size() - 2u], rows.back());
+    }
+    add_key_rows(rows, mod.id);
+    add_category_rows(rows, mod);
+}
+
+// With s_mods_mutex held: the mod as mods.ini has it (the files' state the draft is compared with), or null.
+const galaxy::mods::ModInfo* saved_mod_locked(const std::string& id) {
+    const auto it = std::find_if(s_mods_saved.begin(), s_mods_saved.end(), [&](const galaxy::mods::ModInfo& m) { return m.id == id; });
+    return it != s_mods_saved.end() ? &*it : nullptr;
+}
+
+// Whether what a mod's Settings page sets differs between the two.
+bool mod_settings_differ(const galaxy::mods::ModInfo& a, const galaxy::mods::ModInfo& b) {
+    if (a.own_text != b.own_text || a.categories_off != b.categories_off) return true;
+    for (const galaxy::mods::ModOption& option : a.options) {
+        for (const galaxy::mods::ModOption& other : b.options) {
+            if (other.key == option.key && (other.selected != option.selected || other.text != option.text)) return true;
+        }
+    }
+    return false;
+}
+
+bool mod_settings_differ_locked(const std::string& id) {
+    const galaxy::mods::ModInfo* const draft = mod_by_id_locked(id);
+    const galaxy::mods::ModInfo* const saved = saved_mod_locked(id);
+    return draft != nullptr && saved != nullptr && mod_settings_differ(*draft, *saved);
+}
+
+// With s_mods_mutex held: what a mod's Settings page sets, put back as `from` has it; the rest of the draft stays.
+void take_mod_settings(galaxy::mods::ModInfo& to, const galaxy::mods::ModInfo& from) {
+    to.own_text = from.own_text;
+    to.categories_off = from.categories_off;
+    for (galaxy::mods::ModOption& option : to.options) {
+        for (const galaxy::mods::ModOption& other : from.options) {
+            if (other.key != option.key) continue;
+            option.selected = other.selected;
+            option.text = other.text;
+        }
+    }
+}
+
+// The draft of a mod's Settings page dropped (Back's Discard, Undo, BLOCK, a mod read again as another).
+void drop_mod_settings_locked(const std::string& id) {
+    galaxy::mods::ModInfo* const draft = mod_by_id_locked(id);
+    const galaxy::mods::ModInfo* const saved = saved_mod_locked(id);
+    if (draft != nullptr && saved != nullptr) take_mod_settings(*draft, *saved);
+}
+
+void revert_mod_settings(const std::string& id) {
+    const std::lock_guard<std::mutex> lock(s_mods_mutex);
+    drop_mod_settings_locked(id);
+    s_apply_after_consent = false;
+}
+
+bool mod_settings_shown() {
+    const std::lock_guard<std::mutex> lock(s_mods_mutex);
+    return s_mod_settings_only && !s_mod_mii && !s_mod_options.empty();
+}
+
+// The mod whose Settings page shows with changes not applied; empty when none.
+std::string mod_settings_open_pending() {
+    const std::lock_guard<std::mutex> lock(s_mods_mutex);
+    if (!s_mod_settings_only || s_mod_mii || s_mod_options.empty() || !mod_settings_differ_locked(s_mod_options)) return {};
+    return s_mod_options;
+}
+
+// With s_mods_mutex held: each row of `rows` (a mod's Settings page as drafted) whose setting differs from mods.ini's,
+// with what the row says there.
+std::vector<std::pair<std::size_t, std::string>> changed_mod_rows_locked(const galaxy::mods::ModInfo& draft,
+                                                                         const std::vector<SettingsRow>& rows) {
+    std::vector<std::pair<std::size_t, std::string>> changed;
+    const galaxy::mods::ModInfo* const saved = saved_mod_locked(draft.id);
+    if (saved == nullptr || !mod_settings_differ(draft, *saved)) return changed;
+    const auto option_of = [](const galaxy::mods::ModInfo& mod, std::string_view key) -> const galaxy::mods::ModOption* {
+        for (const galaxy::mods::ModOption& option : mod.options) {
+            if (option.key == key) return &option;
+        }
+        return nullptr;
+    };
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        const std::string_view key = rows[r].key;
+        bool differs = false;
+        if (key.starts_with("option:") || key.starts_with("number:")) {
+            const galaxy::mods::ModOption* const now = option_of(draft, key.substr(7u));
+            const galaxy::mods::ModOption* const was = option_of(*saved, key.substr(7u));
+            differs = now != nullptr && was != nullptr && (now->selected != was->selected || now->text != was->text);
+        } else if (key.starts_with("category:")) {
+            const std::uint32_t bit = galaxy::textures::category_bit(
+                static_cast<galaxy::textures::Category>(std::strtoul(rows[r].key.c_str() + 9, nullptr, 10)));
+            differs = (draft.categories_off & bit) != (saved->categories_off & bit);
+        } else if (key == "mod-text") {
+            differs = draft.own_text != saved->own_text;
+        }
+        if (!differs) continue;
+        // What the row said: the page with this one setting as mods.ini has it (a rule may hide it on the saved page).
+        galaxy::mods::ModInfo undone = draft;
+        if (key.starts_with("category:")) {
+            undone.categories_off = saved->categories_off;
+        } else if (key == "mod-text") {
+            undone.own_text = saved->own_text;
+        } else {
+            for (galaxy::mods::ModOption& option : undone.options) {
+                const galaxy::mods::ModOption* const was = option_of(*saved, option.key);
+                if (option.key != key.substr(7u) || was == nullptr) continue;
+                option.selected = was->selected;
+                option.text = was->text;
+            }
+        }
+        std::vector<SettingsRow> before;
+        add_mod_settings_rows(before, undone);
+        const auto was = std::find_if(before.begin(), before.end(), [&](const SettingsRow& row) { return row.key == key; });
+        // A row of buttons says its value on its button.
+        std::string said;
+        if (was != before.end()) said = !was->value.empty() || was->buttons.empty() ? was->value : was->buttons.front();
+        changed.emplace_back(r, std::move(said));
+    }
+    return changed;
+}
+
+// The leave question's list for a mod's Settings page: each setting with what it was and what it is now.
+std::vector<ui::SettingChange> mod_settings_changes(const std::string& id) {
+    std::vector<ui::SettingChange> list;
+    const std::lock_guard<std::mutex> lock(s_mods_mutex);
+    const galaxy::mods::ModInfo* const mod = mod_by_id_locked(id);
+    if (mod == nullptr) return list;
+    std::vector<SettingsRow> rows;
+    add_mod_settings_rows(rows, *mod);
+    const auto said = [](std::string value) {
+        if (!value.empty() && value.front() == '-') value.erase(0u, 1u);
+        return value;
+    };
+    for (const auto& [r, before] : changed_mod_rows_locked(*mod, rows)) {
+        list.push_back({rows[r].label, said(before), said(rows[r].value), rows[r].names & 3u});
+    }
+    // A change on a row that does not show now (an option its rules hide again) is still one to ask about.
+    if (list.empty()) list.push_back({mod_title(*mod), "OPTIONS", "CHANGED", ui::SettingLine::kLabelName});
+    return list;
+}
+
 std::vector<SettingsRow> mod_page(std::size_t i) {
     std::vector<SettingsRow> rows;
     const galaxy::mods::ModInfo& mod = s_mods[i];
@@ -5935,8 +4004,7 @@ std::vector<SettingsRow> mod_page(std::size_t i) {
         return rows;
     }
     if (s_mod_settings_only) {
-        add_option_rows(rows, mod);
-        add_key_rows(rows, mod.id);
+        add_mod_settings_rows(rows, mod);
         modscreen_facts_locked(mod.id, "settings", rows.data(), rows.size());
         return rows;
     }
@@ -6252,68 +4320,7 @@ std::vector<SettingsRow> mod_page(std::size_t i) {
             rows.push_back(std::move(row));
         }
     }
-    add_option_rows(rows, mod);
-    add_key_rows(rows, id);
-    // Text in the language played: the mod's own (in a language it has) or the game's.
-    const std::string playing = next_start_language_folder();
-    const bool covers = std::find(mod.languages.begin(), mod.languages.end(), playing) != mod.languages.end();
-    if (!mod.languages.empty() && !covers && !playing.empty()) {
-        std::string theirs = language_name(mod.languages.front());
-        for (const std::string& folder : mod.languages) {
-            if (language_name(folder) == "ENGLISH") theirs = "ENGLISH";
-        }
-        // Whole sentences of the played language (M-108), the language named as it names itself (its S. row).
-        const auto said = [&id](const char* row, const std::string& language) {
-            return galaxy::modlog::row_words(row, id, {{"language", galaxy::modlog::row_words(("S." + language).c_str(), {}, {})}});
-        };
-        SettingsRow text{"TEXT", mod.own_text ? said("Mods.TextOwn", theirs) : said("Mods.TextGame", language_name(playing)),
-                         [id](RenderConfig&, int delta) {
-                             const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
-                             galaxy::mods::ModInfo* const found = mod_by_id_locked(id);
-                             if (found == nullptr || delta == 0) return;
-                             found->own_text = !found->own_text;
-                         },
-                         said("Mods.TextHelp", language_name(playing))};
-        text.names = 2u | 4u;  // value and help are the played language's already
-        rows.push_back(std::move(text));
-    }
-    // A pack's textures by what they are: each kind on or off, applied with the rest of the page.
-    if (mod.textures) {
-        SettingsRow heading{"TEXTURE CATEGORIES", {}, nullptr, {}, true};
-        rows.push_back(std::move(heading));
-        if (!mod.categories_final) {
-            rows.push_back({"SORTING TEXTURES", {}, nullptr, "THE GAME'S TEXTURES ARE BEING SORTED. THIS HAPPENS ONCE"});
-        }
-        for (std::size_t c = 0; c < galaxy::textures::kCategoryCount; ++c) {
-            const unsigned count = mod.category_textures[c];
-            if (count == 0u) continue;
-            const auto category = static_cast<galaxy::textures::Category>(c);
-            const bool off = (mod.categories_off & galaxy::textures::category_bit(category)) != 0u;
-            rows.push_back({galaxy::textures::category_name(category),
-                            std::string(off ? "OFF" : "ON") + " (" + std::to_string(count) + ")",
-                            [id, category](RenderConfig&, int delta) {
-                                const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
-                                galaxy::mods::ModInfo* const found = mod_by_id_locked(id);
-                                if (found == nullptr || delta == 0) return;
-                                found->categories_off ^= galaxy::textures::category_bit(category);
-                            },
-                            mods_ui_text(mod.pack_title.empty() ? mod.id : mod.pack_title, 40u)});
-        }
-        rows.push_back(button_row({}, {"ALL ON", "ALL OFF"},
-                                  [id](RenderConfig&, unsigned button) {
-                                      const std::lock_guard<std::mutex> change_lock(s_mods_mutex);
-                                      if (galaxy::mods::ModInfo* const found = mod_by_id_locked(id)) {
-                                          std::uint32_t off = 0u;
-                                          for (std::size_t c = 0; button != 0u && c < galaxy::textures::kCategoryCount; ++c) {
-                                              if (found->category_textures[c] == 0u) continue;
-                                              off |= galaxy::textures::category_bit(static_cast<galaxy::textures::Category>(c));
-                                          }
-                                          found->categories_off = off;
-                                      }
-                                  },
-                                  {}));
-    }
-    // What the mod log has of this mod, under its options.
+    // What the mod log has of this mod.
     for (const galaxy::modlog::PageMod& said : galaxy::modlog::mods()) {
         if (said.id != mod.id) continue;
         SettingsRow heading{"LOG", {}, nullptr, {}, true};
@@ -6361,6 +4368,7 @@ std::vector<SettingsRow> mod_page(std::size_t i) {
                                                  s_mods_draft.blocked.insert(id);
                                              }
                                              s_mods = galaxy::mods::scan_mods_as(s_mods, s_mods_draft.blocked);
+                                             if (!blocked) drop_mod_settings_locked(id);
                                              refresh_overlaps_locked();
                                              break;
                                          }
@@ -6770,109 +4778,7 @@ std::vector<SettingsRow> host_page_locked() {
     return rows;
 }
 
-// APPLY AND RESTART: the proposal written as the player's list, the lists in memory made it too (a write of them later
-// keeps it), and Nebula started again. Not written: the list is as it was, and the asker hears it.
-void apply_stack_ask() {
-    galaxy::mods::StackPlan plan;
-    std::vector<galaxy::mods::ModInfo> now;
-    bool restore = true;
-    {
-        const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (!s_stack_ask) return;
-        plan = s_stack_ask->plan;
-        now = s_stack_ask->now;
-        restore = s_stack_ask->restore;
-    }
-    settle_settings_apply(true);  // an Apply being written has the same file
-    bool written = false;
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        written = galaxy::mods::apply_stack(plan, now, restore);
-        if (written) {
-            s_mods_base.list = plan.list;
-            s_mods = plan.list;
-        }
-    }
-    {
-        const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        answer_stack_locked(written ? LUMA_OK : LUMA_E_IO);
-    }
-    if (!written) {
-        show_controls_message("COULD NOT SAVE THE SETTINGS. YOUR PREVIOUS SETTINGS WERE KEPT");
-    } else if (!host_window::restart_game(host_window::Restart::Start)) {
-        show_controls_message("COULD NOT RESTART");
-    }
-}
-
-// mods.install 1.1's screen: who asks, each change, the restore switch and the answers. With s_ask_mutex held.
-std::vector<SettingsRow> stack_page_locked() {
-    const StackAsk& ask = *s_stack_ask;
-    std::vector<SettingsRow> rows;
-    SettingsRow who{galaxy::modlog::row_words("Mods.StackAsks", ask.asker, {}), {}, nullptr, {}, true};
-    who.names = 1u;
-    rows.push_back(std::move(who));
-    for (const galaxy::mods::StackChange& change : ask.plan.changes) {
-        using Kind = galaxy::mods::StackChange::Kind;
-        const char* const what = change.kind == Kind::kOn     ? "TURN ON"
-                                 : change.kind == Kind::kOff  ? "TURN OFF"
-                                 : change.kind == Kind::kMove ? "MOVE"
-                                                              : "NOT INSTALLED";
-        SettingsRow row{mods_ui_text(change.name, kOptionNameRoom), what, nullptr, {}};
-        row.names = 1u;
-        rows.push_back(std::move(row));
-    }
-    SettingsRow restore{"BRING MY LIST BACK AFTER", ask.restore ? "ON" : "OFF",
-                        [](RenderConfig&, int delta) {
-                            if (delta == 0) return;
-                            const std::lock_guard<std::mutex> lock(s_ask_mutex);
-                            if (s_stack_ask) s_stack_ask->restore = !s_stack_ask->restore;
-                        },
-                        galaxy::modlog::row_words("Mods.StackRestore", ask.asker, {})};
-    rows.push_back(std::move(restore));
-    SettingsRow buttons = button_row(
-        {}, {"APPLY AND RESTART", "NOT NOW", "DON'T ASK AGAIN"},
-        [](RenderConfig&, unsigned button) {
-            if (button == 0u) {
-                apply_stack_ask();
-                return;
-            }
-            std::string asker;
-            {
-                const std::lock_guard<std::mutex> lock(s_ask_mutex);
-                if (!s_stack_ask) return;
-                asker = s_stack_ask->asker;
-            }
-            if (button == 2u) {
-                settle_settings_apply(true);
-                InstallAnswerPart never(asker);
-                if (!ui::SettingsTransaction::apply_alone(never, render_config_file().parent_path())) {
-                    show_controls_message("COULD NOT SAVE THE SETTINGS. YOUR PREVIOUS SETTINGS WERE KEPT");
-                }
-            }
-            const std::lock_guard<std::mutex> lock(s_ask_mutex);
-            answer_stack_locked(LUMA_E_DENIED);
-        },
-        galaxy::modlog::row_words("Mods.StackKept", ask.asker, {}));
-    buttons.names |= 4u;
-    rows.push_back(std::move(buttons));
-    if (std::exchange(s_stack_ask->focus, false)) {  // as the consent question
-        s_native_settings_row.store(static_cast<unsigned>(rows.size() - 1u), std::memory_order_relaxed);
-        select_settings_button(1u);
-    }
-    return rows;
-}
-
-// ---- The hooks the services call (galaxy/mod_screens.h) ----
-
-bool screens_screen_up() {
-    if (s_import_page_open.load(std::memory_order_acquire) || s_mod_import_busy.load(std::memory_order_acquire) ||
-        s_mod_dialog_open.load(std::memory_order_acquire)) {
-        return true;
-    }
-    {
-        const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask) return true;
-    }
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return true;    }
     const std::lock_guard<std::mutex> lock(s_mods_mutex);
     const bool on_mods = s_native_settings_visible.load(std::memory_order_relaxed) &&
                          s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount == kModsTab;
@@ -6888,6 +4794,7 @@ ui::SettingsScreen mods_screen() {
         if (s_host_ask) return Screen::ModInstall;  // the same kind of question: ALLOW or NOT NOW
         if (s_stack_ask) return Screen::ModStack;
         if (s_install_ask && !s_install_ask->importing) return Screen::ModInstall;
+        if (link_ask_shows_locked()) return s_link_ask->fetching ? Screen::ModFetch : Screen::ModLink;
     }
     if (s_import_page_open.load(std::memory_order_acquire)) return Screen::ModImportResult;
     {
@@ -6896,7 +4803,7 @@ ui::SettingsScreen mods_screen() {
         if (!s_common.empty()) return Screen::ModCommon;
         if (s_consent_open) return Screen::ModConsent;
         if (s_mod_log_open) return Screen::ModLog;
-        if (!s_mod_options.empty()) return Screen::ModPage;
+        if (!s_mod_options.empty()) return s_mod_settings_only && !s_mod_mii ? Screen::ModSettings : Screen::ModPage;
     }
     if (s_mod_import_busy.load(std::memory_order_acquire) || s_mod_dialog_open.load(std::memory_order_acquire)) {
         return Screen::ModImporting;
@@ -6913,7 +4820,7 @@ ui::SettingsWindow settings_window() {
     if (settings_display_confirming()) return Window::KeepDisplay;
     if (restart_asking()) return Window::Restart;
     if (vendor_prompting()) return Window::Vendor;
-    if (mod_question_up()) return Window::ModQuestion;
+    if (mod_question_up() || s_retro_phone.load(std::memory_order_acquire)) return Window::ModQuestion;
     if (ui::benchmark_menu::up()) return Window::Benchmark;
     if (ui::hdr_calibration::up()) return Window::Calibration;
     if (controls_capturing()) return Window::Capture;
@@ -6944,77 +4851,7 @@ void cancel_screen(ui::SettingsScreen screen) {
     switch (screen) {
     case ui::SettingsScreen::ModOffer:
     case ui::SettingsScreen::ModStack:
-    case ui::SettingsScreen::ModInstall: deny_asks(); break;
-    case ui::SettingsScreen::ModCrash: answer_crash(CrashAnswer::Closed); break;
-    case ui::SettingsScreen::ModCommon: answer_common(CommonAnswer::Closed); break;
-    case ui::SettingsScreen::ModConsent: answer_consent(ConsentAnswer::NotNow); break;
-    case ui::SettingsScreen::SaveAsk: cancel_saves_import(); break;
-    default: break;
-    }
-}
-
-// A key as settings_key_route names it; Count for one it does not name (it does nothing on a screen).
-ui::SettingsKey settings_key_of(std::uintptr_t key, bool accept) {
-    using Key = ui::SettingsKey;
-    if (accept) return Key::Accept;
-    switch (key) {
-    case VK_F1: return Key::F1;
-    case VK_TAB: return Key::Tab;
-    case VK_PRIOR: return Key::PageBack;
-    case VK_NEXT: return Key::PageOn;
-    case VK_RETURN: return Key::Enter;
-    case VK_BACK: return Key::Backspace;
-    case VK_ESCAPE: return Key::Escape;
-    case VK_SPACE: return Key::Space;
-    case VK_UP: return Key::Up;
-    case VK_DOWN: return Key::Down;
-    case VK_LEFT: return Key::Left;
-    case VK_RIGHT: return Key::Right;
-    default: return Key::Count;
-    }
-}
-
-// The view's lock and changes waiting, and for a screen of its own where it is and its footer: back (or its question's
-// safe no) with Back's key, an import's result Done with Apply's, nothing while a mod or a save is being imported.
-void fill_screen_view(NativeSettingsView& view) {
-    static_assert(static_cast<unsigned>(ui::SettingsFooter::Page) == static_cast<unsigned>(NativeSettingsFooter::Page) &&
-                  static_cast<unsigned>(ui::SettingsFooter::Done) == static_cast<unsigned>(NativeSettingsFooter::Done) &&
-                  static_cast<unsigned>(ui::SettingsFooter::Back) == static_cast<unsigned>(NativeSettingsFooter::Back) &&
-                  static_cast<unsigned>(ui::SettingsFooter::None) == static_cast<unsigned>(NativeSettingsFooter::None));
-    const ui::SettingsFlow flow = settings_flow();
-    view.locked = ui::settings_locked(flow) || ui::first_boot_menu::standalone();
-    view.pending = pending_settings_changes() != 0u;
-    if (ui::first_boot_menu::standalone()) {
-        return;
-    }
-    const ui::SettingsScreenLook look = ui::settings_screen_look(flow.screen);
-    for (std::size_t i = 0; i < look.crumb_count; ++i) view.crumbs.emplace_back(look.crumbs[i]);
-    view.footer = static_cast<NativeSettingsFooter>(look.footer);
-    view.footer_word = look.footer_word;
-    if (!look.named) return;
-    // The screen's name: the mod it is about (or that asks).
-    std::string id;
-    {
-        const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (flow.screen == ui::SettingsScreen::ModOffer && s_offer_ask) id = s_offer_ask->asker;
-        if (flow.screen == ui::SettingsScreen::ModInstall && s_install_ask) id = s_install_ask->asker;
-        if (flow.screen == ui::SettingsScreen::ModInstall && s_host_ask) id = s_host_ask->asker;
-        if (flow.screen == ui::SettingsScreen::ModStack && s_stack_ask) id = s_stack_ask->asker;
-    }
-    std::string name;
-    {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
-        if (flow.screen == ui::SettingsScreen::ModCommon) id = s_common;
-        if (flow.screen == ui::SettingsScreen::ModPage) id = s_mod_options;
-        const galaxy::mods::ModInfo* const mod =
-            flow.screen == ui::SettingsScreen::ModCrash ? crashed_mod_locked() : mod_by_id_locked(id);
-        name = mod != nullptr ? mod_title(*mod) : mods_ui_text(id, 40u);
-    }
-    view.crumbs.push_back(std::move(name));
-    view.crumb_last_name = true;
-    // The mod's Settings page says so after its name ("Mods » Name » Settings"), apart from its Details page.
-    if (flow.screen == ui::SettingsScreen::ModPage) {
-        const std::lock_guard<std::mutex> lock(s_mods_mutex);
+    if (flow.screen == ui::SettingsScreen::ModPage || flow.screen == ui::SettingsScreen::ModSettings) {        const std::lock_guard<std::mutex> lock(s_mods_mutex);
         if (s_mod_settings_only) {
             view.crumbs.push_back(s_mod_mii ? picker_title_locked() : std::string("SETTINGS"));
             view.crumb_last_name = false;
@@ -7036,14 +4873,12 @@ std::int32_t screens_ask_install(const std::filesystem::path& file, std::string_
     if (screens_screen_up()) return LUMA_E_BUSY;
     {
         const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask) return LUMA_E_BUSY;
-    }
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return LUMA_E_BUSY;    }
     // The file's manifest and the installed mod of its id, read before the screen shows (the import reads it again).
     galaxy::mods::ImportPeek peek = galaxy::mods::peek_import(file, galaxy::mods::mods_folder());
     {
         const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask) return LUMA_E_BUSY;
-        s_install_ask = InstallAsk{file, std::string(asker), std::move(done), false, std::move(peek)};
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return LUMA_E_BUSY;        s_install_ask = InstallAsk{file, std::string(asker), std::move(done), false, std::move(peek)};
     }
     open_request_screen(2u);  // the buttons (who, file, buttons; the versions line under them)
     return LUMA_PENDING;
@@ -7063,7 +4898,7 @@ std::int32_t screens_ask_offer(const galaxy::mods::OfferFacts& facts, std::strin
     if (screens_screen_up()) return LUMA_E_BUSY;
     {
         const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask) return LUMA_E_BUSY;
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return LUMA_E_BUSY;
         s_offer_ask = OfferAsk{facts, std::string(asker), std::move(done), 0u};
     }
     open_request_screen(3u);  // file 1 (title, offered, heading, files)
@@ -7113,7 +4948,60 @@ std::int32_t screens_ask_stack(std::string_view proposal, std::string_view asker
     if (!plan.changes_anything()) return LUMA_E_EXISTS;
     {
         const std::lock_guard<std::mutex> lock(s_ask_mutex);
-        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask) return LUMA_E_BUSY;
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return LUMA_E_BUSY;
+        s_stack_ask = StackAsk{std::string(asker), std::move(done), std::move(plan), std::move(now), true};
+    }
+    open_request_screen(0u);  // then to the buttons, their row known once the page is made (focus)
+    {
+        const std::lock_guard<std::mutex> lock(s_ask_mutex);
+        if (s_stack_ask) s_stack_ask->focus = true;  // as screens_ask_host    }
+    return LUMA_PENDING;
+}
+
+void screens_close_asks(std::string_view asker) {
+    const std::lock_guard<std::mutex> lock(s_ask_mutex);
+    if (s_install_ask && !s_install_ask->importing && s_install_ask->asker == asker) s_install_ask.reset();
+    if (s_stack_ask && s_stack_ask->asker == asker) s_stack_ask.reset();
+    if (s_offer_ask && s_offer_ask->asker == asker) s_offer_ask.reset();
+    if (s_host_ask && s_host_ask->asker == asker) s_host_ask.reset();
+}
+
+std::int32_t screens_ask_host(std::string_view asker, std::string_view host, std::string_view why,
+                              std::function<void(std::int32_t)> done) {
+    if (screens_screen_up()) return LUMA_E_BUSY;
+    {
+        const std::lock_guard<std::mutex> lock(s_ask_mutex);
+        s_host_ask = HostAsk{std::string(asker), std::string(host), std::string(why), std::move(done)};
+    }
+    open_request_screen(3u);  // the buttons (who, server, why, buttons)
+    {
+        const std::lock_guard<std::mutex> lock(s_ask_mutex);
+        if (s_host_ask) s_host_ask->focus = true;  // after the screen's own reset of the selected button
+    }
+    return LUMA_PENDING;
+}
+
+std::int32_t screens_ask_stack(std::string_view proposal, std::string_view asker, std::function<void(std::int32_t)> done) {
+    // A platform where Nebula cannot start itself again cannot take a new list in play.
+    if (!host_window::can_restart()) return LUMA_E_ABSENT;
+    const std::optional<std::vector<galaxy::mods::StackEntry>> entries = galaxy::mods::parse_stack(proposal);
+    if (!entries) return LUMA_E_ARGUMENT;
+    if (screens_screen_up()) return LUMA_E_BUSY;
+    std::vector<galaxy::mods::ModInfo> now;
+    {
+        const std::lock_guard<std::mutex> lock(s_mods_mutex);
+        (void)mods_list();
+        if (!s_mods_scanned || std::any_of(s_mods_saved.begin(), s_mods_saved.end(),
+                                           [](const galaxy::mods::ModInfo& mod) { return mod.choices_unread; })) {
+            return LUMA_E_BUSY;  // the list is not the player's yet
+        }
+        now = s_mods_saved;
+    }
+    galaxy::mods::StackPlan plan = galaxy::mods::plan_stack(now, *entries);
+    if (!plan.changes_anything()) return LUMA_E_EXISTS;
+    {
+        const std::lock_guard<std::mutex> lock(s_ask_mutex);
+        if (s_install_ask || s_offer_ask || s_host_ask || s_stack_ask || s_link_ask) return LUMA_E_BUSY;
         s_stack_ask = StackAsk{std::string(asker), std::move(done), std::move(plan), std::move(now), true};
     }
     open_request_screen(0u);  // then to the buttons, their row known once the page is made (focus)
@@ -7345,6 +5233,12 @@ std::vector<SettingsRow> mods_page_rows(const RenderConfig&) {
             modscreen_facts_locked(s_install_ask->asker, "install", rows.data(), rows.size());
             return rows;
         }
+        if (link_ask_shows_locked()) {
+            const bool fetching = s_link_ask->fetching;
+            rows = link_page_locked();
+            modscreen_facts_locked("link", fetching ? "download" : "link", rows.data(), rows.size());
+            return rows;
+        }
     }
     // An import's result first: a mod it added that runs code is asked about after it.
     if (s_import_page_open.load(std::memory_order_acquire)) {
@@ -7496,6 +5390,7 @@ void close_import_page(const RenderConfig& render) {
         }
     }
     s_import_page_open.store(false, std::memory_order_release);
+    if (!s_mod_import_busy.load(std::memory_order_acquire)) drop_link_file();
     select_mods_row(render, id.empty() ? std::string("buttons") : "mod:" + id);
 }
 
@@ -7555,6 +5450,45 @@ void close_mod_options(const RenderConfig& render) {
 #else
     select_settings_button(kModLogButton);
 #endif
+}
+
+void leave_mod_page(const std::string& id) {
+    {
+        const std::lock_guard<std::mutex> lock(s_mods_mutex);
+        if (s_mod_options != id || s_mod_mii) return;
+    }
+    close_mod_options(s_settings_draft);
+}
+
+// The picker's cards are a grid: the arrows, the D-pad and the stick move in two directions, L and R a screenful.
+// A, Space and a click press the card (as any row's button).
+bool card_grid_key(std::uintptr_t key, bool accept, bool was_down) {
+    if (accept || s_native_settings_tab.load(std::memory_order_relaxed) % kNativeSettingsTabCount != kModsTab) return false;
+    ui::CardMove move{};
+    switch (key) {
+    case VK_LEFT: move = ui::CardMove::Left; break;
+    case VK_RIGHT: move = ui::CardMove::Right; break;
+    case VK_UP: move = ui::CardMove::Up; break;
+    case VK_DOWN: move = ui::CardMove::Down; break;
+    case VK_PRIOR: move = ui::CardMove::PageUp; break;
+    case VK_NEXT: move = ui::CardMove::PageDown; break;
+    default: return false;
+    }
+    if (settings_window_up()) return false;
+    {
+        const std::lock_guard<std::mutex> lock(s_mods_mutex);
+        if (!s_mod_mii) return false;
+    }
+    const std::vector<SettingsRow> rows = mods_page(s_settings_draft);
+    if (rows.empty() || !rows.front().card) return false;
+    const unsigned at = s_native_settings_row.load(std::memory_order_relaxed);
+    const unsigned to = ui::card_move(at, static_cast<unsigned>(rows.size()), s_grid_columns.load(std::memory_order_relaxed),
+                                      s_grid_lines.load(std::memory_order_relaxed), move, !was_down && !s_pad_key_repeat);
+    if (to != at) {
+        s_native_settings_row.store(to, std::memory_order_relaxed);
+        s_native_settings_button_row.store(~0u, std::memory_order_relaxed);
+    }
+    return true;
 }
 
 // The MODS page's keys while its lists show, as the launcher's lists: up and down within a list, left and right to
@@ -7882,9 +5816,139 @@ public:
     }
 };
 
+// RetroAchievements' rows and its "sign in with your phone" screen.
+std::atomic<bool> s_retro_phone{false};
+std::mutex s_retro_phone_mutex;
+std::shared_ptr<const NativeSettingsPicture> s_retro_phone_picture;
+
+void open_retro_phone() {
+    const auto words = [](const char* row) { return galaxy::modlog::row_words(row, {}, {}); };
+    galaxy::retro::PhonePage page;
+    page.language = words("Retro.PageLanguage");
+    page.title = words("Retro.PageTitle");
+    page.intro = words("Retro.PageIntro");
+    page.user = words("Retro.PageUser");
+    page.password = words("Retro.PagePassword");
+    page.button = words("Retro.PageButton");
+    page.sent = words("Retro.PageSent");
+    page.failed = words("Retro.PageFailed");
+    page.expired = words("Retro.PageExpired");
+    page.warning = words("Retro.PageWarning");
+    const std::string url = galaxy::retro::phone_start(page);
+    const galaxy::retro::QrPicture code = galaxy::retro::qr_picture(url, 8u);
+    if (url.empty() || code.width == 0u) {
+        galaxy::retro::phone_stop();
+        show_controls_message("NO LOCAL NETWORK WAS FOUND");
+        return;
+    }
+    auto picture = std::make_shared<NativeSettingsPicture>();
+    picture->width = picture->height = code.width;
+    picture->rgba.assign(code.rgba.begin(), code.rgba.end());
+    {
+        const std::lock_guard<std::mutex> lock(s_retro_phone_mutex);
+        s_retro_phone_picture = std::move(picture);
+    }
+    s_retro_phone.store(true, std::memory_order_release);
+}
+
+void close_retro_phone() {
+    if (!s_retro_phone.exchange(false)) return;
+    galaxy::retro::phone_stop();
+    const std::lock_guard<std::mutex> lock(s_retro_phone_mutex);
+    s_retro_phone_picture.reset();
+}
+
+// The screen's keys: Escape, B, Enter or F1 close it, and with it the page; every other key waits.
+bool retro_phone_key(std::uintptr_t key, bool was_down) {
+    if (!s_retro_phone.load(std::memory_order_acquire)) return false;
+    if (!was_down && (key == VK_ESCAPE || key == VK_BACK || key == VK_RETURN || key == VK_SPACE || key == VK_F1)) {
+        close_retro_phone();
+    }
+    return true;
+}
+
+bool fill_retro_phone_view(NativeSettingsView& view) {
+    if (!s_retro_phone.load(std::memory_order_acquire)) return false;
+    const bool waiting = galaxy::retro::phone_waiting();
+    if (galaxy::retro::phone_arrived()) {
+        close_retro_phone();
+        return false;
+    }
+    view.status = NativeSettingsStatus::RetroPhone;
+    view.long_text = galaxy::modlog::row_words(waiting ? "Retro.PhoneScreen" : "Retro.PhoneExpired", {}, {});
+    if (waiting) {
+        const std::lock_guard<std::mutex> lock(s_retro_phone_mutex);
+        view.picture = s_retro_phone_picture;
+    }
+    return true;
+}
+
+void retro_edit_ended(TextEdit edit, bool keep) {
+    const bool user = edit.key == "pu" || edit.key == "tu";
+    if (keep && user && !edit.text.empty()) {
+        {
+            const std::lock_guard<std::mutex> lock(s_text_mutex);
+            s_retro_user = edit.text;
+        }
+        begin_text_edit(std::string(kRetroEdit), edit.key == "pu" ? "p" : "t", {}, 128u, edit.pad);
+        return;
+    }
+    std::string name;
+    {
+        const std::lock_guard<std::mutex> lock(s_text_mutex);
+        name.swap(s_retro_user);
+    }
+    if (keep && !user && !name.empty() && !edit.text.empty()) {
+        if (edit.key == "p") galaxy::retro::sign_in_password(name, edit.text);
+        else galaxy::retro::sign_in_token(name, edit.text);
+    }
+    std::fill(edit.text.begin(), edit.text.end(), '\0');
+}
+
+class WindowRetroPageHost final : public ui::RetroPageHost {
+public:
+    ui::RetroPageState query() const override {
+        ui::RetroPageState state;
+        state.view = galaxy::retro::view();
+        state.asking_sign_out = s_retro_ask_sign_out.load(std::memory_order_relaxed);
+        const std::lock_guard<std::mutex> lock(s_text_mutex);
+        if (s_text_edit && s_text_edit->mod == kRetroEdit) {
+            const std::string& key = s_text_edit->key;
+            state.typing_help = galaxy::modlog::row_words(s_text_edit->pad ? "Mods.OptionTypingPad" : "Mods.OptionTyping", {}, {});
+            state.field = key == "pu"  ? ui::RetroField::PasswordUser
+                          : key == "tu" ? ui::RetroField::TokenUser
+                          : key == "p"  ? ui::RetroField::Password
+                                        : ui::RetroField::Token;
+            if (key == "pu" || key == "tu") {
+                state.typed = s_text_edit->text;
+            } else if (!s_text_edit->text.empty()) {
+                state.typed.assign(code_points(s_text_edit->text), '*');
+                // A pad steps through the last character: it is the one shown.
+                if (s_text_edit->pad && !(s_text_edit->text.back() & 0x80)) state.typed.back() = s_text_edit->text.back();
+            }
+        }
+        return state;
+    }
+    void set_enabled(bool on) const override { galaxy::retro::set_enabled(on); }
+    void type(ui::RetroField first) const override {
+        begin_text_edit(std::string(kRetroEdit), first == ui::RetroField::TokenUser ? "tu" : "pu", {}, 64u,
+                        s_last_key_from_pad.load(std::memory_order_relaxed));
+    }
+    void phone() const override { open_retro_phone(); }
+    void ask_sign_out(bool asking) const override { s_retro_ask_sign_out.store(asking, std::memory_order_relaxed); }
+    void sign_out(bool drop_unsent) const override {
+        s_retro_ask_sign_out.store(false, std::memory_order_relaxed);
+        galaxy::retro::sign_out(drop_unsent);
+    }
+};
+
 std::vector<SettingsRow> game_page(const RuntimeSettings& runtime) {
     static const WindowGeneralPageHost host;
-    return ui::general_page(runtime, s_runtime_draft, host);
+    static const WindowRetroPageHost retro_host;
+    std::vector<SettingsRow> rows = ui::general_page(runtime, s_runtime_draft, host);
+    // Not on the save import's own screen, which holds its rows alone.
+    if (!saves_import_asking() && !saves_import_holds_menu()) ui::add_retro_rows(rows, retro_host);
+    return rows;
 }
 
 // ADVANCED: any galaxy and star, entered with the game's own stage change (names in its own words), and the Grand
@@ -8191,6 +6255,10 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
         return text;
     case ControlsRow::InvertPointerY:
         return std::string("INVERT POINTER Y: ") + on_off(tuning.invert_pointer_y);
+    case ControlsRow::MouseShake: {
+        static constexpr const char* kShake[] = {"OFF", "LOW", "MEDIUM", "HIGH"};
+        return std::string("MOUSE SHAKE: ") + kShake[tuning.mouse_shake % 4u];
+    }
     case ControlsRow::StickDeadzone:
         std::snprintf(text, sizeof(text), "STICK DEADZONE: %u%%",
                       static_cast<unsigned>(std::lround(tuning.stick_deadzone * 100.0f)));
@@ -8242,9 +6310,14 @@ std::string controls_row_text(const ControlsRowInfo& info, const std::vector<gal
     case ControlsRow::PhoneGyroSensitivity:
         std::snprintf(text, sizeof(text), "GYRO SENSITIVITY: %.1f", static_cast<double>(s_runtime_draft.phone_gyro_sensitivity));
         return text;
+    case ControlsRow::PhoneInvertX:
+        return std::string("INVERT POINTER X: ") + on_off(s_runtime_draft.phone_invert_pointer_x);
+    case ControlsRow::PhoneRecentre:
+        return "RECENTER";
     case ControlsRow::PhoneInvertY:
         return std::string("INVERT POINTER Y: ") + on_off(s_runtime_draft.phone_invert_pointer_y);
-    case ControlsRow::PhoneShake:
+    case ControlsRow::PhoneTilt:
+        return std::string("TILT STEERING: ") + (s_runtime_draft.phone_tilt ? "MOTION" : "STICK");    case ControlsRow::PhoneShake:
         return std::string("MOTION SHAKE: ") + (s_runtime_draft.phone_shake ? "SHAKE TO SPIN" : "OFF");
     case ControlsRow::PhoneShakeSensitivity:
         std::snprintf(text, sizeof(text), "SHAKE SENSITIVITY: %u", s_runtime_draft.phone_shake_sensitivity);
@@ -8640,6 +6713,8 @@ std::vector<ui::SettingLine> settings_page_lines_before(unsigned tab) {
 }
 
 // The mods the player changed, on or off as they were and as they are.
+bool mod_settings_differ(const galaxy::mods::ModInfo& a, const galaxy::mods::ModInfo& b);
+
 std::vector<std::pair<std::string, ui::SettingChange>> mod_changes() {
     std::vector<std::pair<std::string, ui::SettingChange>> list;
     const std::lock_guard<std::mutex> lock(s_mods_mutex);
@@ -8651,10 +6726,8 @@ std::vector<std::pair<std::string, ui::SettingChange>> mod_changes() {
             list.push_back({mod.id, {mod_title(mod), was->enabled ? "ON" : "OFF", mod.enabled ? "ON" : "OFF", ui::SettingLine::kLabelName}});
             continue;
         }
-        for (std::size_t o = 0; o < mod.options.size() && o < was->options.size(); ++o) {
-            if (mod.options[o].selected == was->options[o].selected && mod.options[o].text == was->options[o].text) continue;
+        if (mod_settings_differ(mod, *was)) {
             list.push_back({mod.id, {mod_title(mod), "OPTIONS", "CHANGED", ui::SettingLine::kLabelName}});
-            break;
         }
     }
     return list;
@@ -9700,10 +7773,21 @@ bool fill_mod_question_view(NativeSettingsView& view) {
     }
     if (s_mod_color) {
         if (s_mod_color->untold) {
-            commit_mod_options_locked(s_mod_color->mod, false);
+            if (const galaxy::mods::ModInfo* draft = mod_by_id_locked(s_mod_color->mod)) {
+                for (galaxy::mods::ModInfo& saved : s_mods_saved) {
+                    if (saved.id != draft->id) continue;
+                    for (galaxy::mods::ModOption& option : saved.options) {
+                        if (option.key != s_mod_color->key) continue;
+                        for (const galaxy::mods::ModOption& from : draft->options) {
+                            if (from.key == s_mod_color->key) option.text = from.text;
+                        }
+                    }
+                    galaxy::luma_mods::options_applied(saved);
+                    break;
+                }
+            }
             s_mod_color->untold = false;
-        }
-        char text[10];
+        }        char text[10];
         char state[64];
         nebula_color::write_text(s_mod_color->pick, text);
         nebula_color::write_state(s_mod_color->pick, state);
@@ -10036,8 +8120,7 @@ NativeSettingsView build_native_settings_view() {
         NativeSettingsViewRow shown;
         shown.changes = true;
         if (page_tab && row < page.size()) {
-            native_settings_view_row_from_settings_row(shown, page[row]);
-            if (row == view.selected) {
+            native_settings_view_row_from_settings_row(shown, page[row]);            if (row == view.selected) {
                 view.help = page[row].help;
                 view.help_as_is = (page[row].names & 4u) != 0u;
             }
@@ -10140,6 +8223,9 @@ NativeSettingsView build_native_settings_view() {
                 shown.value = "ARRANGE";
             } else if (info.kind == ControlsRow::TouchPlaces) {
                 shown.buttons = true;
+            } else if (info.kind == ControlsRow::PhoneRecentre) {
+                shown.buttons = true;
+                shown.value = "CENTER";
             }
             if (row == view.selected) {
                 switch (info.kind) {
@@ -10147,8 +8233,14 @@ NativeSettingsView build_native_settings_view() {
                 case ControlsRow::PhonePointer:
                     view.help = "AIM THE STAR POINTER BY MOVING THE DEVICE, OR BY TOUCH";
                     break;
+                case ControlsRow::PhoneTilt:
+                    view.help = "STEER STAR BALLS AND RAYS BY TILTING THE DEVICE, OR WITH THE ON-SCREEN STICK";
+                    break;
                 case ControlsRow::PhoneShake: view.help = "SHAKE THE DEVICE TO SPIN"; break;
-                case ControlsRow::DeviceMotion:
+                case ControlsRow::MouseShake: view.help = "SHAKE THE MOUSE OR PEN BACK AND FORTH TO SPIN"; break;
+                case ControlsRow::PhoneRecentre:
+                    view.help = "THE POINTER GOES BACK TO THE MIDDLE WHEN THIS MENU CLOSES";
+                    break;                case ControlsRow::DeviceMotion:
                     view.help = "USES THIS DEVICE'S MOTION SENSORS IF YOUR CONTROLLER HAS NO GYROSCOPE. AUTO ONLY DOES THIS FOR "
                                 "BUILT-IN CONTROLS";
                     break;
@@ -10192,6 +8284,13 @@ NativeSettingsView build_native_settings_view() {
     static std::vector<ui::SettingLine> s_before;
     if (pending_settings_changes() == 0u) {
         s_before_tab = ~0u;
+    } else if (tab == kModsTab && mod_settings_shown()) {
+        const std::lock_guard<std::mutex> lock(s_mods_mutex);
+        if (const galaxy::mods::ModInfo* const mod = mod_by_id_locked(s_mod_options)) {
+            for (const auto& [row, before] : changed_mod_rows_locked(*mod, page)) {
+                if (row < view.rows.size()) view.rows[row].changed = true;
+            }
+        }
     } else if (tab == kModsTab) {
         const std::vector<std::pair<std::string, ui::SettingChange>> changed = mod_changes();
         for (unsigned row = 0u; row < view.rows.size() && row < page.size(); ++row) {
@@ -10240,6 +8339,8 @@ NativeSettingsView build_native_settings_view() {
         if (s_joycon_paired_ms != 0u && now_ms - s_joycon_paired_ms >= kJoyConPairedShowMs) {
             close_joycon_pairing();
         }
+    } else if (fill_retro_phone_view(view)) {
+        // RetroAchievements' sign-in with a phone.
     } else if (tab == kModsTab && fill_mod_question_view(view)) {
         // The mod page's ABOUT or REMOVE.
     } else if (ui::preview_input_recorder_menu::fill(view)) {
@@ -10253,7 +8354,8 @@ NativeSettingsView build_native_settings_view() {
         view.status = NativeSettingsStatus::Leave;
         const unsigned pages = ui::change_pages(s_leave_changes.size(), ui::kChangesAPage);
         s_leave_page = std::min(s_leave_page, pages - 1u);
-        view.status_number = static_cast<int>(std::min(pending_settings_changes(), 0xffffu) | (s_leave_page & 0xffu) << 16u | (pages & 0x7fu) << 24u);
+        const unsigned asked = s_leave_mod.empty() ? pending_settings_changes() : static_cast<unsigned>(s_leave_changes.size());
+        view.status_number = static_cast<int>(std::min(asked, 0xffffu) | (s_leave_page & 0xffu) << 16u | (pages & 0x7fu) << 24u);
         view.long_text = ui::changes_text(s_leave_changes, s_leave_page, ui::kChangesAPage);
     } else if (s_mods_restart_ask.load(std::memory_order_acquire)) {
         view.status = NativeSettingsStatus::ModsRestartAsk;
@@ -10276,6 +8378,10 @@ NativeSettingsView build_native_settings_view() {
     } else if (const unsigned pending = pending_settings_changes(); pending != 0u) {
         view.status = NativeSettingsStatus::Pending;
         view.status_number = static_cast<int>(pending);
+        // On a mod's Settings page each of its changed rows counts, as each setting does on the other pages.
+        if (const std::string id = mod_settings_open_pending(); !id.empty()) {
+            view.status_number += static_cast<int>(mod_settings_changes(id).size()) - 1;
+        }
     } else if (s_settings_applied_ms != 0u && now_ms - s_settings_applied_ms < 2500u) {
         view.status = NativeSettingsStatus::Applied;
     } else if (const PipelineProgress pipelines = pipeline_progress();
@@ -10506,14 +8612,22 @@ bool native_settings_capture_mouse(galaxy::input::MouseButton button) {
 }
 
 // The wheel scrolls what the menu shows, as a page scrolls: the game takes it (pointer_wheel) and moves its list, never
-// the selection, and stops at the list's ends. Taken here, and dropped, while a binding waits for its input (the
-// wheel is no binding). False otherwise: the window gives it to the game.
-bool native_settings_wheel(int) {
+// the selection, and stops at the list's ends. While a keyboard row waits for its input, a notch is that input (parts of a
+// notch add up); any other wait drops the turn. False otherwise: the window gives it to the game.
+bool native_settings_wheel(int delta) {
     if (!s_native_settings_visible.load(std::memory_order_relaxed)) {
         return false;
     }
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    return controls_capturing();
+    if (!controls_capturing()) return false;
+    if (capturing_a_key() && s_capture_target != kScreenshotKeyCapture) {
+        const int notch = s_capture_wheel.add(delta, galaxy::steady_ms() * 1000u);
+        if (notch != 0) {
+            (void)native_settings_capture_mouse_button(notch > 0 ? galaxy::input::MouseButton::WheelUp
+                                                                 : galaxy::input::MouseButton::WheelDown);
+        }
+    }
+    return true;
 }
 
 namespace {
@@ -10525,6 +8639,7 @@ struct DroppedFiles {
     std::vector<std::filesystem::path> mods;
     std::vector<std::filesystem::path> miis;
     bool link = false;
+    std::optional<galaxy::mod_link::Link> install;  // a one-click link: asked about before anything is downloaded
 };
 
 DroppedFiles sort_dropped_files(std::vector<std::filesystem::path> files) {
@@ -10532,8 +8647,16 @@ DroppedFiles sort_dropped_files(std::vector<std::filesystem::path> files) {
     const std::string code = galaxy::save_transfer::game_code();  // empty without a save folder: no save import
     for (std::filesystem::path& path : files) {
         std::error_code error;
-        if (const std::string given = galaxy::path_text(path); galaxy::launch_payload::is_link(given)) {
-            // Kept for a mod (system.take_launch_payload); a link also opens MODS, an --invite opens nothing.
+        if (const std::string given = galaxy::path_text(path); galaxy::mod_link::names_a_web_address(given)) {
+            // A one-click install (galaxy/mod_link.h): one of the addresses Nebula knows, or nothing. No mod hears of it.
+            std::optional<galaxy::mod_link::Link> link = galaxy::mod_link::parse(given);
+            if (link && kLinksInstall) {
+                if (!sorted.install) sorted.install = std::move(link);
+            } else {
+                std::cerr << "[mods] a link was refused: not a download Nebula takes\n";
+            }
+            continue;
+        } else if (galaxy::launch_payload::is_link(given)) {            // Kept for a mod (system.take_launch_payload); a link also opens MODS, an --invite opens nothing.
             (void)galaxy::launch_payload::keep(given);
             if (given.rfind(galaxy::launch_payload::kInvitePrefix, 0) != 0) sorted.link = true;
             continue;
@@ -10582,7 +8705,18 @@ void route_dropped_files(std::vector<std::filesystem::path> files) {
     std::vector<std::filesystem::path>& miis = sorted.miis;
     // A program with no mod support takes no mod: its files and links are left (no MODS page to show them on).
     if (!::galaxy::mod_support()) mods.clear();
-    const bool link = sorted.link && ::galaxy::mod_support();
+    if (!::galaxy::mod_support()) sorted.install.reset();
+    bool asks = false;
+    if (sorted.install) {
+        const std::lock_guard<std::mutex> lock(s_ask_mutex);
+        if (!s_link_ask) {
+            s_link_ask = LinkAsk{std::move(*sorted.install)};
+        } else {
+            std::cerr << "[mods] a link was left: another one is being asked about\n";
+        }
+        asks = true;
+    }
+    const bool link = (sorted.link && ::galaxy::mod_support()) || asks;
     if (sorted.save) {
         if (sorted.more_saves != 0u) {
             std::cerr << "[settings] save import (dropped): " << sorted.more_saves << " more saves left out\n";
@@ -10724,8 +8858,7 @@ void native_settings_display_mode_changed(unsigned mode) {
 NativeSettingsView native_settings_view() {
     s_settings_drawn_by_game.store(true, std::memory_order_release);
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
-    step_pad_list_scroll_and_clamp_selection_impl();
-    if (galaxy::luma_mods::option_writes_waiting() || galaxy::mods::given_choices_count() != 0u) start_mod_option_writer();
+    step_pad_list_scroll_and_clamp_selection_impl();    if (galaxy::luma_mods::option_writes_waiting() || galaxy::mods::given_choices_count() != 0u) start_mod_option_writer();
     return host_window::build_native_settings_view();
 }
 
@@ -10793,6 +8926,14 @@ void poll_native_settings_reopen() noexcept {
         (void)host_window::choose_native_settings_row(row_label);
     }
     reload_inspector_preview_if_target(key, state);
+}
+
+void save_mod_option_writes() {
+    // Tried until a second has passed, the two locks and the file's retries together.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!persist_mod_option_writes(true, until) && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
 }
 
 void save_mod_option_writes() {
@@ -10904,6 +9045,12 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         break;
     default:
         break;
+    }
+    // How the menu drew the picker's grid: what the keys move by.
+    if (input == NativeSettingsInput::Grid) {
+        s_grid_columns.store(std::max(1, arg & 0xFF), std::memory_order_relaxed);
+        s_grid_lines.store(std::max(1, arg >> 8 & 0xFF), std::memory_order_relaxed);
+        return;
     }
     // The HDR calibration's slider.
     if (visible && ui::hdr_calibration::input(input, arg)) {
@@ -11019,7 +9166,6 @@ std::int32_t take_pointer_wheel() noexcept {
 void native_settings_pad_list_wheel(float wheel_120ths) noexcept {
     apply_native_settings_pad_list_wheel(wheel_120ths);
 }
-
 std::optional<screenshot::Notice> screenshot_notice() {
     std::optional<screenshot::Notice> notice = screenshot::notice();
     if (notice) notice->folder &= screenshot::kOffered && host_window::folders_open();
