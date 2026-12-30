@@ -604,8 +604,8 @@ OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& r
     OrbitCam next = cam;
     next.up = stepGravityUp(before, target, prev_target, ref_dir.squared() > 1.0e-8f ? ref_dir : cam.dir);
     next.twist_axis = spare;
-    next.dir = carryVec(cam.dir, before, next.up, spare);
-    next.dir = unitOrDefault(projectOnPlane(next.dir, next.up), stablePerp(next.up, cam.dir));
+    // Transport heading with gravity like NebulaFreeCam v_carry; keep pitch in cam.dir.
+    next.dir = unitOrDefault(carryVec(cam.dir, before, next.up, spare), cam.dir);
     if (tracker != nullptr) {
         tracker->last_target = target;
         tracker->ready = true;
