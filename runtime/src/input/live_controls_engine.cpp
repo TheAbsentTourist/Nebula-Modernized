@@ -598,14 +598,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         gyro_x *= mod_choice.gyro_scale;
         gyro_y *= mod_choice.gyro_scale;
     }
-    // A mod's first-person look (input 1.4 look_mode). While it holds the controls (in play, the window in front, no
-    // host menu, no text being typed) every pointer source turns the view instead of moving the pointer, the window
-    // holds the mouse, and the pointer stays at the picture's middle below: the game's crosshair.
+    // A mod's first-person look (input 1.4 look_mode) or native orbit camera look (bridge.look_on). While a mod look
+    // holds the controls (in play, the window in front, no host menu, no text being typed), pointer sensors turn the
+    // view instead of the star pointer and the pointer stays at the picture's middle. Native orbit look only routes
+    // stick, keys and mouse into look_turn; gyro and pad touch stay on the pointer below.
     const galaxy::luma_input::LookChoice look_choice = galaxy::luma_input::look_choice();
     // No look, no host work (M-069): the host's look motion is asked only while a mod's look is on.
     const LookSample look_sample = look_choice.on ? host.look() : LookSample{};
     const bool look_holding = look_choice.on && window_focused && !frame.host_menu &&
                               play_context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
+    // Native orbit look reuses the look bridge but keeps gyro and pad touch on the star pointer.
+    const bool route_pointer_sensors_to_look = look_choice.mod;
     if (look_choice.on) {
         galaxy::input::LookMotion motion{};
         std::uint32_t look_device = 0u;
@@ -626,7 +629,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                     motion.stick_y = orbit_velocity.y;
                 }
             }
-            if (pad_gyro_pointing) {
+            if (route_pointer_sensors_to_look && pad_gyro_pointing) {
                 motion.gyro_x = gyro_x;
                 motion.gyro_y = gyro_y;
             }
@@ -634,15 +637,21 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                 steam_touch_cursor && use_pads && play_context == galaxy::input::PlayContext::Play &&
                 !frame.host_menu && steam_trackpad_touch_down;
             if (!steam_touch_steers_pointer) {
-                motion.touch_x = touch_x + look_sample.finger_x;
-                motion.touch_y = touch_y + look_sample.finger_y;
+                if (route_pointer_sensors_to_look) {
+                    motion.touch_x = touch_x + look_sample.finger_x;
+                    motion.touch_y = touch_y + look_sample.finger_y;
+                } else {
+                    motion.touch_x = look_sample.finger_x;
+                    motion.touch_y = look_sample.finger_y;
+                }
             }
             motion.dt = dt;
             const bool by_mouse = motion.mouse_x != 0.0f || motion.mouse_y != 0.0f || motion.keys_x != 0.0f ||
                                   motion.keys_y != 0.0f;
             const bool by_finger = look_sample.finger_x != 0.0f || look_sample.finger_y != 0.0f;
             const bool by_pad = motion.stick_x != 0.0f || motion.stick_y != 0.0f || motion.gyro_x != 0.0f ||
-                                motion.gyro_y != 0.0f || touch_x != 0.0f || touch_y != 0.0f;
+                                motion.gyro_y != 0.0f ||
+                                (route_pointer_sensors_to_look && (touch_x != 0.0f || touch_y != 0.0f));
             look_device = by_mouse ? 1u : by_finger ? 3u : by_pad ? 2u : 0u;  // LUMA_INPUT_DEVICE_*
         }
         const galaxy::input::LookTurn turn = galaxy::input::look_turn(motion);
@@ -826,7 +835,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     const bool steam_touch_moves_pointer =
         steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
         !frame.host_menu && (steam_trackpad_touch_down || owner == galaxy::input::PointerSource::Touch);
-    if (look_holding && !steam_touch_moves_pointer) {
+    if (look_holding && route_pointer_sensors_to_look && !steam_touch_moves_pointer) {
         s_pointer_x = 0.0f;
         s_pointer_y = 0.0f;
         pointer_active = true;
