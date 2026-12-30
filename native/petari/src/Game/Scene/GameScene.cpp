@@ -428,6 +428,8 @@ void GameScene::draw() const {
 }
 
 void GameScene::calcAnim() {
+    // draw.view: the held main / native orbit camera before pose work loads the view (executeCalcAnimList).
+    luma::draw::view::mainCamera();
     if (isPlayMovie()) {
         SceneFunction::executeCalcAnimListOnPlayingMovie();
     } else {
@@ -435,7 +437,6 @@ void GameScene::calcAnim() {
     }
 
     CategoryList::execute(MR::CalcAnimType_AnimParticleIgnorePause);
-    luma::draw::view::mainCamera();  // a mod's main camera (draw.view main_eye) before the poses take it (one load with none)
     if (luma::draw::view::mainWatchPos() != nullptr && MR::isExistMirrorCamera()) {
         MR::getMirrorCamera()->movement();  // the mirror from the main camera as set again (M-056)
     }
