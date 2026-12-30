@@ -150,7 +150,8 @@ Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis);
 f32 stepDist(f32 now, f32 target, f32 rate);
 
-OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up);
+OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up,
+                       bool hold_distance = false);
 OrbitCam updateLockedCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up);
 OrbitCam cameraChange(const OrbitCam& cam, const Vec3f& watch, const Vec3f& up);
 OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step);

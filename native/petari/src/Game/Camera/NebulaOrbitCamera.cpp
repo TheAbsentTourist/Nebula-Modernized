@@ -1010,7 +1010,7 @@ void afterCalcPose(CameraDirector* director) {
     }
     sCam = smoothCamUp(sCam, gravity_target, sCam.dir, &sGravity);
     const Vec3f up = sCam.up;
-    sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
+    sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up, settings.zoom);
     if (settings.zoom) {
         sCam.dist = smoothZoomDistance(sCam.dist, sZoomDistTo, sZoomTau);
         sZoomTau = sZoomTau + (0.10f - sZoomTau) * (1.0f - std::exp(-kCamStepDt / 0.8f));

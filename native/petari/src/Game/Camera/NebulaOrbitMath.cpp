@@ -867,7 +867,7 @@ f32 stepDist(f32 now, f32 target, f32 rate) {
     return now + (target - now) * FloatUtil::clamp(rate, 0.0f, 1.0f);
 }
 
-OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up) {
+OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up, bool hold_distance) {
     OrbitCam next = cam;
     const DirAndDist pair = dirFromEye(watch, game_eye);
     const f32 target_dist = pair.dist;
@@ -882,7 +882,11 @@ OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& gam
     next.watch_vel = vel;
     next.dir = settleDirPitch(cam.dir, up);
     next.up = up;
-    next.dist = stepDist(cam.dist, target_dist, kDistSmooth);
+    if (hold_distance) {
+        next.dist = cam.dist;
+    } else {
+        next.dist = stepDist(cam.dist, target_dist, kDistSmooth);
+    }
     next.ready = true;
     return stabilizeCamBasis(next);
 }
