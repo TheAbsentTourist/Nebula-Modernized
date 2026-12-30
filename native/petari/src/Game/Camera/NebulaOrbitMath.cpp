@@ -116,6 +116,17 @@ f32 smoothstep01(f32 t) {
     return x * x * (3.0f - 2.0f * x);
 }
 
+f32 saturate01(f32 x) {
+    return FloatUtil::clamp(x, 0.0f, 1.0f);
+}
+
+f32 easeExponential(f32 dt, f32 tau) {
+    if (tau < 1.0e-6f) {
+        return 1.0f;
+    }
+    return 1.0f - std::exp(-dt / tau);
+}
+
 Vec3f lerpVec3(const Vec3f& a, const Vec3f& b, f32 t) {
     const f32 u = FloatUtil::clamp(t, 0.0f, 1.0f);
     return a + (b - a) * u;
@@ -675,6 +686,34 @@ OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up) {
     return cam;
 }
 
+f32 applySoftPitchDelta(f32 elev, f32 delta, f32 lo, f32 hi, f32 soft) {
+    if (delta > 0.0f) {
+        const f32 room = hi - elev;
+        if (room <= 0.0f) {
+            return elev;
+        }
+        const f32 band = soft > 1.0e-6f ? soft : 1.0e-6f;
+        return elev + std::min(delta * saturate01(room / band), room);
+    }
+    if (delta < 0.0f) {
+        const f32 room = elev - lo;
+        if (room <= 0.0f) {
+            return elev;
+        }
+        const f32 band = soft > 1.0e-6f ? soft : 1.0e-6f;
+        return elev + std::max(delta * saturate01(room / band), -room);
+    }
+    return elev;
+}
+
+f32 runPitchSettleElev(f32 elev, f32 lo, f32 quiet_seconds, f32 stick_power, f32 dt, bool enabled) {
+    if (!enabled || quiet_seconds < kRunPitchSettleQuiet || stick_power < 0.3f || elev >= lo) {
+        return elev;
+    }
+    const f32 k = easeExponential(dt, 0.45f);
+    return elev + (lo - elev) * k;
+}
+
 Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch) {
     Vec3f axis = up;
     if (axis.squared() < 1.0e-8f) {
@@ -683,12 +722,10 @@ Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch) {
     axis = unitOrDefault(axis, axis);
     Vec3f off = unitOrDefault(dir, dir) * 400.0f;
     off = rotateAround(off, axis, yaw);
-    Vec3f right = unitOrDefault(off, off).cross(axis);
-    if (right.squared() < 1.0e-8f) {
-        right = stablePerp(axis, off);
-    }
-    off = rotateAround(off, unitOrDefault(right, right), pitch);
-    return clampDirPitch(off, axis);
+    const f32 elev = signedElevation(off, axis);
+    const f32 next_elev = applySoftPitchDelta(elev, pitch, kPitchLow, kPitchHigh, kPitchSoft);
+    off = setElevation(off, axis, next_elev, off);
+    return unitOrDefault(off, off);
 }
 
 Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
@@ -697,7 +734,7 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
         return Vec3f(0.0f, 0.0f, 1.0f);
     }
     const f32 elev = signedElevation(offset, up);
-    const f32 want = FloatUtil::clamp(elev, -kPitchLimit, kPitchLimit);
+    const f32 want = FloatUtil::clamp(elev, kPitchLow, kPitchHigh);
     if (fabsf(want - elev) < 0.00001f) {
         return unitOrDefault(offset, offset);
     }
@@ -707,20 +744,20 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
 Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up) {
     const Vec3f offset = unitOrDefault(dir, dir) * 400.0f;
     const f32 elev = signedElevation(offset, up);
-    const f32 want = FloatUtil::clamp(elev, -kPitchLimit, kPitchLimit);
+    const f32 want = FloatUtil::clamp(elev, kPitchLow, kPitchHigh);
     if (fabsf(want - elev) < 0.00001f) {
         return unitOrDefault(dir, dir);
     }
     f32 next = elev;
-    if (elev > kPitchLimit) {
+    if (elev > kPitchHigh) {
         next = elev - kPitchSettleStep;
-        if (next < kPitchLimit) {
-            next = kPitchLimit;
+        if (next < kPitchHigh) {
+            next = kPitchHigh;
         }
-    } else if (elev < -kPitchLimit) {
+    } else if (elev < kPitchLow) {
         next = elev + kPitchSettleStep;
-        if (next > -kPitchLimit) {
-            next = -kPitchLimit;
+        if (next > kPitchLow) {
+            next = kPitchLow;
         }
     }
     return unitOrDefault(setElevation(offset, up, next, offset), dir);
@@ -898,6 +935,23 @@ OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bo
     }
     OrbitCam next = cam;
     next.dir = turnDir(cam.dir, up, yaw, dy);
+    next.up = up;
+    return stabilizeCamBasis(next);
+}
+
+OrbitCam applyRunPitchSettle(const OrbitCam& cam, const Vec3f& up, f32 quiet_seconds, f32 stick_power, f32 dt,
+                             bool enabled) {
+    if (!enabled || !cam.ready) {
+        return cam;
+    }
+    const Vec3f offset = unitOrDefault(cam.dir, cam.dir) * 400.0f;
+    const f32 elev = signedElevation(offset, up);
+    const f32 settled = runPitchSettleElev(elev, kPitchLow, quiet_seconds, stick_power, dt, enabled);
+    if (fabsf(settled - elev) < 1.0e-6f) {
+        return cam;
+    }
+    OrbitCam next = cam;
+    next.dir = unitOrDefault(setElevation(offset, up, settled, offset), cam.dir);
     next.up = up;
     return stabilizeCamBasis(next);
 }
