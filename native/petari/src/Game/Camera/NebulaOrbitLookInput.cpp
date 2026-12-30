@@ -15,10 +15,6 @@ constexpr f32 kDefaultLookScale = 0.4f;
 constexpr f32 kEaseAccelTau = 0.06f;
 constexpr f32 kEaseDecelTau = 0.04f;
 
-f32 saturate(f32 x) {
-    return FloatUtil::clamp(x, 0.0f, 1.0f);
-}
-
 f32 easeFollow(f32 dt, f32 tau) {
     if (tau < 1.0e-6f) {
         return 1.0f;
