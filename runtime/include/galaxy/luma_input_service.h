@@ -99,6 +99,8 @@ void set_pointer_sources(std::uint32_t bits) noexcept;
 // A mod's first-person look (input 1.4 look_mode), for the live controls at each sample: whether one is on.
 struct LookChoice {
     bool on = false;
+    // A mod's look_mode (not native orbit camera look): pointer sensors may turn the view instead of the star pointer.
+    bool mod = false;
 };
 [[nodiscard]] LookChoice look_choice() noexcept;
 // The live controls, at each sample while a look is on: the view's turn since the last sample (radians, yaw right and

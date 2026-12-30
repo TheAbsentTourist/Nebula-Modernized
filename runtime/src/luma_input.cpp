@@ -2351,7 +2351,8 @@ void set_pointer_sources(std::uint32_t bits) noexcept { g_pointer_sources.store(
 
 LookChoice look_choice() noexcept {
     LookChoice choice;
-    choice.on = g_look_on.load(std::memory_order_acquire) || g_native_orbit_look_on.load(std::memory_order_acquire);
+    choice.mod = g_look_on.load(std::memory_order_acquire);
+    choice.on = choice.mod || g_native_orbit_look_on.load(std::memory_order_acquire);
     return choice;
 }
 

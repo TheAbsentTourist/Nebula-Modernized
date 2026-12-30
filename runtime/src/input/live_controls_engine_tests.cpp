@@ -800,6 +800,34 @@ void device_motion_aims() {
 
 // A phone played by touch with its gyro pointer on: no controller, the turn moves the pointer and shows it; a finger
 // held on the picture keeps it; lifted, the turn has it at once; Recentre brings it to the middle for the gyro.
+void gyro_does_not_turn_native_orbit_look() {
+    galaxy::luma_input::native_orbit_set_look(true, 1.0f);
+    struct OrbitLookGuard {
+        ~OrbitLookGuard() { galaxy::luma_input::native_orbit_set_look(false, 1.0f); }
+    } guard;
+    auto config = default_controls_config();
+    config.tune(ControlScheme::SwitchPro).gyro_pointer = true;
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::SwitchPro;
+    pad.device_slot = 2;
+    pad.imu_live = true;
+    pad.gyro_x = 0.2f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    host.advance();
+    const LiveControlsResult result = engine.sample(frame, host);
+    check(std::fabs(result.frame_look_yaw_deg) < 0.001f && std::fabs(result.frame_look_pitch_deg) < 0.001f,
+          "native orbit look keeps pad gyro off the camera");
+    check(result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.05f,
+          "native orbit look still aims the star pointer with gyro");
+}
+
 void phone_gyro_aims() {
     const auto config = default_controls_config();
     LiveControlsEngine engine; Host host;
@@ -839,6 +867,7 @@ int main() {
         controller_idle_rest_fades_visually();
         file_select_stick_idle_clears_menu_inject_cursor();
         gyro_idle_hides_over_orbit_look();
+        gyro_does_not_turn_native_orbit_look();
         file_select_stick_keeps_pointer_after_pad_button();
         menu_controller_hides_pointer();
         menu_mouse_keeps_pointer();
