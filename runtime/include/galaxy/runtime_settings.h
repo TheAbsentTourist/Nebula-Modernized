@@ -130,6 +130,11 @@ struct OrbitCameraSettings {
     bool run_pitch_settle = true;
     OrbitFollowAssist follow_assist = OrbitFollowAssist::Classic;
     bool chase_mode = true;
+    bool zoom = true;
+    bool zoom_fov = true;
+    std::uint8_t zoom_preset = 1;  // 0 close, 1 normal, 2 far
+    bool eased_recenter = true;
+    bool fixed_takeover = true;
 
     friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
 };

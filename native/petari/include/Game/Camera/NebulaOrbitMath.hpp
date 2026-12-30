@@ -122,6 +122,7 @@ struct ViewBlendStep {
 ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to);
 
 f32 smoothstep01(f32 t);
+Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback);
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
 Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
@@ -150,7 +151,8 @@ Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t);
 Vec3f blendDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis);
 f32 stepDist(f32 now, f32 target, f32 rate);
 
-OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up);
+OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up,
+                       bool hold_distance = false);
 OrbitCam updateLockedCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up);
 OrbitCam cameraChange(const OrbitCam& cam, const Vec3f& watch, const Vec3f& up);
 OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step);

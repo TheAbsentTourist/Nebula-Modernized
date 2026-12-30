@@ -337,7 +337,29 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
+        const auto orbit_toggle = [&draft_runtime](bool OrbitCameraSettings::*field) {
+            return [&draft_runtime, field](RenderConfig&, int delta) {
+                if (delta == 0) return;
+                draft_runtime.orbit_camera.*field = !(draft_runtime.orbit_camera.*field);
+            };
+        };
         const auto& orbit = draft_runtime.orbit_camera;
+        static constexpr const char* kZoomPreset[] = {"CLOSE", "NORMAL", "FAR"};
+        rows.push_back({"ORBIT ZOOM", orbit.zoom ? std::string("ON") : std::string("OFF"),
+                        orbit_toggle(&OrbitCameraSettings::zoom)});
+        rows.push_back({"ORBIT ZOOM FOV", orbit.zoom_fov ? std::string("ON") : std::string("OFF"),
+                        orbit_toggle(&OrbitCameraSettings::zoom_fov)});
+        rows.push_back({"ORBIT ZOOM PRESET",
+                        kZoomPreset[std::min<std::size_t>(orbit.zoom_preset, 2u)],
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            draft_runtime.orbit_camera.zoom_preset = static_cast<std::uint8_t>(settings_step(
+                                draft_runtime.orbit_camera.zoom_preset, 3u, delta));
+                        }});
+        rows.push_back({"ORBIT EASED RECENTER", orbit.eased_recenter ? std::string("ON") : std::string("OFF"),
+                        orbit_toggle(&OrbitCameraSettings::eased_recenter)});
+        rows.push_back({"ORBIT FIXED TAKEOVER", orbit.fixed_takeover ? std::string("ON") : std::string("OFF"),
+                        orbit_toggle(&OrbitCameraSettings::fixed_takeover)});
         rows.push_back({"RUN PITCH SETTLE", orbit.run_pitch_settle ? std::string("ON") : std::string("OFF"),
                         [&draft_runtime](RenderConfig&, int delta) {
                             if (delta == 0) {

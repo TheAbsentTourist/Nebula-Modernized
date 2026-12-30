@@ -13,6 +13,11 @@
 #include "Game/Camera/NebulaOrbitLookInput.hpp"
 #include "Game/Camera/NebulaOrbitMath.hpp"
 #include "Game/Camera/NebulaOrbitModes.hpp"
+#include "Game/Camera/NebulaOrbitRecenter.hpp"
+#include "Game/Camera/NebulaOrbitYield.hpp"
+#include "Game/Camera/NebulaOrbitZoom.hpp"
+#include "Game/Camera/CameraParamChunk.hpp"
+#include "Game/Camera/CameraParamChunkID.hpp"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
@@ -53,6 +58,11 @@ struct Settings {
     bool run_pitch_settle = true;
     FollowAssist follow_assist = FollowAssist::Classic;
     bool chase_mode = true;
+    bool zoom = true;
+    bool zoom_fov = true;
+    ZoomPreset zoom_preset = ZoomPreset::Normal;
+    bool eased_recenter = true;
+    bool fixed_takeover = true;
 };
 
 Settings loadSettings() {
@@ -76,6 +86,12 @@ Settings loadSettings() {
         break;
     }
     s.chase_mode = NebulaHost::option(NEBULA_OPTION_ORBIT_CHASE_MODE) != 0u;
+    s.zoom = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM) != 0u;
+    s.zoom_fov = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM_FOV) != 0u;
+    const u32 preset = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM_PRESET);
+    s.zoom_preset = preset == 0u ? ZoomPreset::Close : preset >= 2u ? ZoomPreset::Far : ZoomPreset::Normal;
+    s.eased_recenter = NebulaHost::option(NEBULA_OPTION_ORBIT_EASED_RECENTER) != 0u;
+    s.fixed_takeover = NebulaHost::option(NEBULA_OPTION_ORBIT_FIXED_TAKEOVER) != 0u;
     if (s.look_scale < 0.05f) {
         s.look_scale = 0.05f;
     }
@@ -125,6 +141,16 @@ u32 sCamTick = 0;
 u32 sGravityTick = 0xffffffffu;
 LookTurnState sLookTurn{};
 f32 sLookQuietSeconds = 10.0f;
+f32 sZoomDistTo = 1050.0f;
+f32 sZoomTau = 0.38f;
+bool sZoomSeeded = false;
+RecenterEase sRecenter = recenterEaseIdle();
+YieldPersistence sYield{};
+bool sFramedTookOver = false;
+bool sGameViewThisTick = false;
+Vec3f sLastMove{};
+Vec3f sLastPlayerPos{};
+bool sLastPlayerPosValid = false;
 
 bool sampleGravityUp(MarioActor* mario, const Vec3f& pos, Vec3f* out) {
     Vec3f pull;
@@ -311,6 +337,55 @@ bool yielding() {
     return false;
 }
 
+void seedZoomFromSettings(const Settings& settings, const OrbitCam& cam, bool ready) {
+    if (sZoomSeeded && ready) {
+        return;
+    }
+    sZoomDistTo = settings.zoom ? zoomPresetDistance(settings.zoom_preset)
+                                : (cam.ready ? cam.dist : zoomPresetDistance(settings.zoom_preset));
+    sZoomTau = 0.38f;
+    sZoomSeeded = true;
+}
+
+const char* currentChunkName(CameraDirector* director) {
+    if (director == nullptr || director->mCameraManGame == nullptr) {
+        return "";
+    }
+    CameraParamChunk* const chunk = director->mCameraManGame->mChunk;
+    if (chunk == nullptr || chunk->mParamChunkID == nullptr) {
+        return "";
+    }
+    const char* const name = chunk->mParamChunkID->mName;
+    return name != nullptr ? name : "";
+}
+
+bool cameraZoomedIn(CameraDirector* director) {
+    if (director == nullptr || director->mCameraManGame == nullptr) {
+        return false;
+    }
+    return director->mCameraManGame->mZoomedIn;
+}
+
+bool wantsCameraControl(bool middle_pressed, f32 look_yaw, f32 look_pitch, s32 wheel) {
+    if (middle_pressed || wheel != 0) {
+        return true;
+    }
+    return std::fabs(look_yaw) >= kLookIdle || std::fabs(look_pitch) >= kLookIdle;
+}
+
+YieldPlace activeYieldPlace(CameraDirector* director, const Settings& settings, bool wants_control, bool player_looked) {
+    YieldQuery query{};
+    query.place = yieldPlaceForCameraKind(currentCameraType(director));
+    query.zoomed_in = cameraZoomedIn(director);
+    query.on_ground = MR::isOnGroundPlayer();
+    query.player_looked = player_looked;
+    query.wants_control = wants_control;
+    query.fixed_takeover = settings.fixed_takeover;
+    query.zone_name = MR::getCurrentPlacementZoneName();
+    query.chunk_name = currentChunkName(director);
+    return yieldPlaceWithPersistence(&sYield, query);
+}
+
 bool blueStarPullActive() {
     if (!hasPlayer()) {
         return false;
@@ -319,12 +394,26 @@ bool blueStarPullActive() {
                                     MR::isOnGameEventFlagOffAstroDomeGuidance(), MR::isSystemTalking());
 }
 
-bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
+bool gameViewActive(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director, const Settings& settings,
+                    bool wants_control, bool player_looked) {
     if (orbitYieldsToNativeView(hasPlayer(), cameraPointerMenu(host), yielding(),
                                 director != nullptr && director->isEventCameraActive(), currentCameraType(director))) {
         return true;
     }
-    return blueStarPullActive();
+    if (blueStarPullActive()) {
+        return true;
+    }
+    const YieldPlace place = activeYieldPlace(director, settings, wants_control, player_looked);
+    if (!orbitPeekGameView(sYield, place, settings.fixed_takeover)) {
+        return false;
+    }
+    if (place == YieldPlace::None) {
+        return false;
+    }
+    if (player_looked || (place == YieldPlace::Fixed && sYield.fixed_taken)) {
+        return false;
+    }
+    return true;
 }
 
 bool cutsToNativeInterpolator(const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
@@ -540,6 +629,10 @@ void releaseCamera() {
     sSavedPlayCamValid = false;
     sLookTurn = LookTurnState{};
     sLookQuietSeconds = 10.0f;
+    sZoomSeeded = false;
+    sRecenter = recenterEaseIdle();
+    sYield = YieldPersistence{};
+    sFramedTookOver = false;
 }
 
 void applyBlendedView(const Pose& p, f32 fov) {
@@ -600,6 +693,30 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
     (void)director;
 }
 
+void beginRecenter(MarioActor* mario, const Settings& settings) {
+    Vec3f front{};
+    if (mario != nullptr) {
+        mario->getFrontVec(&front);
+    }
+    const Vec3f up = sCam.up;
+    Vec3f heading = front;
+    if (up.squared() > 1.0e-8f) {
+        heading = heading - up * heading.dot(up);
+    }
+    if (heading.squared() < 1.0e-8f) {
+        heading = sCam.dir;
+    }
+    heading.normalize();
+    const f32 pitch = presetPitchDegrees(sZoomDistTo) * (kPi / 180.0f);
+    if (settings.eased_recenter) {
+        sRecenter = recenterEaseBegin(heading, pitch, kRecenterEaseSeconds);
+        sResetting = false;
+    } else {
+        sRecenter = recenterEaseIdle();
+        sResetting = true;
+    }
+}
+
 f32 playerStickPower() {
     if (!hasPlayer()) {
         return 0.0f;
@@ -621,6 +738,14 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const bool middle_pressed = mouse_middle && !sMouseMiddleWas;
     sMouseMiddleWas = mouse_middle;
 
+    if (settings.zoom && !menuActive()) {
+        const s32 wheel = NebulaHost::pointerWheel();
+        if (wheel != 0) {
+            sZoomDistTo = zoomWheelDistance(sZoomDistTo, static_cast< f32 >(wheel) / 120.0f);
+            sZoomTau = 0.10f;
+        }
+    }
+
     // look.on is "look is holding", not "orbit view should show". Dropping the
     // native eye here camera-cuts interpolation and resets wall pull.
     const f32 raw_yaw = look.on ? look.yaw : 0.0f;
@@ -631,7 +756,7 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const f32 look_pitch = processed.pitch;
     sMode = modeStep(sMode, mouse_right, look_yaw, look_pitch, settings.pointer_gain);
     if (middle_pressed) {
-        sResetting = true;
+        beginRecenter(MarioAccess::getPlayerActor(), settings);
     }
     const LookDelta turned = orbitLook(sMode, look_yaw, look_pitch);
     const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
@@ -643,8 +768,25 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
 
     const Vec3f up = sCam.up;
     CameraPoseParam* const pose = currentPose(director);
-    if (sResetting && pose != nullptr) {
-        const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
+    if (sRecenter.active) {
+        const RecenterEaseStep stepped = recenterEaseStep(sRecenter, sCam.dir, up);
+        sRecenter = stepped.ease;
+        OrbitCam next = sCam;
+        next.dir = stepped.dir;
+        sCam = stabilizeCamBasis(next);
+    } else if (sResetting && pose != nullptr) {
+        Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
+        if (MarioActor* const mario = MarioAccess::getPlayerActor(); mario != nullptr) {
+            Vec3f front{};
+            mario->getFrontVec(&front);
+            if (up.squared() > 1.0e-8f) {
+                front = front - up * front.dot(up);
+            }
+            if (front.squared() > 1.0e-8f) {
+                front.normalize();
+                target = dirFromHeadingPitch(front, up, presetPitchDegrees(sZoomDistTo) * (kPi / 180.0f));
+            }
+        }
         sCam = resetStepDir(sCam, target, kResetDirStep);
         if (resetDoneDir(sCam, target)) {
             sResetting = false;
@@ -671,8 +813,32 @@ Settings update(CameraDirector* director) {
         return settings;
     }
 
-    const bool game_view = gameViewActive(host, director);
+    const galaxy::orbit_camera::OrbitGameLook look_probe = galaxy::orbit_camera::orbit_game_look();
+    const bool mouse_middle = (host.mouse_buttons & 4u) != 0u;
+    const bool middle_pressed = mouse_middle && !sMouseMiddleWas;
+    const f32 probe_yaw = look_probe.on ? look_probe.yaw : 0.0f;
+    const f32 probe_pitch = look_probe.on ? look_probe.pitch : 0.0f;
+    const bool wants_control = wantsCameraControl(middle_pressed, probe_yaw, probe_pitch, 0);
+    if (wants_control) {
+        sFramedTookOver = true;
+    }
+    const bool game_view = gameViewActive(host, director, settings, wants_control, sFramedTookOver);
+    sGameViewThisTick = game_view;
     const bool input_active = !game_view;
+
+    if (hasPlayer()) {
+        MarioActor* const mario = MarioAccess::getPlayerActor();
+        if (mario != nullptr) {
+            const Vec3f pos = mario->mPosition;
+            if (sLastPlayerPosValid) {
+                sLastMove = pos - sLastPlayerPos;
+            } else {
+                sLastMove.zero();
+            }
+            sLastPlayerPos = pos;
+            sLastPlayerPosValid = true;
+        }
+    }
 
     if (game_view) {
         const bool menu_now = pointerMenuContext(host);
@@ -700,6 +866,7 @@ Settings update(CameraDirector* director) {
         sMenuWas = false;
         sMenuClick = menuClickStart();
         sMenuLeftWas = false;
+        sFramedTookOver = false;
         if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
             const Pose from = displayedOr(gameViewPose(pose));
             const bool same_area =
@@ -724,6 +891,7 @@ Settings update(CameraDirector* director) {
 
     const char* const camera_kind = currentCameraType(director);
     if (sLastCameraKind[0] != '\0' && std::strcmp(camera_kind, sLastCameraKind) != 0) {
+        sFramedTookOver = false;
         if (CameraPoseParam* const pose = currentPose(director); pose != nullptr) {
             onCameraChange(director, pose);
         }
@@ -748,6 +916,12 @@ void init() {
     sGravityTick = 0xffffffffu;
     sFollow = followStateStart();
     sLastCameraKind[0] = '\0';
+    sZoomSeeded = false;
+    sZoomDistTo = zoomPresetDistance(ZoomPreset::Normal);
+    sRecenter = recenterEaseIdle();
+    sYield = YieldPersistence{};
+    sFramedTookOver = false;
+    sGameViewThisTick = false;
 }
 
 bool enabled() {
@@ -779,7 +953,7 @@ void afterCalcPose(CameraDirector* director) {
     }
 
     const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
-    const bool game_view = gameViewActive(host, director);
+    const bool game_view = sGameViewThisTick;
 
     if (game_view) {
         const Pose target = gameViewPose(pose);
@@ -787,11 +961,14 @@ void afterCalcPose(CameraDirector* director) {
             sLastGameViewTargetValid && watchTeleported(sLastGameViewTarget.at, target.at);
         const bool demo_cut = MR::isDemoActive();
         const bool cut_native = cutsToNativeInterpolator(host, director);
-        if ((watch_teleport || demo_cut || cut_native) && (sLastDisplayedValid || sBlend.active || sHolding)) {
+        const bool vanilla_cut =
+            vanillaCameraCut(sLastGameViewTarget, target, sLastMove, sLastGameViewTargetValid);
+        if ((watch_teleport || demo_cut || cut_native || vanilla_cut) &&
+            (sLastDisplayedValid || sBlend.active || sHolding)) {
             sBlend = viewBlendIdle();
             releaseView();
             sLastDisplayedValid = false;
-        } else if (!cut_native && !sBlend.active && sLastDisplayedValid) {
+        } else if (!cut_native && !vanilla_cut && !sBlend.active && sLastDisplayedValid) {
             const f32 target_jump =
                 sLastGameViewTargetValid ? (target.eye - sLastGameViewTarget.eye).length() : 0.0f;
             if (target_jump > 80.0f) {
@@ -824,18 +1001,28 @@ void afterCalcPose(CameraDirector* director) {
         sGravityTick = 0xffffffffu;
     }
     const Vec3f gravity_target = gravityUp();
+    seedZoomFromSettings(settings, sCam, sCam.ready);
     if (!sCam.ready) {
         const DirAndDist pair = dirFromEye(pose->mWatchPos, pose->mPos);
         sCam.dir = pair.dir;
-        sCam.dist = pair.dist;
+        sCam.dist = settings.zoom ? sZoomDistTo : pair.dist;
         sCam.up = gravity_target;
         sCam.watch = pose->mWatchPos;
     }
     sCam = smoothCamUp(sCam, gravity_target, sCam.dir, &sGravity);
     const Vec3f up = sCam.up;
-    sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
+    sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up, settings.zoom);
+    if (settings.zoom) {
+        sCam.dist = smoothZoomDistance(sCam.dist, sZoomDistTo, sZoomTau);
+        sZoomTau = sZoomTau + (0.10f - sZoomTau) * (1.0f - std::exp(-kCamStepDt / 0.8f));
+    }
     Pose orbit_pose = poseFromOrbitCam(sCam);
-    orbit_pose.fov = fov;
+    if (settings.zoom && settings.zoom_fov) {
+        orbit_pose.fov = kBaseFov + presetFovDelta(sCam.dist);
+    } else {
+        orbit_pose.fov = fov;
+    }
+    fov = orbit_pose.fov > 1.0f ? orbit_pose.fov : fov;
 
     if (sBlend.active) {
         const Vec3f shown_eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
