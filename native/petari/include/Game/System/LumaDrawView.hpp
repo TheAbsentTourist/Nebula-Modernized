@@ -30,7 +30,7 @@ namespace luma {
             // game's camera's own), so everything placed by the camera's watch point (sound emitters, the ocean ring,
             // a mod's read of the camera) follows the main camera as the view does.
             const Vec3f* mainWatchPos();
-            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY);
+            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY, f32 near_z = 0.0f);
             void nativeClearMainEye();
             bool nativeHoldsMain();
             bool modHoldsMain();

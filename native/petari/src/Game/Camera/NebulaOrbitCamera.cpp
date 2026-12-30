@@ -585,11 +585,14 @@ void applyPlayerBodyVisibility(bool hide_body) {
     }
 }
 
-Vec3f collideArm(const Vec3f& watch, const Vec3f& eye, const Vec3f& up, f32 fov, bool use_collision) {
+NebulaOrbitArm::ArmCollideResult collideArm(const Vec3f& watch, const Vec3f& eye, const Vec3f& up, f32 fov, bool use_collision) {
+    NebulaOrbitArm::ArmCollideResult passthrough{};
+    passthrough.eye = eye;
+    passthrough.near_z = NebulaOrbitArm::kNearPlane;
     const Vec3f delta = eye - watch;
     const f32 clear = delta.length();
     if (clear < 1.0e-6f) {
-        return eye;
+        return passthrough;
     }
     NebulaOrbitArm::ArmOptions options{};
     options.collision = use_collision;
@@ -606,7 +609,7 @@ Vec3f collideArm(const Vec3f& watch, const Vec3f& eye, const Vec3f& up, f32 fov,
         NebulaOrbitArm::armCollide(sArm, map, playerFrameForArm(up), &pivot, arm_dir, pitch, clear, fov, options,
                                    NebulaOrbit::kCamStepDt);
     applyPlayerBodyVisibility(solved.hide_player_body);
-    return solved.eye;
+    return solved;
 }
 
 void releaseView() {
@@ -635,12 +638,12 @@ void releaseCamera() {
     sFramedTookOver = false;
 }
 
-void applyBlendedView(const Pose& p, f32 fov) {
+void applyBlendedView(const Pose& p, f32 fov, f32 near_z) {
     if ((p.at - p.eye).length() < 1.0f) {
         return;
     }
     const f32 use_fov = p.fov > 1.0f ? p.fov : fov;
-    luma::draw::view::nativeSetMainEye(p.eye, p.at, p.up, use_fov);
+    luma::draw::view::nativeSetMainEye(p.eye, p.at, p.up, use_fov, near_z);
     sHolding = true;
     sLastDisplayed = p;
     sLastFov = use_fov;
@@ -981,7 +984,7 @@ void afterCalcPose(CameraDirector* director) {
         if (sBlend.active) {
             const ViewBlendStep stepped = viewBlendStep(sBlend, target);
             sBlend = stepped.blend;
-            applyBlendedView(stepped.pose, fov);
+            applyBlendedView(stepped.pose, fov, 0.0f);
             return;
         }
         releaseView();
@@ -1025,16 +1028,19 @@ void afterCalcPose(CameraDirector* director) {
     fov = orbit_pose.fov > 1.0f ? orbit_pose.fov : fov;
 
     if (sBlend.active) {
-        const Vec3f shown_eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
+        const NebulaOrbitArm::ArmCollideResult arm =
+            collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
         Pose shown = orbit_pose;
-        shown.eye = shown_eye;
+        shown.eye = arm.eye;
         const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
         sBlend = stepped.blend;
-        applyBlendedView(stepped.pose, fov);
+        applyBlendedView(stepped.pose, fov, settings.collision ? arm.near_z : 0.0f);
         return;
     }
 
-    const Vec3f eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
+    const NebulaOrbitArm::ArmCollideResult arm =
+        collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
+    const Vec3f eye = arm.eye;
     Vec3f pic = orbit_pose.up;
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
@@ -1043,7 +1049,7 @@ void afterCalcPose(CameraDirector* director) {
     const Vec3f prev_pic = sLastDisplayedValid ? sLastDisplayed.up : sCam.pic_up;
     pic = displayPictureUp(look, pic, prev_pic, sCam.right);
     orbit_pose.eye = eye;
-    luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov);
+    luma::draw::view::nativeSetMainEye(eye, sCam.watch, pic, fov, settings.collision ? arm.near_z : 0.0f);
     sHolding = true;
     sCam.ready = true;
     sLastDisplayed = Pose{eye, sCam.watch, pic, fov};
