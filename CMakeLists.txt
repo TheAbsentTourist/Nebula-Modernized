@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Nebula VERSION 2.0.2 LANGUAGES C CXX)
+project(Nebula VERSION 2.1.0 LANGUAGES C CXX)
 # What the host computes for the game (a stick's position above all) is the same bits on every CPU: no multiply and
 # add is fused into one rounding. Clang fuses them by default on CPUs with a fused multiply-add (arm64, and x86-64 at
 # AVX2): a tablet's stick then differed from a computer's by one ulp, and its replay from the computer's (N-1064). The
@@ -131,6 +131,9 @@ endif()
 # is a library of its own with both (galaxy_picture_codecs).
 function(galaxy_host_options target)
     if(MSVC)
+        # A source file's name in the program (__FILE__) starts at the repository: no build machine's folders in what players get.
+        file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" source_folder)
+        target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/d1trimfile:${source_folder}>")
         target_compile_options(${target} PRIVATE /GS /guard:cf /GR- /Oi $<$<CXX_COMPILER_ID:MSVC>:/favor:INTEL64>)
     endif()
 endfunction()
@@ -211,7 +214,6 @@ add_library(galaxy_native_host STATIC
     runtime/src/hidden_start.cpp
     runtime/src/whole_lines.cpp
     runtime/src/input/host_input.cpp
-    runtime/src/input/title_start_chord.cpp
     runtime/src/input/controls_engine.cpp
     runtime/src/input/live_controls_engine.cpp
     runtime/src/input/co_star.cpp
@@ -253,6 +255,7 @@ add_library(galaxy_native_host STATIC
     runtime/src/texture_categories.cpp
     runtime/src/dolphin_pack.cpp
     runtime/src/mod_import.cpp
+    runtime/src/mod_fetch.cpp
     runtime/src/vendor_download.cpp
     runtime/src/connectivity.cpp
     runtime/src/diag_report.cpp
@@ -261,7 +264,6 @@ add_library(galaxy_native_host STATIC
     runtime/src/crash_report.cpp
     runtime/src/discord_presence.cpp
     runtime/src/controller_hid.cpp
-    runtime/src/dsu_client.cpp
     runtime/src/switch2_ble_win.cpp
     runtime/src/wiimote_hid.cpp
     runtime/src/wiimote_link_win32.cpp
@@ -275,6 +277,7 @@ target_link_libraries(galaxy_native_host
         galaxy_runtime_abi
         galaxy_asset_store
         galaxy_runtime_settings
+        galaxy_retro
         galaxy_native_input
         galaxy_audio_mixer
         galaxy_atomic_file
@@ -290,7 +293,6 @@ target_link_libraries(galaxy_native_host
         setupapi
         cfgmgr32
         xinput9_1_0
-        ws2_32
 )
 galaxy_host_options(galaxy_native_host)
 # The host's diagnostics report modes (diag_report.h).
@@ -502,6 +504,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_access_page.cpp
     runtime/src/ui/settings_general_page.cpp
+    runtime/src/ui/settings_retro_page.cpp
     runtime/src/ui/settings_audio_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
     runtime/src/ui/setting_previews.cpp
@@ -525,6 +528,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_transaction.cpp
     runtime/src/render/vblank_clock_win32.cpp
     runtime/src/render/renderer_d3d12.cpp
+    runtime/src/render/renderer_d3d12_display.cpp
     runtime/src/render/renderer_common.cpp
     runtime/src/render/screenshot.cpp
     runtime/src/render/gpu_upload_ring.cpp
@@ -549,6 +553,8 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/render/mod_shader_build.cpp
     runtime/src/render/mod_shader_compile_d3d12.cpp
     runtime/src/render/mod_post.cpp
+    runtime/src/render/display_outputs.cpp
+    runtime/src/render/display_backend_win32.cpp
     runtime/src/render/xr/xr_bridge.cpp
     runtime/src/render/mod_post_d3d12.cpp
     runtime/src/render/post_process.cpp
@@ -580,6 +586,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/render/affine.cpp
     runtime/src/render/core/compose_plan.cpp
     runtime/src/render/core/draw_walker.cpp
+    runtime/src/render/core/display_walk.cpp
     runtime/src/render/core/pairing.cpp
     runtime/src/render/core/pipelines.cpp
     runtime/src/render/core/program_table.cpp
@@ -590,6 +597,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/pacing.cpp
     runtime/src/pacing_recorder.cpp
 )
+target_compile_definitions(galaxy_render PRIVATE NEBULA_DISPLAY_BACKEND=1)
 target_include_directories(galaxy_render PUBLIC runtime/src)
 target_include_directories(galaxy_render PRIVATE "${galaxy_utility_shader_dir}" runtime/src/render)
 # AMD FSR 3 (cmake/fidelityfx.cmake).
@@ -648,7 +656,7 @@ if(WIN32)
     enable_language(RC)
 endif()
 include(cmake/nebula_file_details.cmake)
-nebula_file_details(Nebula Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
+nebula_file_details(Nebula Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
 target_sources(Nebula PRIVATE ${galaxy_programs_dxil})
 target_include_directories(Nebula PRIVATE native/include runtime/include)
 target_compile_definitions(Nebula PRIVATE NEBULA_HOST_RENDERER=1 NEBULA_HOST_D3D12=1 _CRT_SECURE_NO_WARNINGS)
@@ -673,24 +681,15 @@ if(NEBULA_TEST_TOOLS)
     add_compile_definitions(NEBULA_TEST_TOOLS=1)
 endif()
 set(nebula_host_ipo_effective OFF)
-function(nebula_set_host_release_ipo)
-    if(NOT nebula_host_ipo_effective)
-        return()
-    endif()
-    foreach(target IN LISTS ARGN)
-        if(TARGET ${target})
-            set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
-        endif()
-    endforeach()
-endfunction()
 if(NEBULA_HOST_IPO AND NOT NEBULA_COVERAGE)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT nebula_host_ipo_supported OUTPUT nebula_host_ipo_error LANGUAGES CXX)
     if(nebula_host_ipo_supported)
+        foreach(target galaxy_native_host galaxy_render galaxy_picture_codecs galaxy_native_input galaxy_host_pointer_events
+                galaxy_runtime_settings galaxy_atomic_file galaxy_audio_mixer galaxy_mii_formats)
+            set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+        endforeach()
         set(nebula_host_ipo_effective ON)
-        nebula_set_host_release_ipo(
-            galaxy_native_host galaxy_render galaxy_picture_codecs galaxy_native_input galaxy_host_pointer_events
-            galaxy_runtime_settings galaxy_atomic_file galaxy_audio_mixer galaxy_mii_formats galaxy_asset_store Nebula)
     else()
         message(STATUS "Host IPO unavailable: ${nebula_host_ipo_error}")
     endif()
@@ -726,7 +725,6 @@ target_compile_features(galaxy_water PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(galaxy_water PRIVATE /W4 ${NEBULA_WARNINGS_AS_ERRORS} /permissive- /EHsc)
 endif()
-nebula_set_host_release_ipo(galaxy_water)
 # Its tests: T1 (Beach Bowl's rim), T4 (the player zone), T15 (IceStep), T17 (the stagger), T18 (R1), NFLD golden
 # parity with the cook, the compute plan's invariants, the TLAS snap and the ring BLAS slots, each with its planted
 # fault refused.
@@ -765,7 +763,7 @@ add_library(galaxy_mod_reload_test_mod MODULE ${rt}/mod_reload_test_mod.cpp)
 galaxy_test(galaxy_mod_reload_tests SOURCES ${rt}/mod_reload_tests.cpp LIBS galaxy_native_host)
 target_compile_definitions(galaxy_mod_reload_tests PRIVATE TEST_MOD_LIBRARY="$<TARGET_FILE:galaxy_mod_reload_test_mod>")
 add_dependencies(galaxy_mod_reload_tests galaxy_mod_reload_test_mod)
-galaxy_test(galaxy_live_controls_engine_tests SOURCES ${rt}/input/live_controls_engine_tests.cpp ${rt}/live_controls_engine_test_stubs.cpp LIBS galaxy_native_host)
+galaxy_test(galaxy_live_controls_engine_tests SOURCES ${rt}/input/live_controls_engine_tests.cpp LIBS galaxy_native_host)
 galaxy_test(galaxy_input_hotplug_tests SOURCES ${rt}/input/input_hotplug_tests.cpp LIBS galaxy_native_host)
 # A controller's feel settings: read, written, held to their ranges, stepped by the page, the trigger threshold its own.
 galaxy_test(galaxy_stick_feel_tests SOURCES ${rt}/input/stick_feel_tests.cpp LIBS galaxy_native_host)
@@ -806,7 +804,7 @@ if(MSVC)
 endif()
 galaxy_test(galaxy_setup_helpers_tests SOURCES installer/native/setup_helpers_tests.cpp installer/native/common.cpp
     installer/native/archive.cpp LIBS nebula_setup_test_miniz bcrypt shell32 ole32 advapi32 winhttp)
-target_include_directories(galaxy_setup_helpers_tests PRIVATE installer/native "${setup_test_gen}")
+target_include_directories(galaxy_setup_helpers_tests PRIVATE installer/native runtime/include "${setup_test_gen}")
 target_compile_definitions(galaxy_setup_helpers_tests PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_compile_options(galaxy_setup_helpers_tests PRIVATE /utf-8 /Zc:__cplusplus)
 # Setup's engine, installing, updating, restoring and uninstalling on throwaway folders (D-02, D-03): three programs, each with a package of
@@ -882,7 +880,7 @@ inline constexpr long long kRoomNeeded = @setup_room@;
             target_compile_options(${setup_program} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /EHsc)
             add_dependencies(galaxy_setup_engine_tests ${setup_program})
         endif()
-        target_include_directories(${setup_program} PRIVATE "${setup_gen}" installer/native)
+        target_include_directories(${setup_program} PRIVATE "${setup_gen}" installer/native runtime/include)
         target_compile_definitions(${setup_program} PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
         target_compile_options(${setup_program} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>)
     endforeach()
@@ -899,12 +897,9 @@ endif()
 galaxy_test(galaxy_inflate_chunk_tests SOURCES ${rt}/inflate_chunk_tests.cpp LIBS nebula_zinflate)
 # The settings menu's view per page: the same rows on every ask, and an ask's time (P-088).
 galaxy_test(galaxy_native_settings_view_tests SOURCES ${rt}/ui/native_settings_view_tests.cpp LIBS galaxy_render)
-galaxy_test(galaxy_native_settings_inspector_preview_tests SOURCES ${rt}/ui/native_settings_inspector_preview_tests.cpp
-            LIBS galaxy_render)
-galaxy_test(galaxy_nebula_settings_inspector_predicate_tests SOURCES ${rt}/ui/nebula_settings_inspector_predicate_tests.cpp)
-galaxy_test(galaxy_native_settings_inspector_status_tests SOURCES ${rt}/ui/native_settings_inspector_status_tests.cpp
-            LIBS galaxy_render)# Ray tracing turned on without its denoiser's plug-in: the question, the download from a server of the test's, the restart.
-galaxy_test(galaxy_native_settings_denoiser_tests SOURCES ${rt}/ui/native_settings_denoiser_tests.cpp LIBS galaxy_render)# The MODS page with Dev Mode's toolkit: its row, the mod it stands in for, and its page without REMOVE or BLOCK.
+# Ray tracing turned on without its denoiser's plug-in: the question, the download from a server of the test's, the restart.
+galaxy_test(galaxy_native_settings_denoiser_tests SOURCES ${rt}/ui/native_settings_denoiser_tests.cpp LIBS galaxy_render)
+# The MODS page with Dev Mode's toolkit: its row, the mod it stands in for, and its page without REMOVE or BLOCK.
 # The menu steps a mod UI test is written in (tools/lumacore/luma_test.py), on real mods in a folder of its own.
 galaxy_test(galaxy_menu_steps_tests SOURCES ${rt}/ui/menu_steps_tests.cpp LIBS galaxy_render)
 target_compile_definitions(galaxy_menu_steps_tests PRIVATE MODS_TESTS_DIR="${galaxy_root}/tests/mods"
@@ -1085,6 +1080,7 @@ runtime/src/render/host_window_win32.cpp
     runtime/src/ui/settings_display_page.cpp
     runtime/src/ui/settings_access_page.cpp
     runtime/src/ui/settings_general_page.cpp
+    runtime/src/ui/settings_retro_page.cpp
     runtime/src/ui/settings_audio_page.cpp
     runtime/src/ui/settings_graphics_page.cpp
     runtime/src/ui/setting_previews.cpp
@@ -1129,6 +1125,7 @@ runtime/src/render/host_window_win32.cpp
         runtime/src/render/affine.cpp
         runtime/src/render/core/compose_plan.cpp
         runtime/src/render/core/draw_walker.cpp
+        runtime/src/render/core/display_walk.cpp
         runtime/src/render/core/pairing.cpp
         runtime/src/render/core/pipelines.cpp
         runtime/src/render/core/program_table.cpp
@@ -1159,11 +1156,13 @@ runtime/src/render/host_window_win32.cpp
         runtime/src/render/mod_shader_build.cpp
         runtime/src/render/vk/mod_shader_compile_vk.cpp
         runtime/src/render/mod_post.cpp
+        runtime/src/render/display_outputs.cpp
         runtime/src/render/xr/xr_bridge.cpp
         runtime/src/render/vk/mod_post_vk.cpp
         runtime/src/render/vk/mod_shader_present_vk.cpp
         runtime/src/render/vk/shader_compile_vk.cpp
         runtime/src/render/vk/compile_journal.cpp
+        runtime/src/render/vk/display_vk.cpp
         runtime/src/render/vk/renderer_vk.cpp
         runtime/src/render/present_slots.cpp
         runtime/src/render/vk/renderer_vk_frame.cpp
@@ -1182,7 +1181,7 @@ runtime/src/render/host_window_win32.cpp
         runtime/src/render/vk/surface_win32.cpp)
     target_include_directories(galaxy_render_vk PUBLIC runtime/include)
     target_include_directories(galaxy_render_vk PUBLIC runtime/src)
-    target_include_directories(galaxy_render_vk PRIVATE "${galaxy_utility_spirv_dir}" "${galaxy_post_dir}")
+    target_include_directories(galaxy_render_vk PRIVATE "${galaxy_utility_spirv_dir}")
     target_include_directories(galaxy_render_vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/smaa"
         "${CMAKE_CURRENT_SOURCE_DIR}/native/include")
     target_compile_features(galaxy_render_vk PUBLIC cxx_std_20)
@@ -1209,10 +1208,14 @@ runtime/src/render/host_window_win32.cpp
     endif()
     if(WIN32)
         target_link_libraries(galaxy_render_vk PRIVATE mfplat mfreadwrite mfuuid d3d11 dwmapi)
+        # svc.display's windows (display_outputs.cpp has the empty backend where there are none).
+        target_sources(galaxy_render_vk PRIVATE runtime/src/render/display_backend_win32.cpp
+            runtime/src/render/vk/display_window_win32.cpp)
+        target_compile_definitions(galaxy_render_vk PRIVATE NEBULA_DISPLAY_BACKEND=1)
     endif()
 
     add_executable(NebulaVk native/host/host_main.cpp runtime/src/frame_phase.cpp)
-    nebula_file_details(NebulaVk Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
+    nebula_file_details(NebulaVk Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
     target_sources(NebulaVk PRIVATE ${galaxy_programs_spirv})
     target_include_directories(NebulaVk PRIVATE native/include runtime/include)
     target_compile_definitions(NebulaVk PRIVATE NEBULA_HOST_RENDERER=1 _CRT_SECURE_NO_WARNINGS)
@@ -1251,7 +1254,7 @@ if(NEBULA_D3D11)
     file(GLOB galaxy_render_d3d11_backend CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/render/d3d11/*.cpp")
     add_library(galaxy_render_d3d11 STATIC
         runtime/src/render/render_api.cpp
-    runtime/src/render/video_memory_snapshot.cpp
+        runtime/src/render/video_memory_snapshot.cpp
         runtime/src/render/render_config.cpp
         runtime/src/render/device_memory.cpp
         runtime/src/render/renderer_choice.cpp
@@ -1269,25 +1272,26 @@ if(NEBULA_D3D11)
         runtime/src/ui/settings_display_page.cpp
         runtime/src/ui/settings_access_page.cpp
         runtime/src/ui/settings_general_page.cpp
-    runtime/src/ui/settings_audio_page.cpp
+        runtime/src/ui/settings_retro_page.cpp
+        runtime/src/ui/settings_audio_page.cpp
         runtime/src/ui/settings_graphics_page.cpp
-    runtime/src/ui/setting_previews.cpp
-    runtime/src/ui/preview_recording_presence.cpp
-    runtime/src/ui/preview_recorder.cpp
-    runtime/src/ui/preview_recorder_menu.cpp
-    runtime/src/ui/first_boot_menu.cpp
-    runtime/src/progress_eta.cpp
-    runtime/src/progress_eta_tracks.cpp
-    runtime/src/nebula_first_boot.cpp
-    runtime/src/nebula_first_boot_host.cpp
-    runtime/src/nebula_cutscene_upscale.cpp
-    runtime/src/nebula_cutscene_upscale_gpu.cpp
-    "${galaxy_cutscene_upscale_cs_header}"
-    runtime/src/nebula_cutscene_upscale_settings.cpp
-    runtime/src/ui/preview_input_recorder_menu.cpp
-    runtime/src/preview_recorder_run.cpp
-    runtime/src/preview_input_rec_run.cpp
-    runtime/src/preview_scene_pose.cpp
+        runtime/src/ui/setting_previews.cpp
+        runtime/src/ui/preview_recording_presence.cpp
+        runtime/src/ui/preview_recorder.cpp
+        runtime/src/ui/preview_recorder_menu.cpp
+        runtime/src/ui/first_boot_menu.cpp
+        runtime/src/progress_eta.cpp
+        runtime/src/progress_eta_tracks.cpp
+        runtime/src/nebula_first_boot.cpp
+        runtime/src/nebula_first_boot_host.cpp
+        runtime/src/nebula_cutscene_upscale.cpp
+        runtime/src/nebula_cutscene_upscale_gpu.cpp
+        "${galaxy_cutscene_upscale_cs_header}"
+        runtime/src/nebula_cutscene_upscale_settings.cpp
+        runtime/src/ui/preview_input_recorder_menu.cpp
+        runtime/src/preview_recorder_run.cpp
+        runtime/src/preview_input_rec_run.cpp
+        runtime/src/preview_scene_pose.cpp
         runtime/src/ui/settings_save_model.cpp
         runtime/src/ui/settings_transaction.cpp
         runtime/src/ui/launcher.cpp
@@ -1315,6 +1319,7 @@ if(NEBULA_D3D11)
         runtime/src/render/affine.cpp
         runtime/src/render/core/compose_plan.cpp
         runtime/src/render/core/draw_walker.cpp
+        runtime/src/render/core/display_walk.cpp
         runtime/src/render/core/pairing.cpp
         runtime/src/render/core/pipelines.cpp
         runtime/src/render/core/program_table.cpp
@@ -1337,6 +1342,8 @@ if(NEBULA_D3D11)
         runtime/src/render/mod_shaders.cpp
         runtime/src/render/mod_shader_build.cpp
         runtime/src/render/mod_post.cpp
+        runtime/src/render/display_outputs.cpp
+        runtime/src/render/display_backend_win32.cpp
         runtime/src/render/xr/xr_bridge.cpp
         ${galaxy_render_d3d11_backend}
         "${galaxy_utility_sm50_dir}/utility_shaders_dxbc.h"
@@ -1351,6 +1358,7 @@ if(NEBULA_D3D11)
     target_include_directories(galaxy_render_d3d11 SYSTEM PRIVATE third_party/xess/include "${GALAXY_STREAMLINE_SDK}/include")
     target_compile_features(galaxy_render_d3d11 PUBLIC cxx_std_20)
     target_compile_definitions(galaxy_render_d3d11 PUBLIC NEBULA_GPU_D3D11=1)
+    target_compile_definitions(galaxy_render_d3d11 PRIVATE NEBULA_DISPLAY_BACKEND=1)
     target_link_libraries(galaxy_render_d3d11 PRIVATE nebula_vulkan_headers)
     target_include_directories(galaxy_render_d3d11 SYSTEM PRIVATE third_party/openxr/include)
     target_link_libraries(galaxy_render_d3d11 PRIVATE galaxy_picture_codecs)
@@ -1373,7 +1381,7 @@ if(NEBULA_D3D11)
     endif()
 
     add_executable(NebulaD11 native/host/host_main.cpp runtime/src/frame_phase.cpp)
-    nebula_file_details(NebulaD11 Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
+    nebula_file_details(NebulaD11 Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
     target_sources(NebulaD11 PRIVATE ${galaxy_programs_dxbc})
     target_include_directories(NebulaD11 PRIVATE native/include runtime/include)
     target_compile_definitions(NebulaD11 PRIVATE NEBULA_HOST_RENDERER=1 _CRT_SECURE_NO_WARNINGS)
@@ -1395,6 +1403,14 @@ if(NEBULA_D3D11)
     # The constants watch (P-332): a wrong binding prints its line, the right ones nothing.
     galaxy_test(galaxy_d3d11_constants_watch_tests SOURCES runtime/src/render/d3d11_constants_watch_tests.cpp
         LIBS galaxy_render_d3d11 d3dcompiler)
+endif()
+
+# RetroAchievements' sign-in on a phone: its page in node, its QR codes read back, and the HTTPS client of Linux and Android against
+# servers with wrong certificates, all on this computer.
+if(WIN32 AND Python3_EXECUTABLE AND TARGET galaxy_retro_achievements_tests)
+    add_test(NAME galaxy_retro_phone_tests
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/retro_phone_test.py"
+                "$<TARGET_FILE:galaxy_retro_achievements_tests>")
 endif()
 
 # Windows 7 SP1 x64: the import checker's own checks (planted Windows 8/10 imports are refused), and every host program
@@ -1537,7 +1553,6 @@ if(NEBULA_AV1)
 endif()
 include(runtime/src/render/rt/rt_sources.cmake)
 include(runtime/src/render/pbr/pbr_sources.cmake)
-nebula_set_host_release_ipo(galaxy_pbr)
 
 # Code built once for the programs of several renderers does not depend on the GPU API (tools/check_gpu_shared.py reads every
 # target made above), and the checker's own checks (planted faults refused).

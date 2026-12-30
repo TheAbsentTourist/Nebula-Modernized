@@ -1,3 +1,4 @@
+#include "Game/System/LumaDisplay.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
 #include "Game/Util/GameLightSignal.hpp"
 #include <nebula_module.h>
@@ -287,6 +288,7 @@ namespace {
 LensFlareDirector::LensFlareDirector()
     : NameObj("レンズフレア管理"), mRing(), mGlow(), mLine(), mBrightObjCount(), mSightObj(-1), mNowCenter(0.0f, 0.0f), mSightTargets(), mDepthKey(),
       mWithoutKey(), mWithKey(), mViewSightTargets(), mViewSightObj(), mAreaOverride(-1), mDrawScale(1.0f) {
+      mWithoutKey(), mWithKey(), mViewSightTargets(), mViewSightObj() {
     lumacore::setClass(this, lumacore::kClassId< LensFlareDirector >);
 }
 
@@ -401,6 +403,8 @@ void LensFlareDirector::drawSightInto(GameTexture* const* pTargets, u32 slot) co
     const s32 obj = slot < cViews ? mViewSightObj[slot] : mSightObj;
     const u32 frame = Frame::number();
     const bool hasLast = rSight.mDrawn && rSight.mFrame + 1u == frame;
+    // A display that draws every second step eases from the picture before as well.
+    const bool hasLast = rSight.mDrawn && frame - rSight.mFrame <= (slot >= 4u && slot < cViews ? 2u : 1u) && frame != rSight.mFrame;
     const u32 target = hasLast ? 1u - rSight.mTarget : 0u;
 
     BrightSample samples[BrightObjBase::cSampleCount];
@@ -686,6 +690,8 @@ namespace MR {
     void drawLensFlareSight() {
         if (MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
             const s32 slot = luma::viewport::currentSlot();
+            const s32 display = luma::display::current();
+            const s32 slot = display >= 0 ? 4 + display : luma::viewport::currentSlot();
             if (slot >= 0) {
                 ::getLensFlareDirector()->drawViewSight(static_cast< u32 >(slot));
             } else {

@@ -1,3 +1,4 @@
+#include "Game/System/LumaDisplay.hpp"
 #include "Game/Screen/LayoutAspect.hpp"
 #include "Game/Screen/LayoutManager.hpp"
 #include "Game/System/NebulaFrameClock.hpp"
@@ -204,6 +205,23 @@ namespace {
     }
 
     // The canvas setupDrawForLayout projects, in the layouts' authored units: 608x456 at 16:9.
+    // The edges the player's choices and a cutout in a corner leave the corner displays.
+    HudFrame::Wish getWish() {
+        const PlayOptions& rOptions = PlayOptionsOf::now();
+        HudFrame::Wish wish;
+        wish.mShape = rOptions.mHudShape;
+        wish.mMargin = rOptions.mHudMargin;
+        wish.mScale = rOptions.mHudScale;
+        wish.mSafeLeft = rOptions.mSafeLeft;
+        wish.mSafeTop = rOptions.mSafeTop;
+        wish.mSafeRight = rOptions.mSafeRight;
+        wish.mSafeBottom = rOptions.mSafeBottom;
+        // svc.display: a display's cutouts are its own screen's.
+        luma::display::safeShares(&wish.mSafeLeft, &wish.mSafeTop, &wish.mSafeRight, &wish.mSafeBottom);
+        return wish;
+    }
+
+    // The canvas setupDrawForLayout projects this pass (LayoutAspect::canvasFor).
     Canvas getCanvas() {
         Canvas canvas = {NebulaFrameClock::cLayoutWidth, NebulaFrameClock::cScreenHeight, 0.0f, 0.0f, 1.0f, 1.0f, false};
         if (MR::getDisplay().wide) {

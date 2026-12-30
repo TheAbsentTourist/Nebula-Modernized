@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 // The game window and input on macOS, in the system's own terms: an AppKit window whose view
 // is a Metal layer, its events (size, focus, quit, keys, the mouse as the pointer), controllers through the Game
@@ -8,11 +9,13 @@
 // AppKit is the main thread's: the host's main loop pumps the events here (pump_events), and what other threads ask
 // of the window is done on the main queue.
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>  // the keyboard layout (TISCopyCurrentKeyboardLayoutInputSource, UCKeyTranslate)
 #import <CoreHaptics/CoreHaptics.h>
 #import <GameController/GameController.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include "galaxy/render/display_outputs.h"
 #include "galaxy/achievements.h"
 #include "galaxy/benchmark.h"
 #include "galaxy/bounded_call.h"
@@ -20,22 +23,28 @@
 #include "galaxy/controller_hid.h"
 #include "galaxy/game_paths.h"
 #include "galaxy/input/host_input.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/input/key_positions.h"
+#include "galaxy/input/window_keys.h"
 #include "galaxy/input_bindings.h"
 #include "galaxy/luma_input_service.h"
 #include "galaxy/luma_system_platform.h"
 #include "galaxy/mod_import.h"
+#include "galaxy/menu_pads.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/rumble.h"
 #include "galaxy/path_text.h"
 #include "galaxy/platform_paths.h"
 #include "galaxy/platform_time.h"
 #include "galaxy/playstation_controller.h"
 #include "galaxy/power_policy.h"
+#include "galaxy/render/desktop_display.h"
 #include "galaxy/render/display_modes.h"
 #include "galaxy/render/host_window.h"
 #include "galaxy/render/present_clock.h"
 #include "galaxy/render/render_config.h"
 #include "galaxy/render/screenshot.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/stats.h"
@@ -77,6 +86,7 @@ constexpr std::uint32_t kLastNone = 0u;
 constexpr std::uint32_t kLastKeyboard = 1u;
 constexpr std::uint32_t kLastPad = 2u;
 std::atomic<std::uint32_t> g_last_input{kLastNone};
+std::atomic<std::uint32_t> g_last_pad_slot{0u};  // the place of g_last_input's controller in the list
 // The icon model (input::ButtonIconModel) of the pad that gave input last, and that pad's id.
 std::atomic<std::uint8_t> g_last_pad_icons{0};
 std::atomic<std::uint32_t> g_last_pad{0};
@@ -116,6 +126,16 @@ bool g_mouse_look_held = false;
 unsigned g_applied_mode = ~0u;
 // The system refused the last change to full screen (the main thread's).
 bool g_full_screen_owed = false;
+// What the window was last placed for (the screen, and in a window the size), and whether it is on its way out of full
+// screen to go to another screen (the main thread's).
+std::optional<galaxy::render::desktop_display::Choice> g_placed;
+bool g_moving_screens = false;
+bool g_placing = false;  // the window is being placed by the settings: what it reports then is not the player's doing
+std::pair<unsigned, unsigned> g_placed_client;  // the picture's size as placed, in pixels
+// A size the player gives the window: taken once it has held a moment, as on Linux (desktop_display HandSize).
+galaxy::render::desktop_display::HandSize g_hand_size;
+void place_window_as_chosen();
+void keep_hand_size();
 double g_wheel_carry = 0.0;  // the wheel's turn short of a 120th of a notch (pump_events, the main thread)
 // A GCMouse gives the look its motion in the device's own counts, unaccelerated, as Windows' raw input does (P-076).
 // While one is connected the window's accelerated motion (NSEvent deltaX) is not the look's.
@@ -134,18 +154,33 @@ std::vector<ScreenFacts> g_screens;  // guarded by g_screens_mutex
 // move of the window to another screen.
 std::atomic<float> g_edr_headroom{1.0f};
 
+// Ends the main thread's wait for events at once, for a thread that left it a request (run_requests), as the SDL host
+// does. Without it the request waits for the pump's bound, which the system stretches for an app in the background.
+// AppKit takes posted events from any thread.
+void wake_pump() noexcept {
+    @autoreleasepool {
+        if (NSApp == nil) {
+            return;
+        }
+        NSEvent* const wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+                                                timestamp:0.0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+        if (wake != nil) {
+            [NSApp postEvent:wake atStart:NO];
+        }
+    }
+}
+
 // Keys the settings menu takes from other threads and from the pads, in order, on the main thread.
 std::mutex g_menu_keys_mutex;
 std::deque<std::uintptr_t> g_menu_keys;
 galaxy::input::NativeSettingsPadState g_menu_pad{};
-std::atomic<std::uint16_t> g_menu_pad_buttons_snapshot{0u};
-std::optional<galaxy::input::DeviceKey> g_capture_device;
-std::optional<galaxy::input::InputSource> g_capture_result;
-std::uint32_t g_capture_previous = 0u;
+galaxy::input::MenuPads g_menu_pads;       // the pump's thread
+galaxy::input::BindingWait g_binding_wait;  // g_input_mutex
 
 // A controller in a slot: the system's object, the id the game knows it by, and its haptics.
 struct Pad {
     GCController* controller = nil;
+    std::uint64_t battery_due_ms = 0;  // when its battery is next read (steady milliseconds)
     std::uint32_t number = 0u;  // what the game knows it by
     galaxy::input::ControlScheme scheme = galaxy::input::ControlScheme::Xbox;
     galaxy::input::ButtonIconModel icons = galaxy::input::ButtonIconModel::Standard;
@@ -182,7 +217,6 @@ struct PadLight {
 std::mutex g_pad_lights_mutex;
 std::array<PadLight, galaxy::input::rumble::MotorLevels::kPlayers> g_pad_lights{};
 std::array<PadLight, galaxy::input::rumble::MotorLevels::kPlayers> g_pad_lights_sent{};
-
 // A pad's haptic engine the system reset (sleep and wake, an audio route change), by slot (P-109). Its reset handler,
 // on a system queue, only marks it; the main thread starts the engine again and sends the rumble anew (run_requests).
 std::array<std::atomic<bool>, kMaxPads> g_haptics_reset{};
@@ -205,7 +239,7 @@ int virtual_key(unsigned short code) noexcept {
         {0x57, VK_NUMPAD1 + 4}, {0x58, VK_NUMPAD1 + 5}, {0x59, VK_NUMPAD1 + 6}, {0x5B, VK_NUMPAD1 + 7}, {0x5C, VK_NUMPAD1 + 8},
         {0x24, VK_RETURN}, {0x4C, VK_RETURN}, {0x35, VK_ESCAPE}, {0x33, VK_BACK}, {0x30, VK_TAB}, {0x31, VK_SPACE},
         {0x1B, VK_OEM_MINUS}, {0x18, VK_OEM_PLUS}, {0x21, VK_OEM_4}, {0x1E, VK_OEM_6}, {0x2A, VK_OEM_5}, {0x29, VK_OEM_1},
-        {0x27, VK_OEM_7}, {0x32, VK_OEM_3}, {0x2B, VK_OEM_COMMA}, {0x2F, VK_OEM_PERIOD}, {0x2C, VK_OEM_2},
+        {0x27, VK_OEM_7}, {0x32, VK_OEM_3}, {0x0A, VK_OEM_102}, {0x2B, VK_OEM_COMMA}, {0x2F, VK_OEM_PERIOD}, {0x2C, VK_OEM_2},
         {0x39, VK_CAPITAL}, {0x72, VK_INSERT}, {0x73, VK_HOME}, {0x74, VK_PRIOR}, {0x75, VK_DELETE}, {0x77, VK_END},
         {0x79, VK_NEXT}, {0x7C, VK_RIGHT}, {0x7B, VK_LEFT}, {0x7D, VK_DOWN}, {0x7E, VK_UP},
         {0x4B, VK_DIVIDE}, {0x43, VK_MULTIPLY}, {0x4E, VK_SUBTRACT}, {0x45, VK_ADD}, {0x41, VK_DECIMAL},
@@ -219,29 +253,54 @@ int virtual_key(unsigned short code) noexcept {
     return 0;
 }
 
+// What the keyboard layout in use prints on each letter and punctuation key, by the key at its place (key_character).
+std::array<std::atomic<char16_t>, 256> g_key_characters{};
+
+// Read on the main thread, which text input services ask for, at the start and each time the player picks a layout.
+void read_key_characters() noexcept {
+    std::array<char16_t, 256> found{};
+    TISInputSourceRef const source = TISCopyCurrentKeyboardLayoutInputSource();
+    if (source != nullptr) {
+        CFDataRef const data = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
+        const auto* const layout = data != nullptr ? reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(data)) : nullptr;
+        for (unsigned short code = 0; layout != nullptr && code < 128u; ++code) {
+            const int key = virtual_key(code);
+            if (!((key >= 'A' && key <= 'Z') || (key >= 0xBA && key < 0x100))) {
+                continue;  // the digits and named keys keep their names
+            }
+            UInt32 dead = 0;
+            UniChar typed[4]{};
+            UniCharCount length = 0;
+            if (UCKeyTranslate(layout, code, kUCKeyActionDisplay, 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4,
+                               &length, typed) == noErr && length == 1u) {
+                found[static_cast<std::size_t>(key)] = static_cast<char16_t>(typed[0]);
+            }
+        }
+        CFRelease(source);
+    }
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        g_key_characters[i].store(found[i], std::memory_order_relaxed);
+    }
+}
+
 // Called with g_input_mutex held. `position`: the letter at the key's place on a US keyboard (0: not a letter key), which
 // is what the default layout binds movement to (input_bindings.h KeyPosition: W A S D are where the hand rests, whatever
 // the keyboard's layout prints on them).
 void set_key(int vk, int position, bool down) {
-    if (position >= 'A' && position <= 'Z') {
-        g_input.keys.set_position(static_cast<std::uint8_t>(position), down);
-        if (down) g_keys_pressed.set_position(static_cast<std::uint8_t>(position), true);
-    }
-    if (vk <= 0 || vk > 0xFF) {
-        return;
-    }
-    g_input.keys.set_key(static_cast<std::uint8_t>(vk), down);
+    galaxy::input::apply_key_event(g_input.keys, vk, position, down);
     if (down) {
-        g_keys_pressed.set_key(static_cast<std::uint8_t>(vk), true);
-        if (vk == VK_LSHIFT || vk == VK_RSHIFT) g_keys_pressed.set_key(VK_SHIFT, true);
-        if (vk == VK_LCONTROL || vk == VK_RCONTROL) g_keys_pressed.set_key(VK_CONTROL, true);
-        if (vk == VK_LMENU || vk == VK_RMENU) g_keys_pressed.set_key(VK_MENU, true);
-        g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
+        galaxy::input::apply_key_event(g_keys_pressed, vk, position, true);
+        if (vk > 0 && vk <= 0xFF) g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
     }
-    // The runtime's bindings name the generic modifier keys too.
-    if (vk == VK_LSHIFT || vk == VK_RSHIFT) g_input.keys.set_key(VK_SHIFT, down);
-    if (vk == VK_LCONTROL || vk == VK_RCONTROL) g_input.keys.set_key(VK_CONTROL, down);
-    if (vk == VK_LMENU || vk == VK_RMENU) g_input.keys.set_key(VK_MENU, down);
+}
+
+// The picture's pixels along one point of the window: 2 on a Retina display. A hidden test window has 1 on every display, as on
+// Windows and Linux (host_window_sdl.cpp), so a test's pictures have the size it names.
+CGFloat pixels_per_point(NSWindow* window) {
+    if (galaxy::render::host_window::hidden_window_mode_enabled() || window == nil || window.backingScaleFactor <= 0.0) {
+        return 1.0;
+    }
+    return window.backingScaleFactor;
 }
 
 // The window's picture in pixels, and its place for the renderer (host_window.h).
@@ -249,9 +308,10 @@ void update_window_size() {
     if (g_view == nil) {
         return;
     }
-    const NSSize pixels = [(NSView*)g_view convertSizeToBacking:((NSView*)g_view).bounds.size];
-    const int width = static_cast<int>(std::lround(pixels.width));
-    const int height = static_cast<int>(std::lround(pixels.height));
+    const NSSize points = ((NSView*)g_view).bounds.size;
+    const CGFloat scale = pixels_per_point(((NSView*)g_view).window);
+    const int width = static_cast<int>(std::lround(points.width * scale));
+    const int height = static_cast<int>(std::lround(points.height * scale));
     if (width <= 0 || height <= 0) {
         return;
     }
@@ -270,9 +330,9 @@ void mouse_at(NSEvent* event) {
         return;
     }
     NSView* const view = (NSView*)g_view;
-    const NSPoint place = [view convertPointToBacking:[view convertPoint:event.locationInWindow fromView:nil]];
-    const NSSize pixels = [view convertSizeToBacking:view.bounds.size];
-    const bool inside = NSPointInRect([view convertPoint:event.locationInWindow fromView:nil], view.bounds);
+    const NSPoint place = [view convertPoint:event.locationInWindow fromView:nil];
+    const CGFloat scale = pixels_per_point(view.window);
+    const bool inside = NSPointInRect(place, view.bounds);
     const std::lock_guard<std::mutex> lock(g_input_mutex);
     if (g_mouse_look_held) {
         // Held for a first-person look: the cursor stays where it is; its motion is the look's (y down). A GCMouse gives
@@ -285,11 +345,17 @@ void mouse_at(NSEvent* event) {
         g_input.mouse_inside = true;
         return;
     }
-    g_input.finger_x = static_cast<float>(place.x);
-    g_input.finger_y = static_cast<float>(pixels.height - place.y);
+    g_input.finger_x = static_cast<float>(place.x * scale);
+    g_input.finger_y = static_cast<float>((view.bounds.size.height - place.y) * scale);
     g_input.finger_ms = galaxy::steady_ms();
     g_input.mouse_pointer = true;
     g_input.mouse_inside = inside;
+    galaxy::render::host_window::mod_mouse_at(g_input.finger_x, g_input.finger_y, inside);
+    // A tablet's pen moves the mouse here (macOS), so this is its path too.
+    if (inside) {
+        galaxy::input::add_pointer_move(g_input.finger_x, g_input.finger_y, static_cast<int>(view.bounds.size.height * scale),
+                                        static_cast<std::uint64_t>(event.timestamp * 1e6));
+    }
 }
 
 // The system's pointer is hidden while it is over the game's picture and the game has the keyboard: the game draws
@@ -375,6 +441,7 @@ void feed_pad_motion(std::size_t index, const float (&gyro)[3], const float (&ac
     settings.shake_sensitivity = tuning.shake_sensitivity;
     settings.gyro_pointer = tuning.gyro_pointer;
     settings.gyro_sensitivity = tuning.gyro_sensitivity;
+    std::copy_n(g_input.pads[index].axes.begin(), 4, settings.sticks.begin());
     const sw::SwitchMotion::Output out = g_motion[index].feed(imu, dt, now_us, settings);
     PadMotion& motion = g_input.motion[index];
     motion.imu_live = true;
@@ -490,6 +557,29 @@ std::uint32_t pad_buttons(const Pad& pad, GCExtendedGamepad* gamepad) {
 }
 
 // Called with g_input_mutex held.
+// A mouse button pressed while a keyboard row waits is that row's, and neither the menu's click nor the game's. Never with
+// g_input_mutex held: the menu asks this file for it with its own lock held.
+void take_bound_mouse(unsigned pressed) {
+    for (unsigned bit = 0u; bit < 5u; ++bit) {
+        if (((pressed >> bit) & 1u) == 0u || !galaxy::render::native_settings_capture_mouse(static_cast<galaxy::input::MouseButton>(bit))) {
+            continue;
+        }
+        const std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_input.keys.mouse = static_cast<std::uint8_t>(g_input.keys.mouse & ~(1u << bit));
+        g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse & ~(1u << bit));
+        galaxy::render::host_window::mod_mouse_button(bit, false);
+    }
+}
+
+// The controllers as the menu's step reads them, each by its place in the list of controllers.
+std::array<galaxy::input::MenuPad, kMaxPads> menu_pads_of(const InputState& state) noexcept {
+    std::array<galaxy::input::MenuPad, kMaxPads> pads{};
+    for (std::size_t i = 0; i < kMaxPads; ++i) {
+        pads[i] = {state.pads[i], static_cast<std::uint32_t>(i)};
+    }
+    return pads;
+}
+
 void sample_gamepads() {
     namespace pad_bits = galaxy::input::pad;
     for (std::size_t i = 0; i < kMaxPads; ++i) {
@@ -506,6 +596,18 @@ void sample_gamepads() {
         sample.connected = true;
         sample.scheme = pad.scheme;
         g_input.pad_icons[i] = pad.icons;
+        if (const std::uint64_t now_ms = galaxy::steady_ms(); now_ms >= pad.battery_due_ms) {
+            pad.battery_due_ms = now_ms + 1000u;
+            galaxy::input::PadBattery battery;
+            if (@available(macOS 11.0, *)) {
+                GCDeviceBattery* const told = pad.controller.battery;
+                if (told != nil && told.batteryState != GCDeviceBatteryStateUnknown) {
+                    battery.percent = static_cast<std::uint8_t>(std::clamp(told.batteryLevel, 0.0f, 1.0f) * 100.0f + 0.5f);
+                    battery.charging = told.batteryState == GCDeviceBatteryStateCharging;
+                }
+            }
+            g_input.pad_batteries[i] = battery;
+        }
         const std::uint32_t bits = pad_buttons(pad, gamepad);
         sample.buttons = bits;
         // The system's sticks grow upward, as the unified layout's.
@@ -517,37 +619,17 @@ void sample_gamepads() {
         sample.axes[5] = std::clamp(gamepad.rightTrigger.value, 0.0f, 1.0f);
         if (bits != 0u || std::any_of(std::begin(sample.axes), std::end(sample.axes), [](float a) { return std::abs(a) > 0.5f; })) {
             g_last_input.store(kLastPad + static_cast<std::uint32_t>(sample.scheme), std::memory_order_relaxed);
+            g_last_pad_slot.store(static_cast<std::uint32_t>(i), std::memory_order_relaxed);
             g_last_pad_icons.store(static_cast<std::uint8_t>(g_input.pad_icons[i]), std::memory_order_relaxed);
             g_last_pad.store(pad.number, std::memory_order_relaxed);
             g_pad_input_ms.store(galaxy::steady_ms(), std::memory_order_relaxed);
         }
         sample_pad_motion(i);
-        if (g_capture_device.has_value() && g_capture_device->scheme == sample.scheme && !g_capture_result.has_value()) {
-            const std::uint32_t fresh = bits & ~g_capture_previous;
-            if (fresh != 0u) {
-                g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::Button,
-                                                              static_cast<std::uint8_t>(std::countr_zero(fresh))};
-            } else {
-                for (std::size_t axis = 0; axis < std::size(sample.axes); ++axis) {
-                    if (sample.axes[axis] >= 0.6f) {
-                        g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::AxisPositive,
-                                                                      static_cast<std::uint8_t>(axis)};
-                        break;
-                    }
-                    if (sample.axes[axis] <= -0.6f) {
-                        g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::AxisNegative,
-                                                                      static_cast<std::uint8_t>(axis)};
-                        break;
-                    }
-                }
-            }
-            // The menu waits for the press: told as the Windows host tells it, it takes the input and binds it.
-            if (g_capture_result.has_value()) {
-                const std::lock_guard<std::mutex> keys(g_menu_keys_mutex);
-                g_menu_keys.push_back(galaxy::host::kBindingCaptureKey);
-            }
-        }
-        g_capture_previous = bits;
+    }
+    // A binding row that waits takes its press here; the menu is told as the Windows host tells it.
+    if (g_binding_wait.sample(g_menu_pads, menu_pads_of(g_input))) {
+        const std::lock_guard<std::mutex> keys(g_menu_keys_mutex);
+        g_menu_keys.push_back(galaxy::host::kBindingCaptureKey);
     }
 }
 
@@ -636,7 +718,7 @@ void close_gamepad(GCController* controller) {
         }
         if (@available(macOS 11.0, *)) {
             [pad.player stopAtTime:0 error:nil];
-            pad.engine.resetHandler = nil;
+            pad.engine.resetHandler = ^{};  // the handler is never null; this one holds nothing
             [pad.engine stopWithCompletionHandler:nil];
         }
         controller.extendedGamepad.valueChangedHandler = nil;
@@ -793,12 +875,12 @@ void run_requests() {
             }
             if (named) {
                 set_rumble(pad, level);
-
             }
         }
-        g_rumble_sent_pad = pad_id;
-        g_rumble_sent_level = level;
+        g_motors_sent = motors;
     }
+    place_window_as_chosen();
+    keep_hand_size();
     // DISPLAY MODE: windowed, or the window on a space of its own (the system's full screen) for the other two.
     if (g_window != nil) {
         const unsigned mode = galaxy::render::get_render_config().display_mode;
@@ -929,6 +1011,131 @@ void note_display_mode(bool full) {
     g_applied_mode = galaxy::render::get_render_config().display_mode;
 }
 
+// The window's picture in pixels as it is now.
+std::pair<unsigned, unsigned> picture_pixels() {
+    update_window_size();
+    const std::lock_guard<std::mutex> lock(g_input_mutex);
+    return {static_cast<unsigned>(std::max(g_input.window_width, 0)), static_cast<unsigned>(std::max(g_input.window_height, 0))};
+}
+
+// The screen the settings name, else the main one.
+NSScreen* chosen_screen(const std::string& wanted) {
+    NSScreen* named = nil;
+    for (NSScreen* candidate in NSScreen.screens) {
+        if (wanted.empty()) {
+            break;
+        }
+        if (wanted == screen_id(candidate)) {
+            return candidate;
+        }
+        // A setting written before screens had ids names the screen.
+        if (named == nil && candidate.localizedName.UTF8String != nullptr && wanted == candidate.localizedName.UTF8String) {
+            named = candidate;
+        }
+    }
+    return named != nil ? named : NSScreen.mainScreen;
+}
+
+constexpr NSWindowStyleMask kWindowStyle = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                           NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+
+// The window's content, in points, for a picture of `width` x `height` pixels on `screen`: the settings' sizes are pixels,
+// as on Windows, and a Retina screen has two to the point. A window someone sees fits the screen; a hidden test window is
+// made as large as the test asks, a pixel to the point (pixels_per_point).
+NSSize content_points(NSScreen* screen, int width, int height) {
+    if (galaxy::render::host_window::hidden_window_mode_enabled()) {
+        return NSMakeSize(std::max(width, 320), std::max(height, 240));
+    }
+    const CGFloat scale = screen.backingScaleFactor > 0.0 ? screen.backingScaleFactor : 1.0;
+    const NSSize usable = screen.visibleFrame.size;
+    const CGFloat title = [NSWindow frameRectForContentRect:NSZeroRect styleMask:kWindowStyle].size.height;
+    const auto [w, h] = galaxy::render::windowed_client_size(
+        std::lround(usable.width * scale), std::lround(usable.height * scale), 0, std::lround(title * scale),
+        static_cast<unsigned>(std::max(width, 0)), static_cast<unsigned>(std::max(height, 0)));
+    return NSMakeSize(static_cast<CGFloat>(w) / scale, static_cast<CGFloat>(h) / scale);
+}
+
+void centre_on(NSWindow* window, NSScreen* screen) {
+    const NSRect visible = screen.visibleFrame;
+    const NSRect frame = window.frame;
+    [window setFrameOrigin:NSMakePoint(NSMidX(visible) - frame.size.width / 2.0, NSMidY(visible) - frame.size.height / 2.0)];
+}
+
+// A resolution or a screen chosen while the game runs acts at once, as on Windows (display_modes: reconcile). A window
+// goes to the screen at the size; in full screen only the screen counts, and the window comes out, goes there and goes in
+// again. Main thread, before the display mode is put in.
+void place_window_as_chosen() {
+    namespace desktop = galaxy::render::desktop_display;
+    if (g_window == nil || g_moving_screens || g_window.inLiveResize) {
+        return;
+    }
+    const bool hidden = galaxy::render::host_window::hidden_window_mode_enabled();
+    if (!hidden && !g_window.visible) {
+        return;
+    }
+    const desktop::Choice wanted = desktop::choice_of(galaxy::render::get_render_config(), hidden);
+    if (!desktop::must_place(g_placed, wanted, false)) {
+        return;
+    }
+    if ((g_window.styleMask & NSWindowStyleMaskFullScreen) != 0u) {
+        if (g_placed && g_placed->monitor != wanted.monitor && chosen_screen(wanted.monitor) != g_window.screen) {
+            std::fprintf(stderr, "[window] the chosen screen: out of full screen to go there\n");
+            g_moving_screens = true;
+            [g_window toggleFullScreen:nil];
+        } else {
+            g_placed = wanted;
+        }
+        return;
+    }
+    NSScreen* const screen = chosen_screen(wanted.monitor);
+    const bool moved = !g_placed || g_placed->monitor != wanted.monitor;
+    g_placing = true;
+    [g_window setContentSize:content_points(screen, static_cast<int>(wanted.window_width), static_cast<int>(wanted.window_height))];
+    if (moved || g_window.screen == screen) {
+        centre_on(g_window, screen);
+    }
+    g_placing = false;
+    g_placed = wanted;
+    g_placed_client = picture_pixels();
+    std::fprintf(stderr, "[window] placed: %u x %u on %s\n", wanted.window_width, wanted.window_height,
+                 screen.localizedName.UTF8String ?: "display");
+}
+
+// A size the player gave the window and kept (dragged, or tiled by the system) becomes the windowed size, saved, as on
+// Windows and Linux (P-111, P-356). Main thread, at each pass of the pump.
+void keep_hand_size() {
+    namespace desktop = galaxy::render::desktop_display;
+    if (g_window == nil || !g_placed || g_placed->mode != galaxy::render::kDisplayWindowed || g_moving_screens ||
+        galaxy::render::host_window::hidden_window_mode_enabled()) {
+        return;
+    }
+    const auto [width, height] = picture_pixels();
+    const bool free = (g_window.styleMask & NSWindowStyleMaskFullScreen) == 0u && !g_window.zoomed && !g_window.miniaturized &&
+                      !g_window.inLiveResize;
+    if (const auto kept = g_hand_size.step(galaxy::steady_ms(), width, height, g_placed_client.first, g_placed_client.second, free)) {
+        galaxy::render::native_settings_window_resized(kept->first, kept->second, "");
+        g_placed->window_width = kept->first;
+        g_placed->window_height = kept->second;
+        g_placed_client = *kept;
+        std::fprintf(stderr, "[window] the player's window size %u x %u pixels kept\n", kept->first, kept->second);
+    }
+}
+
+// The player dragged the window to another screen: that one is the DISPLAY setting's now.
+void keep_hand_screen() {
+    if (g_window == nil || g_placing || g_moving_screens || g_window.screen == nil ||
+        (g_window.styleMask & NSWindowStyleMaskFullScreen) != 0u || galaxy::render::host_window::hidden_window_mode_enabled()) {
+        return;
+    }
+    const auto [width, height] = picture_pixels();
+    if (width == 0u || height == 0u) {
+        return;
+    }
+    galaxy::render::native_settings_window_resized(width, height, screen_id(g_window.screen).c_str());
+    g_placed = galaxy::render::desktop_display::choice_of(galaxy::render::get_render_config(), false);
+    g_placed_client = {width, height};
+}
+
 // What `block` does to the window, on the main thread: now when this is it, else queued for its next pump.
 void on_main(dispatch_block_t block) {
     if (std::this_thread::get_id() == g_main_thread) {
@@ -945,6 +1152,9 @@ void files_opened(NSArray<NSURL*>* urls) {
     for (NSURL* url in urls) {
         if (url.isFileURL && url.fileSystemRepresentation != nullptr) {
             files.emplace_back(url.fileSystemRepresentation);
+        } else if ([url.scheme.lowercaseString isEqualToString:@"nebula"] && url.absoluteString.UTF8String != nullptr) {
+            // A nebula: link (Info.plist's scheme): no file, it goes as it was given (native_settings.cpp reads it).
+            files.emplace_back(url.absoluteString.UTF8String);
         }
     }
     if (files.empty()) {
@@ -985,17 +1195,56 @@ bool text_wanted() {
 
 // The window's view: a Metal layer the size of the window in pixels. It is also the text the system's input methods
 // type into (NSTextInputClient): while a field takes text, key presses go through interpretKeyEvents (pump_events), and
-// a composition (Japanese, Chinese, accents held down) is kept here until the input method commits it.
+// a composition (Japanese, Chinese, accents held down) is kept here until the input method commits it. The input method
+// draws no composition for a view that takes marked text, so the view shows it (underlined, as the system's own text
+// fields do) where the candidate window opens; the field gets the text when it is committed.
 @interface NebulaView : NSView <NSTextInputClient>
+// The field closed while a composition was under way: it is dropped untyped, and no longer shown.
+- (void)dropComposition;
 @end
 
 @implementation NebulaView {
     NSString* _marked;  // the input method's composition, not yet typed
+    NSTextField* _composing;  // _marked shown over the picture while there is one
+}
+
+// Where a composition is shown and the candidate window opens: the bottom middle of the picture, where the settings'
+// fields sit (view coordinates).
+- (NSRect)compositionRect {
+    const NSRect bounds = self.bounds;
+    return NSMakeRect(NSMidX(bounds), NSMinY(bounds) + bounds.size.height * 0.25, 1.0, 20.0);
+}
+
+- (void)showComposition {
+    if (_marked == nil) {
+        _composing.hidden = YES;
+        return;
+    }
+    if (_composing == nil) {
+        _composing = [NSTextField labelWithString:@""];
+        _composing.font = [NSFont systemFontOfSize:18.0];
+        _composing.textColor = NSColor.whiteColor;
+        _composing.drawsBackground = YES;
+        _composing.backgroundColor = [NSColor colorWithWhite:0.0 alpha:0.75];
+        _composing.wantsLayer = YES;
+        [self addSubview:_composing];
+    }
+    _composing.attributedStringValue = [[NSAttributedString alloc]
+        initWithString:_marked
+            attributes:@{NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle), NSForegroundColorAttributeName : NSColor.whiteColor,
+                         NSFontAttributeName : _composing.font}];
+    [_composing sizeToFit];
+    const NSRect at = [self compositionRect];
+    NSSize size = _composing.frame.size;
+    size.width = std::min<CGFloat>(size.width + 8.0, self.bounds.size.width);
+    _composing.frame = NSMakeRect(std::max<CGFloat>(NSMinX(self.bounds), NSMidX(at) - size.width / 2.0), NSMinY(at), size.width, size.height);
+    _composing.hidden = NO;
 }
 
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
     NSString* const text = [string isKindOfClass:NSAttributedString.class] ? [(NSAttributedString*)string string] : (NSString*)string;
     _marked = nil;
+    [self showComposition];
     galaxy::sdl::typed_text(text.UTF8String);
 }
 // The editing commands (Return, Delete, the arrows) are taken by their keys in pump_events; nothing beeps.
@@ -1004,10 +1253,20 @@ bool text_wanted() {
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
     NSString* const text = [string isKindOfClass:NSAttributedString.class] ? [(NSAttributedString*)string string] : (NSString*)string;
     _marked = text.length != 0u ? [text copy] : nil;
+    [self showComposition];
+}
+- (void)dropComposition {
+    if (_marked == nil) {
+        return;
+    }
+    _marked = nil;
+    [self.inputContext discardMarkedText];
+    [self showComposition];
 }
 - (void)unmarkText {
     NSString* const text = _marked;
     _marked = nil;
+    [self showComposition];
     galaxy::sdl::typed_text(text.UTF8String);
 }
 - (NSRange)selectedRange {
@@ -1025,10 +1284,9 @@ bool text_wanted() {
 - (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText {
     return @[];
 }
-// The input method's candidate window opens at the bottom middle of the picture, where the settings' fields sit.
+// The input method's candidate window opens just under the composition shown.
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
-    const NSRect bounds = self.bounds;
-    const NSRect in_view = NSMakeRect(NSMidX(bounds), NSMinY(bounds) + bounds.size.height * 0.25, 1.0, 20.0);
+    const NSRect in_view = [self compositionRect];
     return self.window != nil ? [self.window convertRectToScreen:[self convertRect:in_view toView:nil]] : NSZeroRect;
 }
 - (NSUInteger)characterIndexForPoint:(NSPoint)point {
@@ -1094,7 +1352,7 @@ bool text_wanted() {
 }
 - (void)viewDidChangeBackingProperties {
     [super viewDidChangeBackingProperties];
-    self.layer.contentsScale = self.window != nil ? self.window.backingScaleFactor : 1.0;
+    self.layer.contentsScale = galaxy::sdl::pixels_per_point(self.window);
 }
 // Files dropped on the window: a save to the save import, mods to the importer, Mii files to the Mii import
 // (native_settings_files_dropped).
@@ -1152,6 +1410,9 @@ bool text_wanted() {
 }
 - (void)windowDidChangeScreen:(NSNotification*)notification {
     [self sizeChanged];
+    if ((NSEvent.pressedMouseButtons & 1u) != 0u) {
+        galaxy::sdl::keep_hand_screen();  // dragged there by the player
+    }
 }
 - (void)windowWillStartLiveResize:(NSNotification*)notification {
     galaxy::render::host_window::move_size_active.store(true, std::memory_order_release);
@@ -1170,7 +1431,13 @@ bool text_wanted() {
 - (void)windowDidExitFullScreen:(NSNotification*)notification {
     galaxy::render::host_window::borderless_active.store(false, std::memory_order_relaxed);
     std::fprintf(stderr, "[window] left full screen\n");
-    galaxy::sdl::note_display_mode(false);
+    if (std::exchange(galaxy::sdl::g_moving_screens, false)) {
+        // Out only to change screens: the setting stands, and the next pump places the window and goes in again.
+        galaxy::sdl::g_applied_mode = ~0u;
+        galaxy::sdl::g_placed.reset();
+    } else {
+        galaxy::sdl::note_display_mode(false);
+    }
     galaxy::render::g_display_recheck.store(true, std::memory_order_release);  // G2.3.5 point 5 (a)
     [self sizeChanged];
 }
@@ -1197,11 +1464,14 @@ bool text_wanted() {
                    std::memory_order_release);
 }
 - (void)windowDidBecomeKey:(NSNotification*)notification {
+    bool focused = false;
     {
         const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-        galaxy::sdl::g_input.window_focused = true;
+        focused = std::exchange(galaxy::sdl::g_input.window_focused, true);
     }
-    galaxy::render::g_display_recheck.store(true, std::memory_order_release);  // G2.3.5 point 5 (b)
+    if (!focused) {  // not back from a mod's display (svc.display), which left the game its focus
+        galaxy::render::g_display_recheck.store(true, std::memory_order_release);  // G2.3.5 point 5 (b)
+    }
     if (std::exchange(galaxy::sdl::g_full_screen_owed, false)) {
         galaxy::sdl::g_applied_mode = ~0u;  // the next pump puts the display mode in again
     }
@@ -1209,12 +1479,29 @@ bool text_wanted() {
     [self lumaDisplayChanged];
 }
 - (void)windowDidResignKey:(NSNotification*)notification {
+    // svc.display: the keys stay the game's while the focus goes to one of its own display windows. Which window has the
+    // focus is known once the move is over.
+    if (galaxy::display::outputs().any()) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow* const key = NSApp.keyWindow;
+            if (key == nil || (key != galaxy::sdl::g_window && ![key isKindOfClass:NSClassFromString(@"NebulaOutputWindow")])) {
+                [self focusLost];
+            }
+        });
+        return;
+    }
+    [self focusLost];
+}
+- (void)focusLost {
     {
         const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
         galaxy::sdl::g_input.window_focused = false;
+        // Held and pressed alike: a key the window no longer sees come up is not given to the game after it.
         galaxy::sdl::g_input.keys = {};
+        galaxy::sdl::g_keys_pressed = {};
     }
     galaxy::luma_input::text_focus_lost();
+    galaxy::render::native_settings_focus_lost();
     galaxy::render::g_display_recheck.store(true, std::memory_order_release);  // G2.3.5 point 5 (b)
     galaxy::sdl::update_cursor();
     [self lumaDisplayChanged];
@@ -1272,6 +1559,9 @@ bool text_wanted() {
 }
 - (void)screensChanged:(NSNotification*)notification {
     galaxy::sdl::read_screens();
+}
+- (void)keyboardLayoutChanged:(NSNotification*)notification {
+    galaxy::sdl::read_key_characters();
 }
 - (void)mouseConnected:(NSNotification*)notification {
     if (@available(macOS 11.0, *)) {
@@ -1335,13 +1625,13 @@ void make_menus() {
 }
 
 // A key's event: the game's, unless Command is held (the menus' shortcuts).
-// A key event's key in the runtime's numbering. A letter key is named by the letter the keyboard's layout gives it (an
-// AZERTY keyboard's A is the key a US keyboard calls Q), so a binding by name follows what is printed on the key; a
-// layout without Latin letters names it by its place. The name a key went down with is the one it comes up with.
+// A key event's key in the runtime's numbering, named as on every host (logical_key_of): by the letter or mark the keyboard's
+// layout prints on it (an AZERTY keyboard's A is the key a US keyboard calls Q, and its M the one a US keyboard calls ;), else
+// by its place. The name a key went down with is the one it comes up with.
 int layout_key(NSEvent* event, int position) {
     static std::array<std::uint8_t, 128> s_down{};
     const unsigned short code = event.keyCode;
-    if (position < 'A' || position > 'Z' || code >= s_down.size()) {
+    if (code >= s_down.size()) {
         return position;
     }
     if (event.type == NSEventTypeKeyUp && s_down[code] != 0u) {
@@ -1351,12 +1641,7 @@ int layout_key(NSEvent* event, int position) {
     if (@available(macOS 10.15, *)) {
         NSString* const plain = [event charactersByApplyingModifiers:0];
         if (plain.length == 1u) {
-            const unichar letter = [plain characterAtIndex:0];
-            if (letter >= 'a' && letter <= 'z') {
-                key = letter - 'a' + 'A';
-            } else if (letter >= 'A' && letter <= 'Z') {
-                key = letter;
-            }
+            key = galaxy::input::logical_key_of(position, [plain characterAtIndex:0]);
         }
     }
     if (event.type == NSEventTypeKeyDown) {
@@ -1377,8 +1662,9 @@ bool key_event(NSEvent* event, std::vector<std::tuple<int, bool, bool, int>>& me
                 menu_keys.emplace_back(virtual_key(event.keyCode), (event.modifierFlags & modifier.bit) != 0u, false, 0);
             }
         }
-        if (event.keyCode == 0x39) {  // Caps Lock: a press each time it changes
-            menu_keys.emplace_back(VK_CAPITAL, (event.modifierFlags & NSEventModifierFlagCapsLock) != 0u, false, 0);
+        if (event.keyCode == 0x39) {  // Caps Lock: a press each time it changes, never held while the lock is on
+            menu_keys.emplace_back(VK_CAPITAL, true, false, 0);
+            menu_keys.emplace_back(VK_CAPITAL, false, false, 0);
         }
         return false;
     }
@@ -1418,6 +1704,11 @@ bool start() noexcept {
                        name:NSApplicationDidChangeScreenParametersNotification
                      object:nil];
         read_screens();
+        read_key_characters();
+        [center addObserver:g_delegate
+                   selector:@selector(keyboardLayoutChanged:)
+                       name:NSTextInputContextKeyboardSelectionDidChangeNotification
+                     object:nil];
         if (@available(macOS 11.0, *)) {
             [center addObserver:g_delegate selector:@selector(mouseConnected:) name:GCMouseDidConnectNotification object:nil];
             [center addObserver:g_delegate selector:@selector(mouseDisconnected:) name:GCMouseDidDisconnectNotification object:nil];
@@ -1562,12 +1853,23 @@ static bool request_text_key(NSEvent* event) {
 void pump_events(int timeout_ms) noexcept {
     std::vector<std::tuple<int, bool, bool, int>> menu_keys;  // key, down, repeat, the letter at its place
     int menu_wheel = 0;
+    unsigned menu_mouse = 0u;  // the mouse buttons pressed in this pump, for a binding row
+    if (g_view != nil && [g_view hasMarkedText] && !text_wanted()) {
+        [g_view dropComposition];
+    }
     @autoreleasepool {
         NSDate* const until = [NSDate dateWithTimeIntervalSinceNow:static_cast<double>(std::max(timeout_ms, 0)) / 1000.0];
         NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
+        // svc.display's windows (display_backend_mac.mm), looked for only while a mod has an output.
+        const Class output_window =
+            galaxy::display::outputs().any() ? NSClassFromString(@"NebulaOutputWindow") : nil;
         while (event != nil) {
             bool taken = false;
-            switch (event.type) {
+            // A display window's pointer is its own, never the game window's; its keys are the game's as any.
+            const bool displays_pointer = event.window != nil && [event.window isKindOfClass:output_window] &&
+                                          event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp &&
+                                          event.type != NSEventTypeFlagsChanged;
+            switch (displays_pointer ? NSEventTypeApplicationDefined : event.type) {
             case NSEventTypeKeyDown:
             case NSEventTypeKeyUp:
             case NSEventTypeFlagsChanged:
@@ -1627,7 +1929,9 @@ void pump_events(int timeout_ms) noexcept {
                     if (down) {
                         g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse | (1u << bit));
                         g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
+                        menu_mouse |= 1u << bit;
                     }
+                    galaxy::render::host_window::mod_mouse_button(bit, down);
                 }
                 break;
             }
@@ -1655,41 +1959,45 @@ void pump_events(int timeout_ms) noexcept {
             sample_gamepads();
         }
     }
-    // Pad 0 of the connected ones drives the menu as a controller does on Windows.
+    // The controllers drive the menu, all of them as one, as on Windows; not while a binding row waits for a press.
     {
-        const InputState state = input_state();
-        for (const galaxy::input::PadSample& sample : state.pads) {
-            if (!sample.connected) {
-                continue;
-            }
-            // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button).
-            const std::uint16_t buttons = galaxy::input::settings_pad_buttons(sample.scheme, sample.buttons);
-            galaxy::sdl::g_menu_pad_buttons_snapshot.store(buttons, std::memory_order_relaxed);
+        bool waiting = false;
+        {
+            const std::lock_guard<std::mutex> lock(g_input_mutex);
+            waiting = g_binding_wait.waiting();
+        }
+        // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button).
+        const galaxy::input::MenuPadWord pads = g_menu_pads.word(waiting, menu_pads_of(input_state()));
+        galaxy::input::MenuPadHold hold{};
+        if (pads.connected) {
             const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
-                g_menu_pad, buttons, sample.axes[0], sample.axes[1],
+                g_menu_pad, pads.buttons, pads.stick_x, pads.stick_y,
                 galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
                     galaxy::ui::launcher_visible() || galaxy::bench::running(),
-                galaxy::steady_ms(), galaxy::render::native_menu_unified_pointer_active());
+                galaxy::steady_ms(), pads.right_y);
             for (std::size_t i = 0; i < step.key_count; ++i) {
-                (void)galaxy::render::native_settings_pad_key(
-                    step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
+                galaxy::render::native_settings_post_key(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
             }
-            break;
+            hold = galaxy::input::menu_pad_hold(pads, step.game_buttons, step.game_neutral);
         }
-        bool any_pad = false;
-        for (const galaxy::input::PadSample& sample : state.pads) {
-            if (sample.connected) {
-                any_pad = true;
-                break;
-            }
-        }
-        if (!any_pad) {
-            galaxy::sdl::g_menu_pad_buttons_snapshot.store(0u, std::memory_order_relaxed);
+        // For the game's reads; a press kept for one of them (P-075) that is the menu's is dropped.
+        const std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_input.pad_hold = hold;
+        for (std::size_t i = 0; i < kMaxPads; ++i) {
+            g_pad_pressed[i] &= ~galaxy::input::unified_from_settings_pad(g_input.pads[i].scheme, hold.buttons, 0u);
         }
     }
     hold_display_for_pads();
+    take_bound_mouse(menu_mouse);
     if (menu_wheel != 0 && !galaxy::render::native_settings_wheel(menu_wheel)) {
         galaxy::render::host_window::pointer_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
+        // A notch the settings menu did not take is a binding's too (input/impulses.h), unless orbit zoom takes
+        // pointer_wheel instead.
+        if (!galaxy::orbit_camera::orbit_reserves_mouse_wheel(galaxy::orbit_camera::orbit_game_bridge())) {
+            galaxy::input::g_binding_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
+        }
+        galaxy::render::host_window::mod_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
+        galaxy::render::host_window::mod_mouse_seen.store(true, std::memory_order_relaxed);
     }
     for (const auto& [key, down, repeat, position] : menu_keys) {
         // Control, Option or Command held: F2 then takes no screenshot.
@@ -1700,11 +2008,10 @@ void pump_events(int timeout_ms) noexcept {
                                                                                     (NSEvent.modifierFlags & kModified) != 0u);
         static galaxy::input::MenuTakenKeys s_menu_keys;
         const bool kept = s_menu_keys.keeps(static_cast<std::uint32_t>(key), repeat, taken);
-
         // A release always reaches the game: a key the menu took going down is not left held when the menu closes on it.
-        if (!taken || !down) {
+        if (!kept || !down) {
             const std::lock_guard<std::mutex> lock(g_input_mutex);
-            set_key(key, position, down && !taken);
+            set_key(key, position, down && !kept);
         }
     }
     @autoreleasepool {
@@ -1825,7 +2132,6 @@ void pad_light(std::size_t player, std::uint32_t pad_id, const std::array<std::u
         g_pad_lights[player] = light;
     }
     wake_pump();
-
 }
 
 void start_thread_sampler() noexcept {}
@@ -1835,8 +2141,8 @@ void start_thread_sampler() noexcept {}
 // The window as the renderer and the settings menu ask for it (host_window.h).
 namespace galaxy::render::host_window {
 
-unsigned backbuffer_width = 0;
-unsigned backbuffer_height = 0;
+SharedDimension backbuffer_width{0u};
+SharedDimension backbuffer_height{0u};
 std::atomic<bool> borderless_active{false};
 std::atomic<bool> move_size_active{false};
 std::atomic<bool> quit_request{false};
@@ -1850,30 +2156,10 @@ namespace {
 // The window, `width` x `height` points of picture, on the screen the settings name (else the main one). Main thread.
 void make_window(int width, int height) {
     using namespace galaxy::sdl;
-    NSScreen* screen = NSScreen.mainScreen;
-    const std::string wanted = get_render_config().monitor.data();
-    NSScreen* named = nil;
-    for (NSScreen* candidate in NSScreen.screens) {
-        if (wanted.empty()) {
-            break;
-        }
-        if (wanted == screen_id(candidate)) {
-            named = candidate;
-            break;
-        }
-        // A setting written before screens had ids names the screen.
-        if (named == nil && candidate.localizedName.UTF8String != nullptr && wanted == candidate.localizedName.UTF8String) {
-            named = candidate;
-        }
-    }
-    if (named != nil) {
-        screen = named;
-    }
-    const NSRect visible = screen.visibleFrame;
-    const NSRect content = NSMakeRect(0, 0, std::min<double>(std::max(width, 320), visible.size.width),
-                                      std::min<double>(std::max(height, 240), visible.size.height));
-    const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                                    NSWindowStyleMaskResizable;
+    NSScreen* const screen = chosen_screen(get_render_config().monitor.data());
+    const NSSize size = content_points(screen, width, height);
+    const NSRect content = NSMakeRect(0, 0, size.width, size.height);
+    const NSWindowStyleMask style = kWindowStyle;
     NSWindow* const window = [[NSWindow alloc] initWithContentRect:content styleMask:style backing:NSBackingStoreBuffered defer:NO
                                                             screen:screen];
     window.releasedWhenClosed = NO;
@@ -1888,14 +2174,14 @@ void make_window(int width, int height) {
     window.contentView = (NSView*)view;
     window.delegate = (id<NSWindowDelegate>)g_delegate;
     [window makeFirstResponder:(NSView*)view];
-    // In the middle of the screen's free area.
-    const NSRect frame = window.frame;
-    [window setFrameOrigin:NSMakePoint(NSMidX(visible) - frame.size.width / 2.0, NSMidY(visible) - frame.size.height / 2.0)];
-    ((NSView*)view).layer.contentsScale = window.backingScaleFactor;
+    centre_on(window, screen);  // in the middle of the screen's free area
+    g_placed = galaxy::render::desktop_display::choice_of(get_render_config(), hidden_window_mode_enabled());
+    ((NSView*)view).layer.contentsScale = pixels_per_point(window);
     g_window = window;
     g_view = view;
     g_layer.store((__bridge void*)((NSView*)view).layer, std::memory_order_release);
     update_window_size();
+    g_placed_client = picture_pixels();
     // LumaCore's text requests: this window takes typed text (NebulaView, NSTextInputClient).
     {
         const std::lock_guard<std::mutex> lock(g_input_mutex);
@@ -2055,7 +2341,7 @@ void resize_window_client(unsigned width, unsigned height) noexcept {
     using namespace galaxy::sdl;
     on_main(^{
         if (g_window != nil && g_view != nil) {
-            const CGFloat scale = g_window.backingScaleFactor > 0.0 ? g_window.backingScaleFactor : 1.0;
+            const CGFloat scale = pixels_per_point(g_window);
             [g_window setContentSize:NSMakeSize(static_cast<CGFloat>(width) / scale, static_cast<CGFloat>(height) / scale)];
         }
     });
@@ -2161,6 +2447,10 @@ bool dlss_files_present() {
     return false;
 }
 
+bool dlss_rr_files_present() {
+    return false;
+}
+
 bool frame_generation_files_present() {
     return false;
 }
@@ -2170,6 +2460,10 @@ bool xess_files_present() {
 }
 
 unsigned vendor_megabytes(unsigned) {
+    return 0u;
+}
+
+unsigned vendor_missing_megabytes(unsigned) {
     return 0u;
 }
 
@@ -2272,18 +2566,19 @@ host::HostPointerTransitionPoll poll_host_pointer_transition(std::uint64_t) noex
 }
 
 void native_settings_post_key(std::uintptr_t virtual_key) noexcept {
-    const std::lock_guard<std::mutex> lock(galaxy::sdl::g_menu_keys_mutex);
-    galaxy::sdl::g_menu_keys.push_back(virtual_key);
+    {
+        const std::lock_guard<std::mutex> lock(galaxy::sdl::g_menu_keys_mutex);
+        galaxy::sdl::g_menu_keys.push_back(virtual_key);
+    }
+    galaxy::sdl::wake_pump();
 }
 
 void native_settings_post_keyboard_key(std::uintptr_t virtual_key) noexcept {
-    const std::lock_guard<std::mutex> lock(galaxy::sdl::g_menu_keys_mutex);
-    galaxy::sdl::g_menu_keys.push_back(virtual_key | kMenuKeyKeyboard);
-}
-
-void native_settings_pad_hide_held_buttons(const std::uint16_t buttons) noexcept {
-    const std::uint16_t held = buttons != 0u ? buttons : galaxy::sdl::g_menu_pad.previous;
-    galaxy::input::native_settings_pad_hide_held(galaxy::sdl::g_menu_pad, held);
+    {
+        const std::lock_guard<std::mutex> lock(galaxy::sdl::g_menu_keys_mutex);
+        galaxy::sdl::g_menu_keys.push_back(virtual_key | kMenuKeyKeyboard);
+    }
+    galaxy::sdl::wake_pump();
 }
 
 }  // namespace galaxy::render
@@ -2300,6 +2595,7 @@ std::size_t connected_controllers(std::span<input::ControllerInfo> out) noexcept
             info.scheme = state.pads[i].scheme;
             info.slot = static_cast<std::uint8_t>(i);
             info.icons = state.pad_icons[i];
+            info.battery = state.pad_batteries[i];
             // The kind's name in the player's language (a view of a static string ended by a 0).
             info.model = galaxy::host_text(state.pads[i].scheme == input::ControlScheme::PlayStation ? "PlayStation controller"
                                            : state.pads[i].scheme == input::ControlScheme::SwitchPro  ? "Switch controller"
@@ -2320,61 +2616,25 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
         return input::DeviceKey{input::ControlScheme::Keyboard, input::kKeyboardSlot};
     }
     if (last >= galaxy::sdl::kLastPad) {
-        return input::DeviceKey{static_cast<input::ControlScheme>(last - galaxy::sdl::kLastPad), 0u};
+        return input::DeviceKey{static_cast<input::ControlScheme>(last - galaxy::sdl::kLastPad),
+                                galaxy::sdl::g_last_pad_slot.load(std::memory_order_relaxed)};
     }
     return std::nullopt;
 }
 
-std::uint16_t menu_pad_buttons_snapshot() noexcept {
-    return galaxy::sdl::g_menu_pad_buttons_snapshot.load(std::memory_order_relaxed);
-}
-
-bool pads_drop_injected_window_keys() noexcept {
-    const galaxy::sdl::InputState state = galaxy::sdl::input_state();
-    for (const galaxy::input::PadSample& pad : state.pads) {
-        if (pad.connected) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool menu_controller_led() noexcept {
-    using input::ControlScheme;
-    const RuntimeInputMode mode = get_runtime_settings().input_mode;
-    if (mode == RuntimeInputMode::KeyboardMouse) {
-        return false;
-    }
-    if (mode == RuntimeInputMode::Controller || is_wii_remote_mode(mode)) {
-        return true;
-    }
-    const std::optional<input::DeviceKey> device = last_input_device();
-    if (!device.has_value()) {
-        return !keyboard_or_mouse_attached();
-    }
-    return input::scheme_is_gamepad(device->scheme);
-}
-
 void arm_controller_binding_capture(input::ControlScheme scheme, std::uint32_t slot) noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    galaxy::sdl::g_capture_result.reset();
-    galaxy::sdl::g_capture_device = input::DeviceKey{scheme, slot};
+    galaxy::sdl::g_binding_wait.arm(input::DeviceKey{scheme, slot});
 }
 
 void cancel_controller_binding_capture() noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    galaxy::sdl::g_capture_device.reset();
-    galaxy::sdl::g_capture_result.reset();
+    galaxy::sdl::g_binding_wait.cancel();
 }
 
 std::optional<input::InputSource> take_controller_binding_capture() noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    std::optional<input::InputSource> result = galaxy::sdl::g_capture_result;
-    if (result.has_value()) {
-        galaxy::sdl::g_capture_device.reset();
-        galaxy::sdl::g_capture_result.reset();
-    }
-    return result;
+    return galaxy::sdl::g_binding_wait.take();
 }
 
 // The style Auto shows now (button_icons sets it, the settings menu reads it).
@@ -2390,6 +2650,12 @@ void note_keyboard_input() noexcept {
 
 // The host's virtual keys are physical places (virtual_key: a letter key is the letter at its place on a US keyboard),
 // as SDL's are, so a letter place is its own key.
+char16_t key_character(input::InputSource source) noexcept {
+    // A Key binding of a letter names the layout's letter already (logical_key_of); everything else names a place.
+    if (source.kind == input::SourceKind::Key && source.code >= 'A' && source.code <= 'Z') return source.code;
+    return galaxy::sdl::g_key_characters[source.code].load(std::memory_order_relaxed);
+}
+
 bool key_opens_home(std::uintptr_t virtual_key) noexcept {
     if (virtual_key == 0u || virtual_key > 0xFFu) return false;
     const input::BindingTable keys = input::key_position_labels(
@@ -2452,6 +2718,11 @@ bool keyboard_or_mouse_attached() noexcept {
     return true;
 }
 
+// Asked only once a mouse or trackpad moved the pointer (InputState::mouse_pointer).
+bool mouse_attached() noexcept {
+    return true;
+}
+
 JoyConStatus joycon_status() noexcept {
     return {};
 }
@@ -2459,8 +2730,9 @@ JoyConStatus joycon_status() noexcept {
 void set_joycon_pairing(bool) noexcept {}
 
 // The game's button icons (the Windows host's rules): the ButtonIcons setting; Auto's the keyboard's after a key or
-// mouse button (always in the keyboard and mouse input mode, never in the controller one), a controller's family
-// after its input while it stays attached, else the Wii's.
+// mouse button, and from the start while nothing has given input yet (a Mac has its keyboard at hand), always in the
+// keyboard and mouse input mode, never in the controller one; a controller's family after its input while it stays
+// attached.
 input::ButtonIconSpec button_icons(bool menu) noexcept {
     using input::ButtonIconStyle;
     using input::ControlScheme;
@@ -2469,14 +2741,11 @@ input::ButtonIconSpec button_icons(bool menu) noexcept {
         last >= galaxy::sdl::kLastPad ? std::optional<ControlScheme>(static_cast<ControlScheme>(last - galaxy::sdl::kLastPad))
                                       : std::nullopt;
     const RuntimeInputMode mode = get_runtime_settings().input_mode;
-    const bool keyboard = mode == RuntimeInputMode::KeyboardMouse ||
-                          (mode != RuntimeInputMode::Controller && last == galaxy::sdl::kLastKeyboard);
-    ButtonIconStyle style = ButtonIconStyle::Game;
-    if (keyboard) {
-        style = ButtonIconStyle::Keyboard;
-    } else if (pad.has_value()) {
-        style = input::button_icon_style(*pad);
-    }
+    const input::LastInput kind = last == galaxy::sdl::kLastKeyboard ? input::LastInput::Keyboard
+                                  : pad.has_value()                  ? input::LastInput::Pad
+                                                                     : input::LastInput::None;
+    ButtonIconStyle style = input::auto_icon_style(kind, pad, true, mode == RuntimeInputMode::KeyboardMouse,
+                                                   mode == RuntimeInputMode::Controller);
     g_auto_icon_style.store(style, std::memory_order_relaxed);
     switch (get_runtime_settings().button_icons) {
     case ButtonIcons::Auto: break;
