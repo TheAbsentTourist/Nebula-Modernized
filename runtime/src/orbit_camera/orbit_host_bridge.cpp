@@ -32,6 +32,7 @@ std::atomic<bool> g_game_holds_player{false};
 std::atomic<std::uint32_t> g_game_bridge_seq{0u};
 
 std::atomic<bool> g_game_frame_look_on{false};
+std::atomic<std::uint8_t> g_game_frame_look_device{0u};
 std::atomic<std::uint32_t> g_game_frame_look_yaw_bits{0u};
 std::atomic<std::uint32_t> g_game_frame_look_pitch_bits{0u};
 std::atomic<std::uint32_t> g_game_look_seq{0u};
@@ -151,6 +152,7 @@ void publish_orbit_game_look(const OrbitGameLook& look) noexcept {
     g_game_look_seq.fetch_add(1u, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
     g_game_frame_look_on.store(look.on, std::memory_order_relaxed);
+    g_game_frame_look_device.store(look.device, std::memory_order_relaxed);
     g_game_frame_look_yaw_bits.store(float_bits(look.yaw), std::memory_order_relaxed);
     g_game_frame_look_pitch_bits.store(float_bits(look.pitch), std::memory_order_relaxed);
     g_game_look_seq.fetch_add(1u, std::memory_order_release);
@@ -164,6 +166,7 @@ OrbitGameLook orbit_game_look() noexcept {
             continue;
         }
         out.on = g_game_frame_look_on.load(std::memory_order_relaxed);
+        out.device = g_game_frame_look_device.load(std::memory_order_relaxed);
         out.yaw = bits_float(g_game_frame_look_yaw_bits.load(std::memory_order_relaxed));
         out.pitch = bits_float(g_game_frame_look_pitch_bits.load(std::memory_order_relaxed));
         std::atomic_thread_fence(std::memory_order_acquire);
@@ -203,6 +206,7 @@ extern "C" void nebula_orbit_publish_game_look(void* user, const NebulaOrbitGame
     }
     OrbitGameLook out{};
     out.on = look->on != 0u;
+    out.device = look->reserved[0];
     out.yaw = look->yaw;
     out.pitch = look->pitch;
     publish_orbit_game_look(out);
@@ -250,7 +254,8 @@ extern "C" void nebula_orbit_game_look(void* user, NebulaOrbitGameLook* out) {
     }
     const OrbitGameLook look = orbit_game_look();
     out->on = look.on ? 1u : 0u;
-    out->reserved[0] = out->reserved[1] = out->reserved[2] = 0u;
+    out->reserved[0] = look.device;
+    out->reserved[1] = out->reserved[2] = 0u;
     out->yaw = look.yaw;
     out->pitch = look.pitch;
 }

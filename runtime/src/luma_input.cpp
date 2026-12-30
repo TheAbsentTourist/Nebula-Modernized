@@ -2163,6 +2163,7 @@ void game_read(std::uint32_t player, NebulaInputSample* sample, std::uint32_t de
             if (g_native_orbit_look_on.load(std::memory_order_acquire)) {
                 const float scale = g_native_orbit_look_scale.load(std::memory_order_relaxed);
                 look.on = g_look_frame.on;
+                look.device = static_cast<std::uint8_t>(g_look_frame.device);
                 look.yaw = g_look_frame.yaw * scale;
                 look.pitch = g_look_frame.pitch * scale;
             }

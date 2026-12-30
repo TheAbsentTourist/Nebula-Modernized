@@ -301,6 +301,10 @@ static double expd(double x) {
     return scale2(y, (int)k);
 }
 
+double exp(double x) {
+    return expd(x);
+}
+
 double pow(double x, double y) {
     if (y == 0.0 || x == 1.0) {
         return 1.0;
@@ -347,6 +351,10 @@ float asinf(float x) {
 
 float acosf(float x) {
     return (float)acos(x);
+}
+
+float expf(float x) {
+    return (float)expd(x);
 }
 
 float powf(float x, float y) {

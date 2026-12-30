@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 194u
+#define NEBULA_GAME_API_VERSION 195u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -542,6 +542,8 @@ enum {
     NEBULA_OPTION_ORBIT_INVERT_Y,
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
+    /* 1 eases pitch back toward the horizon while running with the camera high (NebulaFreeCam-style). */
+    NEBULA_OPTION_ORBIT_RUN_PITCH_SETTLE,
     /* Movement (Nebula-Modernized Odyssey-style tweaks): 1 on, 0 off. */
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,
@@ -1203,7 +1205,7 @@ typedef struct NebulaOrbitGameBridge {
 
 typedef struct NebulaOrbitGameLook {
     uint8_t on;
-    uint8_t reserved[3];
+    uint8_t reserved[3]; /* reserved[0]: LUMA_INPUT_DEVICE_* for the look delta */
     float yaw;
     float pitch;
 } NebulaOrbitGameLook;

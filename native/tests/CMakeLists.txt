@@ -411,6 +411,9 @@ native_test(nebula_orbit_math_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_or
 native_test(nebula_orbit_arm_collision_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_arm_collision_tests.cpp"
     "${game_src}/Camera/NebulaOrbitArmCollision.cpp" "${game_src}/Camera/NebulaOrbitMath.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
+native_test(nebula_orbit_look_input_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_look_input_tests.cpp"
+    "${game_src}/Camera/NebulaOrbitLookInput.cpp" "${game_src}/Camera/NebulaOrbitMath.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
 # Camera-type drift vs native-view yield (Game/Camera/NebulaOrbitCameras.hpp, header only).
 native_test(nebula_orbit_cameras_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_cameras_tests.cpp")
 
