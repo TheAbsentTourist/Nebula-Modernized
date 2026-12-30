@@ -2,6 +2,8 @@
 // forwards through NebulaHostServices (orbit_host_bridge_game.cpp).
 #pragma once
 
+#include "galaxy/runtime_settings.h"
+
 #include <cstdint>
 
 struct NebulaOrbitGameBridge;
@@ -71,6 +73,14 @@ void publish_orbit_game_look(const OrbitGameLook& look) noexcept;
 [[nodiscard]] inline bool cannon_cursor_confine(const OrbitGameBridge& bridge, const OrbitHostFrame& host) noexcept {
     return bridge.enabled && bridge.game_view && bridge.play_aiming && !bridge.look_on && host.window_focused &&
            !host.host_menu_open;
+}
+
+// While native orbit zoom is on in play, the game reads pointer_wheel for zoom; wheel notches are not control bindings.
+[[nodiscard]] inline bool orbit_reserves_mouse_wheel(const OrbitGameBridge& bridge) noexcept {
+    if (!bridge.enabled || !galaxy::get_runtime_settings().orbit_camera.zoom) {
+        return false;
+    }
+    return bridge.input_active && bridge.holds_player && !bridge.game_menu_active;
 }
 
 }  // namespace galaxy::orbit_camera
