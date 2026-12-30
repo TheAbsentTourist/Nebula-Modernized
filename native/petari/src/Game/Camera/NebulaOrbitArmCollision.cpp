@@ -28,11 +28,6 @@ f32 clampf(f32 v, f32 lo, f32 hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-f32 lenOr(const Vec3f& v, f32 fallback) {
-    const f32 l = v.length();
-    return l > 1.0e-6f ? l : fallback;
-}
-
 Vec3f unitOr(const Vec3f& v, const Vec3f& fallback) {
     if (v.squared() < 1.0e-8f) {
         return fallback;
