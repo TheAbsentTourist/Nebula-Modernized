@@ -40,4 +40,16 @@ namespace NebulaRowButtons {
         const float room = right - span - cLabelGap - labelX;
         return room > 0.0f ? room : 0.0f;
     }
+
+    // Row chips sit on the list card. The list's right edge is `listRight`; the inspector lane is outside that
+    // and outside the list clip. Anchoring to the panel's `contentRight` draws the chips in the inspector, where
+    // the clip hides them (labels still show).
+    inline float rowButtonsAnchor(float listRight, float cardInset) {
+        return listRight - cardInset;
+    }
+
+    // A chip of `width` centred at `centre` is inside the list clip's right edge.
+    inline bool chipInsideClip(float centre, float width, float clipRight) {
+        return centre + width * 0.5f <= clipRight + 0.01f;
+    }
 }  // namespace NebulaRowButtons

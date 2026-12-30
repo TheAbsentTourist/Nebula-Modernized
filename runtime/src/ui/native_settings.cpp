@@ -109,6 +109,7 @@
 #include "galaxy/ui/controls_settings_layout.h"
 #include "galaxy/ui/setting_previews.h"
 #include "galaxy/ui/settings_audio_page.h"
+#include "galaxy/ui/settings_ingame_audio_rows.h"
 #include "galaxy/ui/settings_display_page.h"
 #include "galaxy/ui/settings_advanced_page.h"
 #include "galaxy/ui/settings_system_page.h"
@@ -1314,7 +1315,10 @@ unsigned native_settings_row_count(unsigned tab) {
         return static_cast<unsigned>(
             settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps()).size());
     }
-    return controls_row_count();
+    // CONTROLS and AUDIO are indexed pages, not settings_page() lists.
+    static_assert(kAudioTab == galaxy::ui::kInGameAudioTab, "in-game Audio tab");
+    static_assert(kAudioResetRow + 1u == galaxy::ui::kInGameAudioRowCount, "in-game Audio row count");
+    return galaxy::ui::ingame_indexed_row_count(tab, controls_row_count());
 }
 
 // A heading row (never selected).
@@ -1323,6 +1327,10 @@ bool native_settings_heading(unsigned tab, unsigned row) {
     if (tab == kControlsTab) {
         const std::vector<ControlsRowInfo> rows = controls_rows();
         return row < rows.size() && rows[row].kind == ControlsRow::Heading;
+    }
+    // Indexed Audio has no headings. settings_page(3) is the launcher audio_page() list (VOLUMES / OUTPUT / ACTIONS).
+    if (tab == kAudioTab) {
+        return galaxy::ui::ingame_audio_heading(row);
     }
     const auto page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
     return row < page.size() && page[row].heading;
@@ -2320,6 +2328,9 @@ std::size_t selected_settings_buttons() {
                    ? 1u
                    : 0u;
     }
+    if (tab == kAudioTab) {
+        return row == kAudioResetRow ? 1u : 0u;
+    }
     if (!settings_page_tab(tab)) {
         return 0u;
     }
@@ -2394,6 +2405,14 @@ void press_settings_button(unsigned button) {
         adjust_native_setting(1);
         return;
     }
+    if (tab == kAudioTab) {
+        (void)button;
+        if (row == kAudioResetRow) {
+            s_runtime_draft.audio = RuntimeAudioSettings{};
+            std::cerr << "[settings] AUDIO: RESET\n";
+        }
+        return;
+    }
     if (!settings_page_tab(tab) || settings_display_confirming()) {
         return;
     }
@@ -2421,11 +2440,20 @@ SliderPlace settings_slider(unsigned tab, unsigned row, const std::vector<Settin
         }
         return place;
     }
-    if (tab != kControlsTab) return place;
     const auto along = [&place](float value, float first, float step, float last) {
         place.steps = static_cast<unsigned>(std::lround((last - first) / step));
         place.at = static_cast<unsigned>(std::clamp(std::lround((value - first) / step), 0l, static_cast<long>(place.steps)));
     };
+    if (tab == kAudioTab) {
+        const RuntimeSettings& settings = s_runtime_draft;
+        const float gains[] = {settings.audio.master, settings.audio.music, settings.audio.sfx, settings.audio.voice,
+                               settings.audio.ambience, settings.audio.cutscene, settings.audio.wiimote_speaker};
+        if (galaxy::ui::ingame_audio_is_volume_row(row) && row < std::size(gains)) {
+            along(gains[row], 0.0f, 0.05f, 2.0f);
+        }
+        return place;
+    }
+    if (tab != kControlsTab) return place;
     const galaxy::input::SchemeTuning& tuning = s_controls_draft.tune(s_controls_scheme);
     switch (row < controls.size() ? controls[row].kind : ControlsRowInfo{}.kind) {
     case ControlsRow::PointerSpeed: along(tuning.pointer_speed, 0.2f, 0.2f, 6.0f); break;
