@@ -7056,7 +7056,6 @@ bool RendererD3D12::begin_output_scene(bool resolve_msaa_only) {
     const RenderConfig cfg = get_render_config();
     // The 2D layer's size (hud_extent) in the output's place; a screenshot and Nebula's menus keep the output's own.
     const auto layer = [&](const FrameMap& full_size) {
-        if (!shot_output_.empty() || sharp_2d_requested()) return full_size;
         if (display_in_ || !shot_output_.empty() || sharp_2d_requested()) return full_size;  // a display's 2D is its own pixels
         const Extent made = hud_extent(cfg, {full_size.width, full_size.height},
                                        upscale_output_.empty() ? Extent{full_size.width, full_size.height}
@@ -7130,7 +7129,6 @@ bool RendererD3D12::begin_output_scene(bool resolve_msaa_only) {
         command_list_->ClearDepthStencilView(
             live_->dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
             far_values.reversed_depth, 0u, 0u, nullptr);
-        if (shot_output_.empty()) {  // that one picture without its in-between (another size than the chain's)
         if (shot_output_.empty() && !display_in_) {  // that one picture without its in-between (another size than the chain's)
             take_fg_hudless_scene();
         }

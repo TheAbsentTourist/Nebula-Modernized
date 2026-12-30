@@ -77,7 +77,8 @@ constexpr NamedKey kNamedKeys[] = {
 };
 
 constexpr std::array<const char*, kMouseButtonCount> kMouseNames{
-    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5"};
+    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5", "MouseWheelUp", "MouseWheelDown"};
+static_assert(kMouseNames.size() == kMouseButtonCount);
 
 constexpr std::array<const char*, pad::kButtonBitCount> kXboxButtonNames{
     "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "Menu", "View", "LS", "RS",
