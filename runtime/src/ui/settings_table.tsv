@@ -93,6 +93,8 @@ orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	OrbitInvertX	no
 orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	OrbitInvertY	now	-	y	y	-	Orbit invert pitch
 orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit spring-arm collision
 orbit.run_pitch_settle	runtime	orbit_camera.run_pitch_settle	bool	0|1	1	General	OrbitRunPitchSettle	now	-	y	y	-	Run pitch settle
+orbit.follow_assist	runtime	orbit_camera.follow_assist	enum	off|subtle|classic	classic	General	OrbitFollowAssist	now	-	y	y	-	Follow assist
+orbit.chase_mode	runtime	orbit_camera.chase_mode	bool	0|1	1	General	OrbitChaseMode	now	-	y	y	-	Chase mode
 steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	SteamTrackpadCursor	now	-	y	y	Steam Controller selected	Right trackpad pointer; L1 and R1 fire Star Bits
 cutscene_upscale	runtime	modernized_cutscene.upscale	enum	off|shader|local	off	General	CutsceneUpscale	now	-	y	y	-	Cutscene upscale
 movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	MovementHipDropJump	now	-	y	y	-	Ground-pound jump boost

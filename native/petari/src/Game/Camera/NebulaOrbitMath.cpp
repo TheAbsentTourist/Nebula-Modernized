@@ -111,11 +111,6 @@ SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 
     return SlerpUpStep{next_up, axis, step};
 }
 
-f32 smoothstep01(f32 t) {
-    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
-    return x * x * (3.0f - 2.0f * x);
-}
-
 f32 saturate01(f32 x) {
     return FloatUtil::clamp(x, 0.0f, 1.0f);
 }
@@ -285,6 +280,11 @@ Pose orthonormalPose(const Pose& pose) {
 }
 
 }  // namespace
+
+f32 smoothstep01(f32 t) {
+    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
 
 Pull pullStart() {
     return Pull{};
@@ -510,14 +510,6 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
         result.blend.up = to.up;
     }
     return result;
-}
-
-f32 idleDriftRate(s32 idle_frames) {
-    if (idle_frames < kIdleGraceFrames) {
-        return 0.0f;
-    }
-    const f32 t = static_cast< f32 >(idle_frames - kIdleGraceFrames) / static_cast< f32 >(kIdleRampFrames);
-    return kIdleDriftCap * smoothstep01(t);
 }
 
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up) {
@@ -953,15 +945,6 @@ OrbitCam applyRunPitchSettle(const OrbitCam& cam, const Vec3f& up, f32 quiet_sec
     OrbitCam next = cam;
     next.dir = unitOrDefault(setElevation(offset, up, settled, offset), cam.dir);
     next.up = up;
-    return stabilizeCamBasis(next);
-}
-
-OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate) {
-    if (!locked || !idle || rate < 0.000001f) {
-        return cam;
-    }
-    OrbitCam next = cam;
-    next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f), cam.twist_axis);
     return stabilizeCamBasis(next);
 }
 

@@ -966,9 +966,6 @@ int main() {
         expect(max_lag < 0.03f, "one degree per frame planet walk keeps horizon within two degrees");
     }
 
-    expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
-    expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
-    expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");
 
     if (sFailures != 0) {
         printf("nebula_orbit_math_tests: %d failure(s)\n", sFailures);

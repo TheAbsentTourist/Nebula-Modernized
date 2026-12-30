@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 195u
+#define NEBULA_GAME_API_VERSION 196u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -544,6 +544,10 @@ enum {
     NEBULA_OPTION_ORBIT_COLLISION,
     /* 1 eases pitch back toward the horizon while running with the camera high (NebulaFreeCam-style). */
     NEBULA_OPTION_ORBIT_RUN_PITCH_SETTLE,
+    /* Follow assist: 0 off, 1 subtle, 2 classic (NebulaFreeCam-style orbit follow). */
+    NEBULA_OPTION_ORBIT_FOLLOW_ASSIST,
+    /* 1 enables chase follow while swimming, flying, sliding, and racing. */
+    NEBULA_OPTION_ORBIT_CHASE_MODE,
     /* Movement (Nebula-Modernized Odyssey-style tweaks): 1 on, 0 off. */
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,
