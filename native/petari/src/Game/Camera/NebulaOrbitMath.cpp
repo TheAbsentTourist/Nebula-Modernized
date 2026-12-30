@@ -522,14 +522,6 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
     return result;
 }
 
-f32 idleDriftRate(s32 idle_frames) {
-    if (idle_frames < kIdleGraceFrames) {
-        return 0.0f;
-    }
-    const f32 t = static_cast< f32 >(idle_frames - kIdleGraceFrames) / static_cast< f32 >(kIdleRampFrames);
-    return kIdleDriftCap * smoothstep01(t);
-}
-
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up) {
     const f32 total = acosOf(FloatUtil::clamp(unitOrDefault(from_up, from_up).dot(unitOrDefault(to_up, to_up)), -1.0f, 1.0f));
     if (total <= kUpFlipRampAngle) {
@@ -871,15 +863,6 @@ OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bo
     OrbitCam next = cam;
     next.dir = turnDir(cam.dir, up, yaw, dy);
     next.up = up;
-    return stabilizeCamBasis(next);
-}
-
-OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate) {
-    if (!locked || !idle || rate < 0.000001f) {
-        return cam;
-    }
-    OrbitCam next = cam;
-    next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f), cam.twist_axis);
     return stabilizeCamBasis(next);
 }
 

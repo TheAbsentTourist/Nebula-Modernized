@@ -298,6 +298,23 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
             };
         };
         rows.push_back({"MODERNIZED CONTROLS", {}, nullptr, {}, true});
+        static constexpr const char* kFollowAssist[] = {"OFF", "SUBTLE", "CLASSIC"};
+        const OrbitFollowAssist follow = draft_runtime.orbit_camera.follow_assist;
+        rows.push_back({"FOLLOW ASSIST",
+                        kFollowAssist[std::min<std::size_t>(static_cast<std::size_t>(follow), 2u)],
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            const unsigned now = static_cast<unsigned>(draft_runtime.orbit_camera.follow_assist);
+                            draft_runtime.orbit_camera.follow_assist = static_cast<OrbitFollowAssist>(
+                                settings_step(now, static_cast<unsigned>(std::size(kFollowAssist)), delta));
+                        },
+                        {}});
+        rows.push_back({"CHASE MODE", draft_runtime.orbit_camera.chase_mode ? std::string("ON") : std::string("OFF"),
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) return;
+                            draft_runtime.orbit_camera.chase_mode = !draft_runtime.orbit_camera.chase_mode;
+                        },
+                        {}});
         const auto& m = draft_runtime.modernized_movement;
         rows.push_back({"GROUND-POUND JUMP BOOST", m.hip_drop_jump ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::hip_drop_jump),

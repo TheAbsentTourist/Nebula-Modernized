@@ -930,10 +930,6 @@ int main() {
         expect(cam.dir.length() > 0.99f, "curved-edge loop heading stays unit");
     }
 
-    expect(idleDriftRate(0) == 0.0f, "idle drift grace at zero");
-    expect(idleDriftRate(kIdleGraceFrames - 1) == 0.0f, "idle drift grace before ramp");
-    expect(idleDriftRate(kIdleGraceFrames + kIdleRampFrames) > kIdleDriftCap - 0.002f, "idle drift reaches cap");
-
     if (sFailures != 0) {
         printf("nebula_orbit_math_tests: %d failure(s)\n", sFailures);
         return 1;

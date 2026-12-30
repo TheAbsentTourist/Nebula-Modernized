@@ -8,8 +8,10 @@
 #include "Game/Camera/CameraManGame.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #include "Game/Camera/NebulaOrbitCameras.hpp"
+#include "Game/Camera/NebulaOrbitFollow.hpp"
 #include "Game/Camera/NebulaOrbitMath.hpp"
 #include "Game/Camera/NebulaOrbitModes.hpp"
+#include "Game/MapObj/GCapture.hpp"
 #include "Game/Map/HitInfo.hpp"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/Player/MarioActor.hpp"
@@ -47,6 +49,8 @@ struct Settings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    FollowAssist follow_assist = FollowAssist::Classic;
+    bool chase_mode = true;
 };
 
 Settings loadSettings() {
@@ -57,6 +61,18 @@ Settings loadSettings() {
     s.invert_x = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_X) != 0u;
     s.invert_y = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_Y) != 0u;
     s.collision = NebulaHost::option(NEBULA_OPTION_ORBIT_COLLISION) != 0u;
+    switch (NebulaHost::option(NEBULA_OPTION_ORBIT_FOLLOW_ASSIST)) {
+    case 0u:
+        s.follow_assist = FollowAssist::Off;
+        break;
+    case 1u:
+        s.follow_assist = FollowAssist::Subtle;
+        break;
+    default:
+        s.follow_assist = FollowAssist::Classic;
+        break;
+    }
+    s.chase_mode = NebulaHost::option(NEBULA_OPTION_ORBIT_CHASE_MODE) != 0u;
     if (s.look_scale < 0.05f) {
         s.look_scale = 0.05f;
     }
@@ -88,7 +104,7 @@ Pull sPull = pullStart();
 bool sWasGameView = false;
 ViewBlend sBlend = viewBlendIdle();
 bool sHolding = false;
-s32 sIdleFrames = 0;
+FollowState sFollow = followStateStart();
 Pose sLastDisplayed{};
 f32 sLastFov = 45.0f;
 bool sLastDisplayedValid = false;
@@ -221,6 +237,42 @@ bool cameraPointerMenu(const galaxy::orbit_camera::OrbitHostFrame& host) {
 }
 
 bool lockedCamera(CameraDirector* director);
+
+FollowContext buildFollowContext(const Settings& settings, CameraDirector* director) {
+    FollowContext ctx{};
+    ctx.assist = settings.follow_assist;
+    ctx.chase_mode = settings.chase_mode;
+    ctx.chase_scene = cameraChaseKind(currentCameraType(director));
+    ctx.swim = MR::isPlayerSwimming();
+    ctx.fly = MR::isPlayerFlying();
+    ctx.ground = MR::isOnGroundPlayer();
+    ctx.captured = MR::isPlayerGCaptured();
+    ctx.up = sCam.up;
+    if (!hasPlayer()) {
+        return ctx;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    Vec3f pos = mario->mCenterPos;
+    if (sFollow.have_last_pos) {
+        ctx.move = pos - sFollow.last_pos;
+    }
+    sFollow.last_pos = pos;
+    sFollow.have_last_pos = true;
+    mario->getFrontVec(&ctx.front);
+    const Vec3f* const vel_ptr = MarioAccess::getVelocity();
+    const Vec3f vel = vel_ptr != nullptr ? *vel_ptr : Vec3f{};
+    Vec3f axis = ctx.up;
+    if (axis.squared() < 1.0e-8f) {
+        axis.set(0.0f, 1.0f, 0.0f);
+    }
+    Vec3f flat_vel = vel - axis * vel.dot(axis);
+    ctx.flat_speed = flat_vel.length();
+    f32 stick_x = 0.0f;
+    f32 stick_y = 0.0f;
+    mario->getStickValue(&stick_x, &stick_y);
+    ctx.stick_active = (stick_x * stick_x + stick_y * stick_y) > 0.01f;
+    return ctx;
+}
 const char* currentCameraType(CameraDirector* director);
 
 bool cannonView() {
@@ -503,6 +555,7 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
         sBlend = viewBlendIdle();
         sGravity = gravityTrackerStart();
         sGravityTick = 0xffffffffu;
+        sFollow = followStateStart();
     }
     sCam = cameraChange(sCam, pose->mWatchPos, up);
     sResetting = false;
@@ -529,11 +582,6 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     }
     const LookDelta turned = orbitLook(sMode, look_yaw, look_pitch);
     const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
-    if (!idle) {
-        sIdleFrames = 0;
-    } else if (lockedCamera(director) && sMode.mode == OrbitMode::Camera) {
-        sIdleFrames++;
-    }
 
     const Vec3f up = sCam.up;
     CameraPoseParam* const pose = currentPose(director);
@@ -545,10 +593,10 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
         }
     } else if (sMode.mode == OrbitMode::Camera && !idle) {
         sCam = addLookDir(sCam, up, cameraYaw(turned.yaw, settings.invert_x), -turned.pitch, settings.invert_y);
-    } else if (pose != nullptr) {
-        const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
-        const f32 drift = idleDriftRate(sIdleFrames);
-        sCam = idleDriftDir(sCam, target, lockedCamera(director), idle && sMode.mode == OrbitMode::Camera, drift);
+    } else if (sMode.mode == OrbitMode::Camera && pose != nullptr) {
+        const FollowContext ctx = buildFollowContext(settings, director);
+        const bool allow_ease = !sResetting;
+        sCam = followAssistStep(sCam, &sFollow, ctx, idle, allow_ease);
     }
 }
 
@@ -638,6 +686,7 @@ void init() {
     sBlend = viewBlendIdle();
     sGravity = gravityTrackerStart();
     sGravityTick = 0xffffffffu;
+    sFollow = followStateStart();
     sLastCameraKind[0] = '\0';
 }
 

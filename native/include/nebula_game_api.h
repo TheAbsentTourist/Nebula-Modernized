@@ -542,6 +542,10 @@ enum {
     NEBULA_OPTION_ORBIT_INVERT_Y,
     /* 1 pulls the eye in from walls (collision). */
     NEBULA_OPTION_ORBIT_COLLISION,
+    /* Follow assist: 0 off, 1 subtle, 2 classic (NebulaFreeCam-style orbit follow). */
+    NEBULA_OPTION_ORBIT_FOLLOW_ASSIST,
+    /* 1 enables chase follow while swimming, flying, sliding, and racing. */
+    NEBULA_OPTION_ORBIT_CHASE_MODE,
     /* Movement (Nebula-Modernized Odyssey-style tweaks): 1 on, 0 off. */
     NEBULA_OPTION_MOVEMENT_HIP_DROP_JUMP,
     NEBULA_OPTION_MOVEMENT_QUICK_TURNAROUND,

@@ -34,10 +34,6 @@ constexpr f32 kGravitySmoothTime = 0.12f;  // critically damped spherical track 
 constexpr f32 kGravitySampleRate = 0.32f;  // spherical low-pass of the raw gravity sample
 constexpr f32 kGravityMaxOmega = kUpSmoothMaxStep / kCamStepDt;
 constexpr s32 kViewBlendTotal = 27;
-constexpr s32 kIdleGraceFrames = 240;
-constexpr s32 kIdleRampFrames = 165;
-constexpr f32 kIdleDriftCap = 0.016f;
-
 struct Offset {
     f32 yaw = 0.0f;
     f32 pitch = 0.0f;
@@ -120,7 +116,6 @@ struct ViewBlendStep {
 };
 ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to);
 
-f32 idleDriftRate(s32 idle_frames);
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
 Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
@@ -150,7 +145,6 @@ OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step);
 bool resetDoneDir(const OrbitCam& cam, const Vec3f& target_dir);
 f32 cameraYaw(f32 look_yaw, bool invert_x);
 OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bool invert_y);
-OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate);
 
 f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);
 f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 clear);
