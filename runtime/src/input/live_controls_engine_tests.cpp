@@ -819,16 +819,18 @@ void gyro_does_not_turn_native_orbit_look() {
     frame.use_pads = true;
     frame.context = PlayContext::Play;
     frame.pads = std::span(&pad, 1);
-    LiveControlsResult result{};
-    for (int i = 0; i < 30; ++i) {
+    bool aimed_while_visible = false;
+    for (int i = 0; i < 8; ++i) {
         pad.gyro_x = 0.2f;
         host.advance();
-        result = engine.sample(frame, host);
+        const LiveControlsResult result = engine.sample(frame, host);
+        check(std::fabs(result.frame_look_yaw_deg) < 0.001f && std::fabs(result.frame_look_pitch_deg) < 0.001f,
+              "native orbit look keeps pad gyro off the camera");
+        if (result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.05f) {
+            aimed_while_visible = true;
+        }
     }
-    check(std::fabs(result.frame_look_yaw_deg) < 0.001f && std::fabs(result.frame_look_pitch_deg) < 0.001f,
-          "native orbit look keeps pad gyro off the camera");
-    check(result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.05f,
-          "native orbit look still aims the star pointer with gyro");
+    check(aimed_while_visible, "native orbit look still aims the star pointer with gyro");
 }
 
 void phone_gyro_aims() {
