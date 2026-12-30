@@ -81,7 +81,9 @@ void inject_star_bits_and_aim() {
 
     OrbitPlayInject bits{};
     bits.bits = true;
-    GameControls starred = injectGame(raw, bits);
+    GameControls bits_raw{};
+    bits_raw.buttons = galaxy::input::kButtonA;
+    GameControls starred = injectGame(bits_raw, bits);
     check((starred.buttons & galaxy::input::kButtonB) != 0, "bits maps to B");
     check((starred.buttons & galaxy::input::kButtonA) == 0, "bits strips A");
     check(starred.shake == 0, "bits clears shake");
@@ -114,6 +116,18 @@ void inject_bits_without_aim() {
     GameControls out = injectGame(raw, play);
     check((out.buttons & galaxy::input::kButtonB) != 0, "R1/bits maps to B without L1 aim");
     check(out.pointer_on == 1, "bits turns pointer on without aim");
+}
+
+void inject_crouch_keeps_star_bits_chord() {
+    // Crouch (Z) and a held star-bit chord are independent: shooting while crouched keeps both.
+    GameControls raw{};
+    raw.buttons = galaxy::input::kButtonZ;
+    OrbitPlayInject play{};
+    play.bits = true;
+    GameControls out = injectGame(raw, play);
+    check((out.buttons & galaxy::input::kButtonZ) != 0, "crouch stays while star bits fire");
+    check((out.buttons & galaxy::input::kButtonB) != 0, "star-bit chord still fires B while crouched");
+    check(out.pointer_on == 1, "star bits arm the pointer while crouched");
 }
 
 void inject_steam_touch_pointer() {
@@ -407,6 +421,7 @@ int main() {
         inject_star_bits_and_aim();
         inject_aim_keeps_host_pointer_for_pad();
         inject_bits_without_aim();
+        inject_crouch_keeps_star_bits_chord();
         inject_steam_touch_pointer();
         inject_menu_pointer_on();
         file_select_menu_stick_pointer();

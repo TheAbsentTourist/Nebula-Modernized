@@ -202,6 +202,8 @@ galaxy_test(galaxy_orbit_host_bridge_pad_mouse_tests
     SOURCES ${rt}/orbit_camera/orbit_host_bridge_pad_mouse_tests.cpp ${rt}/orbit_camera/orbit_host_bridge.cpp)
 target_include_directories(galaxy_orbit_host_bridge_pad_mouse_tests PRIVATE "${galaxy_root}/runtime/include")
 target_include_directories(galaxy_orbit_host_bridge_pad_mouse_tests PRIVATE "${galaxy_root}/native/include")
+galaxy_test(galaxy_orbit_host_bridge_abi_tests SOURCES ${rt}/orbit_camera/orbit_host_bridge_abi_tests.cpp)
+target_include_directories(galaxy_orbit_host_bridge_abi_tests PRIVATE "${galaxy_root}/native/include")
 galaxy_test(galaxy_rumble_route_tests SOURCES ${rt}/input/rumble_route_tests.cpp ${rt}/input/rumble_route.cpp)
 # A sound output the system refuses or takes away: the clock pulls meanwhile and it is tried again (kept_output.h).
 galaxy_test(galaxy_kept_output_tests SOURCES ${rt}/kept_output_tests.cpp)

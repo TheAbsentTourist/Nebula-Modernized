@@ -855,12 +855,17 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     result.pointer_rest_present = rest_present;
     result.pointer_owner = owner;
     result.menu_pointer_cursor = menu_pointer_cursor;
+    const auto pad_held = [&pad_logic_all](galaxy::input::GameInput target) {
+        return pad_logic_all.held(target);
+    };
+    // Orbit star-bit and aim chords come from the driving pad only; merged keyboard/mouse logic must not
+    // emulate mouse buttons for native orbit inject (RB/LB or their scheme equivalents on the pad).
     result.orbit_pad_mouse_right =
         use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
-        held(galaxy::input::GameInput::PointerRecenter);
+        pad_held(galaxy::input::GameInput::PointerRecenter);
     result.orbit_pad_mouse_left =
         use_pads && play_context == galaxy::input::PlayContext::Play && !frame.host_menu &&
-        held(galaxy::input::GameInput::B);
+        pad_held(galaxy::input::GameInput::B);
     result.steam_touch_pointer =
         steam_touch_cursor && driving_steam && use_pads && play_context == galaxy::input::PlayContext::Play &&
         !frame.host_menu && pointer_active && owner == galaxy::input::PointerSource::Touch;
