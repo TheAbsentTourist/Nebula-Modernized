@@ -966,6 +966,33 @@ int main() {
         expect(max_lag < 0.03f, "one degree per frame planet walk keeps horizon within two degrees");
     }
 
+    {
+        auto elev = [](const Vec3f& dir, const Vec3f& up) -> f32 {
+            const Vec3f axis = unitOrDefault(up, Vec3f(0.0f, 1.0f, 0.0f));
+            const f32 along = dir.dot(axis);
+            Vec3f flat = dir - axis * along;
+            const f32 horiz = flat.length();
+            return atan2f(along, horiz < 1.0e-8f ? 1.0e-8f : horiz);
+        };
+        const Vec3f up = v3(0.0f, 1.0f, 0.0f);
+        const Vec3f watch = v3(0.0f, 0.0f, 0.0f);
+        OrbitCam cam = snapCamToPose(watch, v3(0.0f, 0.0f, 400.0f), up);
+        cam.ready = true;
+        const f32 base_elev = elev(cam.dir, up);
+        const f32 look_pitch = 0.08f;
+        cam = addLookDir(cam, up, cameraYaw(0.0f, false), -look_pitch, false);
+        const f32 after_look_elev = elev(cam.dir, up);
+        expect(after_look_elev < base_elev - 0.02f, "vertical look changes pitch before gravity step");
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, up, cam.dir);
+        cam = smoothCamUp(cam, tracker.up, cam.dir, &tracker);
+        cam = updateFreeCam(cam, watch, eyeFromDir(watch, cam.dir, cam.dist), cam.up, true);
+        const f32 after_frame_elev = elev(cam.dir, up);
+        expect(fabsf(after_frame_elev - after_look_elev) < 0.015f,
+               "gravity frame step keeps pitch after vertical look (afterCalcPose order)");
+        expect(after_frame_elev < base_elev - 0.02f, "orbit tick preserves player pitch input");
+    }
+
 
     if (sFailures != 0) {
         printf("nebula_orbit_math_tests: %d failure(s)\n", sFailures);
