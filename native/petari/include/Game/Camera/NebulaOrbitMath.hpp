@@ -8,8 +8,12 @@
 namespace NebulaOrbit {
 
 constexpr f32 kPi = 3.14159265f;
-constexpr f32 kPitchLimit = 1.22173048f;  // 70 degrees from the local horizon
+// NebulaFreeCam tilt limits: about -22° below horizon to +78° above (ground play).
+constexpr f32 kPitchLow = -0.383972435f;
+constexpr f32 kPitchHigh = 1.36135679f;
+constexpr f32 kPitchSoft = 0.157079633f;  // 9° deceleration band at each limit
 constexpr f32 kCamStepDt = 1.0f / 60.0f;  // orbit camera updates once per 60 Hz game tick
+constexpr f32 kRunPitchSettleQuiet = 0.7f;
 
 constexpr s32 kPullGrace = 3;
 constexpr f32 kPullInRate = 0.62f;
@@ -133,6 +137,8 @@ Vec3f eyeFromDir(const Vec3f& watch, const Vec3f& dir, f32 dist);
 bool watchTeleported(const Vec3f& prev, const Vec3f& next);
 OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up);
 Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch);
+[[nodiscard]] f32 applySoftPitchDelta(f32 elev, f32 delta, f32 lo, f32 hi, f32 soft);
+[[nodiscard]] f32 runPitchSettleElev(f32 elev, f32 lo, f32 quiet_seconds, f32 stick_power, f32 dt, bool enabled);
 Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up);
 Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up);
@@ -150,6 +156,8 @@ OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step);
 bool resetDoneDir(const OrbitCam& cam, const Vec3f& target_dir);
 f32 cameraYaw(f32 look_yaw, bool invert_x);
 OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bool invert_y);
+OrbitCam applyRunPitchSettle(const OrbitCam& cam, const Vec3f& up, f32 quiet_seconds, f32 stick_power, f32 dt,
+                             bool enabled);
 OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate);
 
 f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);

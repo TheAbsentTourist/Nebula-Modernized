@@ -8,6 +8,7 @@
 #include "Game/Camera/CameraManGame.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #include "Game/Camera/NebulaOrbitCameras.hpp"
+#include "Game/Camera/NebulaOrbitLookInput.hpp"
 #include "Game/Camera/NebulaOrbitMath.hpp"
 #include "Game/Camera/NebulaOrbitModes.hpp"
 #include "Game/Map/HitInfo.hpp"
@@ -47,6 +48,7 @@ struct Settings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    bool run_pitch_settle = true;
 };
 
 Settings loadSettings() {
@@ -57,6 +59,7 @@ Settings loadSettings() {
     s.invert_x = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_X) != 0u;
     s.invert_y = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_Y) != 0u;
     s.collision = NebulaHost::option(NEBULA_OPTION_ORBIT_COLLISION) != 0u;
+    s.run_pitch_settle = NebulaHost::option(NEBULA_OPTION_ORBIT_RUN_PITCH_SETTLE) != 0u;
     if (s.look_scale < 0.05f) {
         s.look_scale = 0.05f;
     }
@@ -102,6 +105,8 @@ bool sSavedPlayCamValid = false;
 GravityTracker sGravity = gravityTrackerStart();
 u32 sCamTick = 0;
 u32 sGravityTick = 0xffffffffu;
+LookTurnState sLookTurn{};
+f32 sLookQuietSeconds = 10.0f;
 
 bool sampleGravityUp(MarioActor* mario, const Vec3f& pos, Vec3f* out) {
     Vec3f pull;
@@ -450,6 +455,8 @@ void releaseCamera() {
     sGravity = gravityTrackerStart();
     sGravityTick = 0xffffffffu;
     sSavedPlayCamValid = false;
+    sLookTurn = LookTurnState{};
+    sLookQuietSeconds = 10.0f;
 }
 
 void applyBlendedView(const Pose& p, f32 fov) {
@@ -509,6 +516,17 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
     (void)director;
 }
 
+f32 playerStickPower() {
+    if (!hasPlayer()) {
+        return 0.0f;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (mario == nullptr || mario->mMario == nullptr) {
+        return 0.0f;
+    }
+    return mario->mMario->mStickPos.z;
+}
+
 void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGameLook& look,
                   const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
     const bool mouse_right = (host.mouse_buttons & 2u) != 0u;
@@ -521,8 +539,12 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
 
     // look.on is "look is holding", not "orbit view should show". Dropping the
     // native eye here camera-cuts interpolation and resets wall pull.
-    const f32 look_yaw = look.on ? look.yaw : 0.0f;
-    const f32 look_pitch = look.on ? look.pitch : 0.0f;
+    const f32 raw_yaw = look.on ? look.yaw : 0.0f;
+    const f32 raw_pitch = look.on ? look.pitch : 0.0f;
+    const LookTurnDelta processed =
+        processOrbitLookInput(look.device, raw_yaw, raw_pitch, settings.look_scale, kCamStepDt, &sLookTurn);
+    const f32 look_yaw = processed.yaw;
+    const f32 look_pitch = processed.pitch;
     sMode = modeStep(sMode, mouse_right, look_yaw, look_pitch, settings.pointer_gain);
     if (middle_pressed) {
         sResetting = true;
@@ -531,8 +553,12 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
     if (!idle) {
         sIdleFrames = 0;
-    } else if (lockedCamera(director) && sMode.mode == OrbitMode::Camera) {
-        sIdleFrames++;
+        sLookQuietSeconds = 0.0f;
+    } else {
+        sLookQuietSeconds = std::min(sLookQuietSeconds + kCamStepDt, 10.0f);
+        if (lockedCamera(director) && sMode.mode == OrbitMode::Camera) {
+            sIdleFrames++;
+        }
     }
 
     const Vec3f up = sCam.up;
@@ -546,6 +572,10 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     } else if (sMode.mode == OrbitMode::Camera && !idle) {
         sCam = addLookDir(sCam, up, cameraYaw(turned.yaw, settings.invert_x), -turned.pitch, settings.invert_y);
     } else if (pose != nullptr) {
+        if (sMode.mode == OrbitMode::Camera) {
+            sCam = applyRunPitchSettle(sCam, up, sLookQuietSeconds, playerStickPower(), kCamStepDt,
+                                       settings.run_pitch_settle);
+        }
         const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
         const f32 drift = idleDriftRate(sIdleFrames);
         sCam = idleDriftDir(sCam, target, lockedCamera(director), idle && sMode.mode == OrbitMode::Camera, drift);

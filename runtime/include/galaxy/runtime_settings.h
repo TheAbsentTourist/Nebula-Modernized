@@ -123,6 +123,7 @@ struct OrbitCameraSettings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    bool run_pitch_settle = true;
 
     friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
 };

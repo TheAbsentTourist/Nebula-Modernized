@@ -320,6 +320,14 @@ std::vector<SettingsRow> general_page(const RuntimeSettings& runtime, RuntimeSet
         rows.push_back({"CIRCLE MOVEMENT TO SPIN", m.spin_circle ? std::string("ON") : std::string("OFF"),
                         movement_toggle(&ModernizedMovementSettings::spin_circle),
                         "A QUICK CIRCLE ON THE STICK TRIGGERS A SPIN ATTACK"});
+        const auto& orbit = draft_runtime.orbit_camera;
+        rows.push_back({"RUN PITCH SETTLE", orbit.run_pitch_settle ? std::string("ON") : std::string("OFF"),
+                        [&draft_runtime](RenderConfig&, int delta) {
+                            if (delta == 0) {
+                                return;
+                            }
+                            draft_runtime.orbit_camera.run_pitch_settle = !draft_runtime.orbit_camera.run_pitch_settle;
+                        }});
         rows.push_back(settings_subheading("QUALITY OF LIFE"));
         const auto save_toggle = [&draft_runtime](bool ModernizedSaveSettings::*field) {
             return [&draft_runtime, field](RenderConfig&, int delta) {
