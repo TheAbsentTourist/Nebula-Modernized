@@ -17,6 +17,7 @@
 #include "Game/Camera/NebulaOrbitYield.hpp"
 #include "Game/Camera/NebulaOrbitZoom.hpp"
 #include "Game/Camera/CameraParamChunk.hpp"
+#include "Game/Camera/CameraParamChunkID.hpp"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"

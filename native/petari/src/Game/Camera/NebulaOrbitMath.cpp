@@ -19,15 +19,6 @@ void normalizeVec(Vec3f* pVec) {
     }
 }
 
-Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback) {
-    if (v.squared() < 1.0e-8f) {
-        return fallback;
-    }
-    Vec3f out = v;
-    normalizeVec(&out);
-    return out;
-}
-
 f32 acosOf(f32 x) {
     const f32 c = FloatUtil::clamp(x, -1.0f, 1.0f);
     return Angle::atan2Radian(NebulaSqrt(std::max(0.0f, 1.0f - c * c)), c);
@@ -280,6 +271,15 @@ Pose orthonormalPose(const Pose& pose) {
 }
 
 }  // namespace
+
+Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback) {
+    if (v.squared() < 1.0e-8f) {
+        return fallback;
+    }
+    Vec3f out = v;
+    normalizeVec(&out);
+    return out;
+}
 
 f32 smoothstep01(f32 t) {
     const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);

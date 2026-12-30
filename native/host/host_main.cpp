@@ -5198,7 +5198,7 @@ uint32_t svc_option(void*, uint32_t what) {
 #endif
     case NEBULA_OPTION_ORBIT_ZOOM_PRESET:
 #if defined(NEBULA_HOST_RENDERER)
-        return std::min(2u, galaxy::get_runtime_scalar_settings().orbit_camera.zoom_preset);
+        return std::min<uint32_t>(2u, galaxy::get_runtime_scalar_settings().orbit_camera.zoom_preset);
 #else
         return 1u;
 #endif

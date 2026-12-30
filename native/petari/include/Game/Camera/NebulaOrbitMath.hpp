@@ -122,6 +122,7 @@ struct ViewBlendStep {
 ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to);
 
 f32 smoothstep01(f32 t);
+Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback);
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
 Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
