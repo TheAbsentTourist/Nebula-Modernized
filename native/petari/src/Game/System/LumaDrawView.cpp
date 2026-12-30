@@ -1110,7 +1110,7 @@ namespace luma {
                 return sMainApplied && mainHeld() ? &sMainAt : nullptr;
             }
 
-            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY) {
+            void nativeSetMainEye(const Vec3f& eye, const Vec3f& at, const Vec3f& up, f32 fovY, f32 near_z) {
                 if (sMainMod != nullptr) {
                     return;
                 }
@@ -1124,7 +1124,7 @@ namespace luma {
                 sCuts.held(nullptr);
                 sNativeMain = true;
                 sMainOnRig = false;
-                sMainNear = 0.0f;
+                sMainNear = near_z > 0.0f && finite(near_z) ? near_z : 0.0f;
             }
 
             void nativeClearMainEye() {

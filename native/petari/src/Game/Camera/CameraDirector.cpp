@@ -119,6 +119,7 @@ void CameraDirector::movement() {
     checkStartCondition();
     checkEndOfEventCamera();
     mRotChecker->update();
+    NebulaOrbitCamera::afterCalcPose(this);
 
     mRequestCameraManReset = false;
     mRequestCameraLocalOffsetReset = false;
@@ -201,7 +202,6 @@ void CameraDirector::calcPose() {
 
     mOnlyCamera->calcPose(getCurrentCameraMan());
     mPoseParam1->copyFrom(*mOnlyCamera->mPoseParam);
-    NebulaOrbitCamera::afterCalcPose(this);
 }
 
 void CameraDirector::calcSubjective() {
