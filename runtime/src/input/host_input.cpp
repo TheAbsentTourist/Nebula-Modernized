@@ -252,7 +252,6 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
 struct AutoIconLead {
     input::LastInput last = input::LastInput::None;
     std::optional<input::ControlScheme> pad;
-    std::uint32_t pad_slot = 0u;
     input::ButtonIconModel pad_model = input::ButtonIconModel::Standard;
 };
 
@@ -305,7 +304,7 @@ AutoIconLead auto_icon_lead() noexcept {
     const LastInput last = !device.has_value()                      ? LastInput::None
                          : device->scheme == ControlScheme::Keyboard ? LastInput::Keyboard
                                                                      : LastInput::Pad;
-    return {last, s_pad, s_pad_slot, model};
+    return {last, s_pad, model};
 }
 
 bool menu_controller_led() noexcept {
@@ -317,7 +316,7 @@ bool menu_controller_led() noexcept {
         return true;
     }
     const AutoIconLead lead = auto_icon_lead();
-    return !input::auto_prefers_keyboard_input(lead.last, lead.pad, !lead.pad.has_value(), false, false);
+    return !input::auto_prefers_keyboard_input(lead.last, !lead.pad.has_value(), false, false);
 }
 
 void note_keyboard_input() noexcept {

@@ -1961,7 +1961,7 @@ void test_button_icons() {
     const std::optional<ControlScheme> none;
     expect(auto_icon_style(L::None, none, true, false, false) == ButtonIconStyle::Keyboard,
            "nothing yet with a keyboard at hand: the keyboard's");
-    expect(!galaxy::input::auto_prefers_keyboard_input(L::None, ControlScheme::Xbox, false, false, false),
+    expect(!galaxy::input::auto_prefers_keyboard_input(L::None, false, false, false),
            "auto with a controller attached before any input: not keyboard-led");
     expect(galaxy::main_menu::menu_navigation_controller_led(galaxy::main_menu::kInputModeAuto, true),
            "auto with host pad lead: controller-led menu");
