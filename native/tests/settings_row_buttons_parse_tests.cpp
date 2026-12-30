@@ -25,17 +25,26 @@ int main() {
     expect(!hasPipeSeparatedWords("OFF"), "one word is not a button row value");
 
     // PR #164/#166: host marks BUTTONS but the slot has no chips yet — never skip layout.
-    expect(!skipUnchangedRow(true, true, true, true, true, true, 0, "OFF|ON|ERASE"),
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 0, "OFF|ON|ERASE", true),
            "stale chip count with matching host row still refreshes");
 
     // Broken on main before this fix: BUTTONS set, empty value, matching row, stale chips already laid out.
-    expect(!skipUnchangedRow(true, true, true, true, true, true, 3, ""),
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 3, "", true),
            "buttons flag with empty value still refreshes layout");
-    expect(!skipUnchangedRow(true, true, true, true, true, true, 3, nullptr),
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 3, nullptr, true),
            "buttons flag with null value still refreshes layout");
 
-    expect(skipUnchangedRow(true, true, true, true, true, true, 3, "OFF|ON|ERASE"),
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 3, "OFF|ON|ERASE", false),
+           "matching host row still lays out when the label was never fitted");
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 2, "OFF|ON|ERASE", true),
+           "button count must match piped words before skipping");
+    expect(!skipUnchangedRow(true, true, true, true, true, false, 0, "100%", false),
+           "arrow/value rows without a prior label still lay out");
+
+    expect(skipUnchangedRow(true, true, true, true, true, true, 3, "OFF|ON|ERASE", true),
            "unchanged button row with chips may skip");
+    expect(skipUnchangedRow(true, true, true, true, true, false, 0, "100%", true),
+           "unchanged value row with a label may skip");
 
 
     if (sFailures != 0) {

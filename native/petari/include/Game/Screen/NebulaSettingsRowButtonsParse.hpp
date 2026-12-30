@@ -25,18 +25,25 @@ inline std::size_t countWords(const char* value) {
 
 // Whether fillTexts may skip re-laying a visible row when the host view matches pShown at this index.
 inline bool skipUnchangedRow(bool shown, bool samePage, bool sameOnPlace, bool sameIndexInShownView, bool sameRowData,
-                             bool hostButtons, int buttonCount, const char* hostValue) {
+                             bool hostButtons, int buttonCount, const char* hostValue, bool labelLaid) {
     if (!shown) {
         return true;
     }
     if (!samePage || !sameOnPlace || !sameIndexInShownView || !sameRowData) {
         return false;
     }
-    if (hostButtons && buttonCount == 0) {
+    // Never skip a slot that never received setLine (fitLine would leave the on-screen TextBox empty).
+    if (!labelLaid) {
         return false;
     }
-    if (hostButtons && !hasPipeSeparatedWords(hostValue)) {
-        return false;
+    if (hostButtons) {
+        const std::size_t words = countWords(hostValue);
+        if (words == 0u || !hasPipeSeparatedWords(hostValue)) {
+            return false;
+        }
+        if (buttonCount == 0 || static_cast<std::size_t>(buttonCount) != words) {
+            return false;
+        }
     }
     return true;
 }

@@ -3212,24 +3212,27 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     const bool modLists = hasModLists(rView);
     for (s32 i = 0; i < mRowsMade; i++) {
         Row& rRow = mRows[i];
-        const bool modOn = i < static_cast< s32 >(rView.total_rows) && modList(rView.rows[i]) == 1 &&
-                           (rView.rows[i].flags & NEBULA_SETTINGS_ROW_HEADING) == 0;
-        onPlace += modOn ? 1 : 0;
-        const s32 place = modOn ? onPlace : 0;
         const bool shown = i < static_cast< s32 >(rView.total_rows);
         rRow.mRoot->SetVisible(shown);
-        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
-        // marks it as a button row but this slot has not laid out its chips yet (e.g. a debug-only preview row appearing).
-        const bool hostButtons = hasButtons(&rView.rows[i]);
-        const char* const hostValue = rView.rows[i].value;
-        const bool sameIndexInShown =
-            pShown != nullptr && i < static_cast< s32 >(pShown->total_rows);
-        const bool sameRowData = sameIndexInShown && isSameRow(rView.rows[i], pShown->rows[i]);
-        if (NebulaSettingsRowButtonsParse::skipUnchangedRow(shown, samePage, rRow.mOnPlace == place, sameIndexInShown,
-                                                            sameRowData, hostButtons, rRow.mButtonCount, hostValue)) {
+        if (!shown) {
             continue;
         }
         const NebulaSettingsRow& rData = rView.rows[i];
+        const bool modOn = modList(rData) == 1 && (rData.flags & NEBULA_SETTINGS_ROW_HEADING) == 0;
+        onPlace += modOn ? 1 : 0;
+        const s32 place = modOn ? onPlace : 0;
+        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
+        // marks it as a button row but this slot has not laid out its chips yet (e.g. a debug-only preview row appearing).
+        const bool hostButtons = hasButtons(&rData);
+        const char* const hostValue = rData.value;
+        const bool labelLaid = rRow.mLabelLine.mText.mItems != nullptr;
+        const bool sameIndexInShown = pShown != nullptr && i < static_cast< s32 >(pShown->total_rows);
+        const bool sameRowData = sameIndexInShown && isSameRow(rData, pShown->rows[i]);
+        if (NebulaSettingsRowButtonsParse::skipUnchangedRow(shown, samePage, rRow.mOnPlace == place, sameIndexInShown,
+                                                            sameRowData, hostButtons, rRow.mButtonCount, hostValue,
+                                                            labelLaid)) {
+            continue;
+        }
         const bool heading = (rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0;
         rRow.mOnPlace = place;
         // A mod's own option ("  NAME") keeps its indent.
