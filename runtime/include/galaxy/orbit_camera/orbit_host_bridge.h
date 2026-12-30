@@ -58,6 +58,7 @@ void publish_orbit_game_bridge(const OrbitGameBridge& bridge) noexcept;
 
 struct OrbitGameLook {
     bool on = false;
+    std::uint8_t device = 0u;  // LUMA_INPUT_DEVICE_* that produced the last look delta
     float yaw = 0.0f;
     float pitch = 0.0f;
 };

@@ -116,6 +116,10 @@ enum class ShowFps : std::uint8_t { Off = 0, Rate = 1, RateAndTime = 2 };
 // Android: whether the device's sensors move a controller that has no gyroscope. Auto: only one built into the device.
 enum class DeviceMotionUse : std::uint8_t { Auto = 0, On = 1, Off = 2 };
 
+enum class OrbitFollowAssist : std::uint8_t { Off = 0, Subtle = 1, Classic = 2 };
+
+inline constexpr const char* kOrbitFollowAssistNames[] = {"off", "subtle", "classic"};
+
 struct OrbitCameraSettings {
     bool enabled = true;
     float look_scale = 0.4f;
@@ -123,6 +127,9 @@ struct OrbitCameraSettings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    bool run_pitch_settle = true;
+    OrbitFollowAssist follow_assist = OrbitFollowAssist::Classic;
+    bool chase_mode = true;
     bool zoom = true;
     bool zoom_fov = true;
     std::uint8_t zoom_preset = 1;  // 0 close, 1 normal, 2 far

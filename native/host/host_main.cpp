@@ -5166,6 +5166,24 @@ uint32_t svc_option(void*, uint32_t what) {
 #else
         return 1u;
 #endif
+    case NEBULA_OPTION_ORBIT_RUN_PITCH_SETTLE:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.run_pitch_settle ? 1u : 0u;
+#else
+        return 1u;
+#endif
+    case NEBULA_OPTION_ORBIT_FOLLOW_ASSIST:
+#if defined(NEBULA_HOST_RENDERER)
+        return static_cast<uint32_t>(galaxy::get_runtime_scalar_settings().orbit_camera.follow_assist);
+#else
+        return 2u;
+#endif
+    case NEBULA_OPTION_ORBIT_CHASE_MODE:
+#if defined(NEBULA_HOST_RENDERER)
+        return galaxy::get_runtime_scalar_settings().orbit_camera.chase_mode ? 1u : 0u;
+#else
+        return 1u;
+#endif
     case NEBULA_OPTION_ORBIT_ZOOM:
 #if defined(NEBULA_HOST_RENDERER)
         return galaxy::get_runtime_scalar_settings().orbit_camera.zoom ? 1u : 0u;

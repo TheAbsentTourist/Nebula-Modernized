@@ -315,7 +315,7 @@ target_compile_definitions(smg_game_common INTERFACE $<$<PLATFORM_ID:Linux,Andro
 # defines those too, so the system's never answers (Android's sincosf made a device's game steps differ from the
 # PC's). The exact ones (sqrt, floor, ceil, trunc, round, fmod) stay the compiler's: single instructions, the same
 # everywhere. cmake/check_module_imports.cmake, at each module's link, fails on any math function taken from the system.
-set(game_math sin cos tan asin acos atan atan2 pow)
+set(game_math sin cos tan asin acos atan atan2 pow exp)
 set(game_math_flags "")
 foreach(name IN LISTS game_math)
     list(APPEND game_math_flags -fno-builtin-${name} -fno-builtin-${name}f)

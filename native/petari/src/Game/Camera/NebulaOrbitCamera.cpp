@@ -8,14 +8,15 @@
 #include "Game/Camera/CameraManGame.hpp"
 #include "Game/Camera/CameraPoseParam.hpp"
 #include "Game/Camera/NebulaOrbitCameras.hpp"
+#include "Game/Camera/NebulaOrbitArmCollision.hpp"
+#include "Game/Camera/NebulaOrbitFollow.hpp"
+#include "Game/Camera/NebulaOrbitLookInput.hpp"
 #include "Game/Camera/NebulaOrbitMath.hpp"
 #include "Game/Camera/NebulaOrbitModes.hpp"
 #include "Game/Camera/NebulaOrbitRecenter.hpp"
 #include "Game/Camera/NebulaOrbitYield.hpp"
 #include "Game/Camera/NebulaOrbitZoom.hpp"
-#include "Game/Camera/CameraManGame.hpp"
 #include "Game/Camera/CameraParamChunk.hpp"
-#include "Game/Map/HitInfo.hpp"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/Player/MarioActor.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
@@ -28,6 +29,7 @@
 #include "Game/Util/EventUtil.hpp"
 #include "Game/Util/GravityUtil.hpp"
 #include "Game/Util/MapUtil.hpp"
+#include "Game/MapObj/GCapture.hpp"
 #include "Game/Util/PlayerUtil.hpp"
 #include "Game/Util/SceneUtil.hpp"
 #include "Game/System/StarPointerOnOffController.hpp"
@@ -52,6 +54,9 @@ struct Settings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    bool run_pitch_settle = true;
+    FollowAssist follow_assist = FollowAssist::Classic;
+    bool chase_mode = true;
     bool zoom = true;
     bool zoom_fov = true;
     ZoomPreset zoom_preset = ZoomPreset::Normal;
@@ -67,6 +72,19 @@ Settings loadSettings() {
     s.invert_x = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_X) != 0u;
     s.invert_y = NebulaHost::option(NEBULA_OPTION_ORBIT_INVERT_Y) != 0u;
     s.collision = NebulaHost::option(NEBULA_OPTION_ORBIT_COLLISION) != 0u;
+    s.run_pitch_settle = NebulaHost::option(NEBULA_OPTION_ORBIT_RUN_PITCH_SETTLE) != 0u;
+    switch (NebulaHost::option(NEBULA_OPTION_ORBIT_FOLLOW_ASSIST)) {
+    case 0u:
+        s.follow_assist = FollowAssist::Off;
+        break;
+    case 1u:
+        s.follow_assist = FollowAssist::Subtle;
+        break;
+    default:
+        s.follow_assist = FollowAssist::Classic;
+        break;
+    }
+    s.chase_mode = NebulaHost::option(NEBULA_OPTION_ORBIT_CHASE_MODE) != 0u;
     s.zoom = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM) != 0u;
     s.zoom_fov = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM_FOV) != 0u;
     const u32 preset = NebulaHost::option(NEBULA_OPTION_ORBIT_ZOOM_PRESET);
@@ -100,11 +118,13 @@ MenuClick sMenuClick = menuClickStart();
 bool sMenuWas = false;
 bool sMenuLeftWas = false;
 bool sMouseMiddleWas = false;
-Pull sPull = pullStart();
+NebulaOrbitArm::ArmState sArm = NebulaOrbitArm::armStateStart();
+Vec3f sPlayerPosPrev{};
+u32 sPlayerPosTick = 0xffffffffu;
 bool sWasGameView = false;
 ViewBlend sBlend = viewBlendIdle();
 bool sHolding = false;
-s32 sIdleFrames = 0;
+FollowState sFollow = followStateStart();
 Pose sLastDisplayed{};
 f32 sLastFov = 45.0f;
 bool sLastDisplayedValid = false;
@@ -118,6 +138,8 @@ bool sSavedPlayCamValid = false;
 GravityTracker sGravity = gravityTrackerStart();
 u32 sCamTick = 0;
 u32 sGravityTick = 0xffffffffu;
+LookTurnState sLookTurn{};
+f32 sLookQuietSeconds = 10.0f;
 f32 sZoomDistTo = 1050.0f;
 f32 sZoomTau = 0.38f;
 bool sZoomSeeded = false;
@@ -142,18 +164,26 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
         return holdGravityUp(previous, previous);
     }
     MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (MR::isPlayerGCaptured()) {
+        return holdGravityUp(previous, previous);
+    }
     Vec3f primary{};
     Vec3f alternate{};
     bool have_primary = false;
     bool have_alternate = false;
 
+    // NebulaFreeCam tracks Mario's air gravity so the horizon follows the walk path.
+    have_primary = gravityUpFromVector(mario->getAirGravityVec(), &primary);
+
     // Bind/rush yields orbit view (`isPlayerInRush`). Pose Y from `getPlayerBaseMtx`
     // spins through Launch Star / pull-star / tumble animations, so gravity-up stays
-    // on Mario's gravity even if a bind frame is sampled.
+    // on sampled gravity when air gravity is unusable.
     if (MR::isPlayerElementModeBee()) {
-        have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
+        if (!have_primary) {
+            have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
+        }
         have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
-    } else {
+    } else if (!have_primary) {
         Vec3f gravity;
         mario->getGravityVector(&gravity);
         have_primary = gravityUpFromVector(gravity, &primary);
@@ -161,6 +191,8 @@ Vec3f queryPlayerGravityUp(const Vec3f& previous) {
         if (!have_primary) {
             have_primary = sampleGravityUp(mario, mario->mPosition, &primary);
         }
+    } else {
+        have_alternate = sampleGravityUp(mario, mario->mCenterPos, &alternate);
     }
 
     if (!have_primary && !have_alternate) {
@@ -184,14 +216,14 @@ Vec3f gravityUp() {
     if (sGravity.ready && sGravityTick == sCamTick) {
         return sGravity.up;
     }
-    const Vec3f previous = sGravity.ready ? sGravity.up : Vec3f(0.0f, 1.0f, 0.0f);
+    const Vec3f previous = sGravity.ready ? sGravity.last_target : Vec3f(0.0f, 1.0f, 0.0f);
     const Vec3f raw = queryPlayerGravityUp(previous);
     // Camera-kind changes and game-view exits also ask for gravity in the same
-    // tick as afterCalcPose; advancing twice doubled the inversion rate.
-    const Vec3f ref = sCam.dir.squared() > 1.0e-8f ? sCam.dir : Vec3f(0.0f, 0.0f, 1.0f);
-    sGravity = gravityTrackerStep(sGravity, raw, ref);
+    // tick as afterCalcPose; caching the raw target once per tick avoids double steps.
+    sGravity.up = raw;
+    sGravity.ready = true;
     sGravityTick = sCamTick;
-    return sGravity.up;
+    return raw;
 }
 
 bool menuActive() {
@@ -246,8 +278,43 @@ bool cameraPointerMenu(const galaxy::orbit_camera::OrbitHostFrame& host) {
                                        sphereSelectorPointerMode(gameStarPointerMode()));
 }
 
-bool lockedCamera(CameraDirector* director);
 const char* currentCameraType(CameraDirector* director);
+
+FollowContext buildFollowContext(const Settings& settings, CameraDirector* director) {
+    FollowContext ctx{};
+    ctx.assist = settings.follow_assist;
+    ctx.chase_mode = settings.chase_mode;
+    ctx.chase_scene = cameraChaseKind(currentCameraType(director));
+    ctx.swim = MR::isPlayerSwimming();
+    ctx.fly = MR::isPlayerFlying();
+    ctx.ground = MR::isOnGroundPlayer();
+    ctx.captured = MR::isPlayerGCaptured();
+    ctx.up = sCam.up;
+    if (!hasPlayer()) {
+        return ctx;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    Vec3f pos = mario->mCenterPos;
+    if (sFollow.have_last_pos) {
+        ctx.move = pos - sFollow.last_pos;
+    }
+    sFollow.last_pos = pos;
+    sFollow.have_last_pos = true;
+    mario->getFrontVec(&ctx.front);
+    const Vec3f* const vel_ptr = MarioAccess::getVelocity();
+    const Vec3f vel = vel_ptr != nullptr ? *vel_ptr : Vec3f{};
+    Vec3f axis = ctx.up;
+    if (axis.squared() < 1.0e-8f) {
+        axis.set(0.0f, 1.0f, 0.0f);
+    }
+    Vec3f flat_vel = vel - axis * vel.dot(axis);
+    ctx.flat_speed = flat_vel.length();
+    f32 stick_x = 0.0f;
+    f32 stick_y = 0.0f;
+    mario->getStickValue(&stick_x, &stick_y);
+    ctx.stick_active = (stick_x * stick_x + stick_y * stick_y) > 0.01f;
+    return ctx;
+}
 
 bool cannonView() {
     return MR::isActiveLauncherCamera() || MR::isActiveLauncherFlightCamera();
@@ -386,16 +453,6 @@ const char* currentCameraType(CameraDirector* director) {
     return kind != nullptr ? kind : "";
 }
 
-bool lockedCamera(CameraDirector* director) {
-    const bool round_left = MR::isCameraPossibleToRoundLeft();
-    const bool round_right = MR::isCameraPossibleToRoundRight();
-    const char* const kind = currentCameraType(director);
-    if (kind[0] == '\0') {
-        return hasStage() && MR::isEventCameraActive();
-    }
-    return angleLocked(kind, round_left, round_right);
-}
-
 Pose displayedOr(const Pose& fallback) {
     if (sLastDisplayedValid && (sLastDisplayed.at - sLastDisplayed.eye).length() >= 1.0f) {
         Pose shown = sLastDisplayed;
@@ -439,10 +496,10 @@ Pose modViewPose() {
         return Pose{};
     }
     Pose pose = poseFromOrbitCam(sCam);
-    if (sPull.ready && sPull.dist > 1.0f && sPull.dist + 0.5f < sCam.dist) {
+    if (sArm.shown_arm > 1.0f && sArm.shown_arm + 0.5f < sCam.dist) {
         const f32 len = sCam.dir.length();
         if (len > 1.0e-6f) {
-            pose.eye = sCam.watch + sCam.dir * (sPull.dist / len);
+            pose.eye = sCam.watch + sCam.dir * (sArm.shown_arm / len);
         }
     }
     pose.fov = sLastFov;
@@ -456,70 +513,99 @@ void beginGameViewBlend() {
     }
 }
 
-struct CameraStrike {
-    Vec3f hit{};
-    Vec3f normal{0.0f, 1.0f, 0.0f};
-    bool found = false;
-};
-
-CameraStrike cameraStrike(const Vec3f& at, const Vec3f& delta) {
-    CameraStrike strike{};
-    strike.hit = delta;
-    if (hasStage()) {
-        const s32 count = Collision::checkStrikeLineToMap(at, delta, 0, nullptr, nullptr);
-        for (s32 i = 0; i < count; i++) {
-            if (const HitInfo* const info = Collision::getStrikeInfoMap(static_cast< u32 >(i)); info != nullptr) {
-                if (!MR::isCameraCodeThrough(&info->mParentTriangle)) {
-                    const Vec3f hit = info->mHitPos;
-                    if (!strike.found || (hit - at).length() < (strike.hit - at).length()) {
-                        strike.hit = hit;
-                        if (const Vec3f* const face = info->mParentTriangle.getFaceNormal(); face != nullptr &&
-                                                                           face->squared() > 1.0e-8f) {
-                            strike.normal = *face;
-                        }
-                        strike.found = true;
-                    }
-                }
-            }
-        }
-        return strike;
+Vec3f armUnit(const Vec3f& v, const Vec3f& fallback) {
+    if (v.squared() < 1.0e-8f) {
+        return fallback;
     }
-    Vec3f n;
-    Vec3f hit;
-    if (MR::getFirstPolyNormalOnLineToMap(&n, at, delta, &hit, nullptr)) {
-        strike.hit = hit;
-        strike.normal = n;
-        strike.found = true;
+    Vec3f out = v;
+    const f32 len = out.length();
+    if (len > 1.0e-8f) {
+        out /= len;
     }
-    return strike;
+    return out;
 }
 
-Vec3f collide(const Vec3f& at, const Vec3f& eye, bool use_collision) {
-    const Vec3f delta = eye - at;
+NebulaOrbitArm::ArmPlayerFrame playerFrameForArm(const Vec3f& up) {
+    NebulaOrbitArm::ArmPlayerFrame frame{};
+    frame.up = up;
+    frame.tick = sCamTick;
+    frame.contiguous_tick = sPlayerPosTick != 0xffffffffu && sCamTick - sPlayerPosTick == 1u;
+    if (hasPlayer()) {
+        MarioActor* const mario = MarioAccess::getPlayerActor();
+        frame.pos = mario->mPosition;
+        frame.center = mario->mCenterPos;
+        mario->getUpVec(&frame.tall);
+        frame.tall = armUnit(frame.tall, up);
+        Vec3f drawn;
+        mario->getFrontVec(&drawn);
+        if (drawn.squared() > 1.0e-8f) {
+            frame.leans = armUnit(drawn, frame.tall);
+        } else {
+            frame.leans = frame.tall;
+        }
+        if (sPlayerPosTick != 0xffffffffu) {
+            frame.move = frame.pos - sPlayerPosPrev;
+        }
+        sPlayerPosPrev = frame.pos;
+        sPlayerPosTick = sCamTick;
+    } else {
+        frame.pos = sCam.watch;
+        frame.center = sCam.watch;
+        frame.tall = up;
+        frame.leans = up;
+    }
+    return frame;
+}
+
+f32 armPitch(const Vec3f& offset, const Vec3f& up) {
+    const f32 span = offset.length();
+    if (span < 0.0001f || up.squared() < 1.0e-8f) {
+        return 0.0f;
+    }
+    const Vec3f up_n = armUnit(up, up);
+    const f32 vertical = offset.dot(up_n);
+    Vec3f flat = offset - up_n * vertical;
+    f32 horiz = flat.length();
+    if (horiz < 0.0001f) {
+        horiz = 0.0001f;
+    }
+    return atan2f(vertical, horiz);
+}
+
+void applyPlayerBodyVisibility(bool hide_body) {
+    if (!hasPlayer()) {
+        return;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (hide_body) {
+        mario->mModHidden |= kModHiddenBody;
+    } else {
+        mario->mModHidden &= static_cast< u8 >(~kModHiddenBody);
+    }
+}
+
+Vec3f collideArm(const Vec3f& watch, const Vec3f& eye, const Vec3f& up, f32 fov, bool use_collision) {
+    const Vec3f delta = eye - watch;
     const f32 clear = delta.length();
-    if (!use_collision || clear < 1.0f) {
-        sPull = pullStep(sPull, clear, clear, false);
+    if (clear < 1.0e-6f) {
         return eye;
     }
-    f32 want = clear;
-    bool blocked = false;
-    const CameraStrike strike = cameraStrike(at, delta);
-    const Vec3f hit = strike.hit;
-    if ((hit - at).length() + 1.0f < clear) {
-        want = pullDistance(at, eye, hit, 30.0f);
-        want = softenWallPull(delta, strike.normal, want, clear);
-        blocked = want + 1.0f < clear;
+    NebulaOrbitArm::ArmOptions options{};
+    options.collision = use_collision;
+    options.foresee = use_collision;
+    options.stay_behind_thin = use_collision;
+    NebulaOrbitArm::ArmMapQueries map{};
+    if (hasStage()) {
+        NebulaOrbitArm::armMapQueriesFromStage(&map);
     }
-    sPull = pullStep(sPull, want, clear, blocked);
-    if (sPull.dist + 0.5f >= clear) {
-        return eye;
-    }
-    const Vec3f dir = delta;
-    const f32 len = dir.length();
-    if (len < 1e-6f) {
-        return eye;
-    }
-    return at + dir * (sPull.dist / len);
+    Vec3f pivot = watch;
+    const Vec3f arm_dir = armUnit(delta, delta);
+    const f32 pitch = armPitch(delta, up);
+    const NebulaOrbitArm::ArmCollideResult solved =
+        NebulaOrbitArm::armCollide(sArm, map, playerFrameForArm(up), &pivot, arm_dir, pitch, clear, fov, options,
+                                   NebulaOrbit::kCamStepDt);
+    applyPlayerBodyVisibility(solved.hide_player_body);
+    return solved.eye;
 }
 
 void releaseView() {
@@ -527,11 +613,12 @@ void releaseView() {
         luma::draw::view::nativeClearMainEye();
         sHolding = false;
     }
-    sPull = pullStart();
+    NebulaOrbitArm::armCollideReset(sArm);
 }
 
 void releaseCamera() {
     releaseView();
+    sPlayerPosTick = 0xffffffffu;
     sResetting = false;
     sCam.ready = false;
     sBlend = viewBlendIdle();
@@ -539,6 +626,8 @@ void releaseCamera() {
     sGravity = gravityTrackerStart();
     sGravityTick = 0xffffffffu;
     sSavedPlayCamValid = false;
+    sLookTurn = LookTurnState{};
+    sLookQuietSeconds = 10.0f;
     sZoomSeeded = false;
     sRecenter = recenterEaseIdle();
     sYield = YieldPersistence{};
@@ -596,6 +685,7 @@ void onCameraChange(CameraDirector* director, CameraPoseParam* pose) {
         sBlend = viewBlendIdle();
         sGravity = gravityTrackerStart();
         sGravityTick = 0xffffffffu;
+        sFollow = followStateStart();
     }
     sCam = cameraChange(sCam, pose->mWatchPos, up);
     sResetting = false;
@@ -626,6 +716,17 @@ void beginRecenter(MarioActor* mario, const Settings& settings) {
     }
 }
 
+f32 playerStickPower() {
+    if (!hasPlayer()) {
+        return 0.0f;
+    }
+    MarioActor* const mario = MarioAccess::getPlayerActor();
+    if (mario == nullptr || mario->mMario == nullptr) {
+        return 0.0f;
+    }
+    return mario->mMario->mStickPos.z;
+}
+
 void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGameLook& look,
                   const galaxy::orbit_camera::OrbitHostFrame& host, CameraDirector* director) {
     const bool mouse_right = (host.mouse_buttons & 2u) != 0u;
@@ -646,8 +747,12 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
 
     // look.on is "look is holding", not "orbit view should show". Dropping the
     // native eye here camera-cuts interpolation and resets wall pull.
-    const f32 look_yaw = look.on ? look.yaw : 0.0f;
-    const f32 look_pitch = look.on ? look.pitch : 0.0f;
+    const f32 raw_yaw = look.on ? look.yaw : 0.0f;
+    const f32 raw_pitch = look.on ? look.pitch : 0.0f;
+    const LookTurnDelta processed =
+        processOrbitLookInput(look.device, raw_yaw, raw_pitch, settings.look_scale, kCamStepDt, &sLookTurn);
+    const f32 look_yaw = processed.yaw;
+    const f32 look_pitch = processed.pitch;
     sMode = modeStep(sMode, mouse_right, look_yaw, look_pitch, settings.pointer_gain);
     if (middle_pressed) {
         beginRecenter(MarioAccess::getPlayerActor(), settings);
@@ -655,9 +760,9 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
     const LookDelta turned = orbitLook(sMode, look_yaw, look_pitch);
     const bool idle = std::fabs(turned.yaw) < kLookIdle && std::fabs(turned.pitch) < kLookIdle;
     if (!idle) {
-        sIdleFrames = 0;
-    } else if (lockedCamera(director) && sMode.mode == OrbitMode::Camera) {
-        sIdleFrames++;
+        sLookQuietSeconds = 0.0f;
+    } else {
+        sLookQuietSeconds = std::min(sLookQuietSeconds + kCamStepDt, 10.0f);
     }
 
     const Vec3f up = sCam.up;
@@ -687,10 +792,12 @@ void readControls(const Settings& settings, const galaxy::orbit_camera::OrbitGam
         }
     } else if (sMode.mode == OrbitMode::Camera && !idle) {
         sCam = addLookDir(sCam, up, cameraYaw(turned.yaw, settings.invert_x), -turned.pitch, settings.invert_y);
-    } else if (pose != nullptr) {
-        const Vec3f target = dirFromEye(pose->mWatchPos, pose->mPos).dir;
-        const f32 drift = idleDriftRate(sIdleFrames);
-        sCam = idleDriftDir(sCam, target, lockedCamera(director), idle && sMode.mode == OrbitMode::Camera, drift);
+    } else if (sMode.mode == OrbitMode::Camera && pose != nullptr) {
+        sCam = applyRunPitchSettle(sCam, up, sLookQuietSeconds, playerStickPower(), kCamStepDt,
+                                   settings.run_pitch_settle);
+        const FollowContext ctx = buildFollowContext(settings, director);
+        const bool allow_ease = !sResetting;
+        sCam = followAssistStep(sCam, &sFollow, ctx, idle, allow_ease);
     }
 }
 
@@ -806,6 +913,7 @@ void init() {
     sBlend = viewBlendIdle();
     sGravity = gravityTrackerStart();
     sGravityTick = 0xffffffffu;
+    sFollow = followStateStart();
     sLastCameraKind[0] = '\0';
     sZoomSeeded = false;
     sZoomDistTo = zoomPresetDistance(ZoomPreset::Normal);
@@ -900,7 +1008,7 @@ void afterCalcPose(CameraDirector* director) {
         sCam.up = gravity_target;
         sCam.watch = pose->mWatchPos;
     }
-    sCam = smoothCamUp(sCam, gravity_target, sCam.dir);
+    sCam = smoothCamUp(sCam, gravity_target, sCam.dir, &sGravity);
     const Vec3f up = sCam.up;
     sCam = updateFreeCam(sCam, pose->mWatchPos, pose->mPos, up);
     if (settings.zoom) {
@@ -916,7 +1024,7 @@ void afterCalcPose(CameraDirector* director) {
     fov = orbit_pose.fov > 1.0f ? orbit_pose.fov : fov;
 
     if (sBlend.active) {
-        const Vec3f shown_eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+        const Vec3f shown_eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
         Pose shown = orbit_pose;
         shown.eye = shown_eye;
         const ViewBlendStep stepped = viewBlendStep(sBlend, shown);
@@ -925,7 +1033,7 @@ void afterCalcPose(CameraDirector* director) {
         return;
     }
 
-    const Vec3f eye = collide(sCam.watch, orbit_pose.eye, settings.collision);
+    const Vec3f eye = collideArm(sCam.watch, orbit_pose.eye, up, fov, settings.collision);
     Vec3f pic = orbit_pose.up;
     if ((sCam.watch - eye).length() < 1.0f) {
         return;
