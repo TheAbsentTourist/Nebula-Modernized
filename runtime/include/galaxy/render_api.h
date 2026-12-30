@@ -198,6 +198,8 @@ struct DisplayPresentStats {
 };
 
 [[nodiscard]] bool native_settings_overlay_visible() noexcept;
+[[nodiscard]] bool native_menu_unified_pointer_active() noexcept;
+void native_settings_pad_list_wheel(float wheel_120ths) noexcept;
 // Nebula's screens with small text (the settings menu, the achievement board) ask for the 2D layer at the window's
 // resolution while they show, whatever the HUD's (the game module's sharp_2d).
 // The renderer's start, step by step ("[boot] renderer ..." lines: milliseconds since the step before).

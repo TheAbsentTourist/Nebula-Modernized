@@ -4,6 +4,7 @@
 #include "galaxy/c_locale_number.h"
 
 #include "galaxy/input/key_codes.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/input/stick_shape.h"
 
 #include <algorithm>

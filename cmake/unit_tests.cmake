@@ -196,6 +196,12 @@ galaxy_test(galaxy_recomp_achievements_tests SOURCES ${rt}/recomp_achievements_t
 galaxy_test(galaxy_live_pause_tests SOURCES ${rt}/live_pause_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_stats_tests SOURCES ${rt}/stats_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_controls_tests SOURCES ${rt}/controls_tests.cpp LIBS galaxy_runtime_settings galaxy_native_input)
+galaxy_test(galaxy_live_controls_engine_tests
+    SOURCES ${rt}/input/live_controls_engine_tests.cpp ${rt}/input/live_controls_engine.cpp
+            ${rt}/input/controls_engine.cpp ${rt}/orbit_camera/orbit_host_bridge.cpp
+            ${rt}/live_controls_engine_test_stubs.cpp
+    LIBS galaxy_runtime_settings galaxy_native_input)
+target_include_directories(galaxy_live_controls_engine_tests PRIVATE "${galaxy_root}/native/include")
 galaxy_test(galaxy_mod_actions_tests SOURCES ${rt}/input/mod_actions_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_rich_text_tests SOURCES ${rt}/ui/rich_text_tests.cpp LIBS galaxy_runtime_settings)
 # Mods' programs loaded at the start and while the game runs (Dev Mode's shader reload), read from another thread.

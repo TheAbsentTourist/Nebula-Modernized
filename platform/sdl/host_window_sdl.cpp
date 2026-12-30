@@ -27,7 +27,8 @@
 #include "galaxy/desktop_window.h"
 #include "galaxy/native_settings_pad.h"
 #include "galaxy/rumble.h"
-#include "galaxy/orbit_camera/orbit_host_bridge.h"
+// Prefer the host runtime bridge (zoom setting check); native/include has a game-safe copy without runtime_settings.
+#include "../../../runtime/include/galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render_api.h"
 #include "galaxy/render/host_window.h"
 #include "galaxy/luma_system_platform.h"
@@ -4097,6 +4098,14 @@ WiiRemoteState wii_remote_state() noexcept {
     return {};
 }
 
+bool real_wiimote_in_use() noexcept {
+    return false;
+}
+
+bool real_wiimote_speaker_ready() noexcept {
+    return false;
+}
+
 TouchControlsSettings touch_controls_settings() noexcept {
     return {g_touch_size.load(std::memory_order_relaxed), g_touch_opacity.load(std::memory_order_relaxed),
             g_touch_vibration.load(std::memory_order_relaxed)};
@@ -4143,6 +4152,14 @@ bool touch_controls_present() noexcept {
 // No real Wii Remote on this host (wiimote_hid.cpp is Windows' and Android's).
 WiiRemoteState wii_remote_state() noexcept {
     return {};
+}
+
+bool real_wiimote_in_use() noexcept {
+    return false;
+}
+
+bool real_wiimote_speaker_ready() noexcept {
+    return false;
 }
 
 TouchControlsSettings touch_controls_settings() noexcept {

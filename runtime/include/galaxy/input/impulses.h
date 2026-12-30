@@ -65,6 +65,7 @@ struct PointerMove {
 
 // MOUSE SHAKE (SchemeTuning::mouse_shake): 0 off, 1 low (a wide, fast shake), 2 medium, 3 high (a small, gentle one).
 inline constexpr std::uint8_t kMouseShakeSteps = 4;
+inline constexpr const char* kMouseShakeNames[kMouseShakeSteps] = {"off", "low", "medium", "high"};
 
 // A shake is a short quick stroke and then a short quick stroke back. The moves are read every 8 ms on a straight line
 // between the places given, so a 125 Hz mouse, an 8000 Hz mouse and a pen give the same answer. A stroke runs until the

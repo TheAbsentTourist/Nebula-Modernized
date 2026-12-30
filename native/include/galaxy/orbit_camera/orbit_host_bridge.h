@@ -70,4 +70,13 @@ void publish_orbit_game_look(const OrbitGameLook& look) noexcept;
            !host.host_menu_open;
 }
 
+// While native orbit zoom is on in play, the game reads pointer_wheel for zoom; wheel notches are not control bindings.
+// The host copy in runtime/include adds the orbit_camera.zoom setting check (get_runtime_settings).
+[[nodiscard]] inline bool orbit_reserves_mouse_wheel(const OrbitGameBridge& bridge) noexcept {
+    if (!bridge.enabled) {
+        return false;
+    }
+    return bridge.input_active && bridge.holds_player && !bridge.game_menu_active;
+}
+
 }  // namespace galaxy::orbit_camera
