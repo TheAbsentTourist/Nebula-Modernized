@@ -254,7 +254,7 @@ f32 foreseeRoom(const ArmMapQueries& map, const ArmPlayerFrame& player, const Ve
             from = mad(pivot, goes, hit.t * 0.8f);
         }
         const f32 len = dist + kEase;
-        const Vec3f to = mad(mad(from, turnDir(dir, up, turn < 0.0f ? -angle : angle), len), beside);
+        const Vec3f to = mad(from, turnDir(dir, up, turn < 0.0f ? -angle : angle), len) + beside;
         f32 room = kNoLimit;
         if (segmentHit(map, from, to, &hit) && !isFloor(hit.normal, up) &&
             !(segmentHit(map, to, from, &back) && (1.0f - back.t - hit.t) * len < kThin)) {
@@ -563,14 +563,12 @@ ArmCollideResult armCollide(ArmState& state, const ArmMapQueries& map, const Arm
         inside = -1;
     }
     s32 holds = 0;
-    f32 in_soon = goal;
     if (place == 0 && lump_count > 0) {
         goal = fminf(beforeSolid(lump[0].face, dir), dist);
         if (isFloor(lump[0].face.normal, up)) {
             goal = fmaxf(goal, fminf(kGlideLeast, dist));
         }
         goal = fmaxf(goal, 0.0f);
-        in_soon = goal;
         if (had > lump[0].in && inside < 0 && state.thin_wait < kThinPassSeconds) {
             state.thin_wait += dt;
             goal = had;
