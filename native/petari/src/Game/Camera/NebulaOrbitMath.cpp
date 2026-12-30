@@ -1,6 +1,13 @@
+// SPDX-FileCopyrightText: 2026 keepvaibin and Nebula-Modernized contributors
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Gravity frame stepping adapted from keepvaibin/NebulaFreeCam (camera.c frame_step, nfc_math.h v_carry),
+// GPL-3.0-only — see THIRD-PARTY-NOTICES.md.
+
 #include "Game/Camera/NebulaOrbitMath.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace NebulaOrbit {
 namespace {
@@ -10,15 +17,6 @@ void normalizeVec(Vec3f* pVec) {
     if (len > 1.0e-8f) {
         *pVec /= len;
     }
-}
-
-Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback) {
-    if (v.squared() < 1.0e-8f) {
-        return fallback;
-    }
-    Vec3f out = v;
-    normalizeVec(&out);
-    return out;
 }
 
 f32 acosOf(f32 x) {
@@ -104,9 +102,15 @@ SlerpUpStep slerpUpStep(const Vec3f& from_up, const Vec3f& to_up, f32 rate, f32 
     return SlerpUpStep{next_up, axis, step};
 }
 
-f32 smoothstep01(f32 t) {
-    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
-    return x * x * (3.0f - 2.0f * x);
+f32 saturate01(f32 x) {
+    return FloatUtil::clamp(x, 0.0f, 1.0f);
+}
+
+f32 easeExponential(f32 dt, f32 tau) {
+    if (tau < 1.0e-6f) {
+        return 1.0f;
+    }
+    return 1.0f - std::exp(-dt / tau);
 }
 
 Vec3f lerpVec3(const Vec3f& a, const Vec3f& b, f32 t) {
@@ -161,6 +165,50 @@ bool severePull(f32 want, f32 clear) {
     return false;
 }
 
+f32 angleBetween(const Vec3f& a, const Vec3f& b) {
+    const Vec3f au = unitOrDefault(a, a);
+    const Vec3f bu = unitOrDefault(b, b);
+    return Angle::atan2Radian(au.cross(bu).length(), au.dot(bu));
+}
+
+f32 easeExp(f32 dt, f32 tau) {
+    if (tau <= 1.0e-5f) {
+        return 1.0f;
+    }
+    return 1.0f - std::exp(-dt / tau);
+}
+
+f32 gravityStepShare(f32 stepped_angle) {
+    const f32 t = (stepped_angle - kGravityStepLo) / (kGravityStepHi - kGravityStepLo);
+    return 1.0f - smoothstep01(t);
+}
+
+Vec3f flipSpareAxis(const Vec3f& forward, const Vec3f& up) {
+  // Right relative to forward; head-over-heels at near-180 without roll (NebulaFreeCam).
+    Vec3f fwd = unitOrDefault(projectOnPlane(forward, up), forward);
+    if (fwd.squared() < 1.0e-8f) {
+        fwd = unitOrDefault(forward, Vec3f(0.0f, 0.0f, 1.0f));
+    }
+    Vec3f spare = fwd.cross(up);
+    spare.scale(-1.0f);
+    return unitOrDefault(spare, continuousTwistAxis(up, fwd, Vec3f{}));
+}
+
+Vec3f rotateToward(const Vec3f& a_in, const Vec3f& b_in, f32 most, const Vec3f& spare) {
+    const Vec3f a = unitOrDefault(a_in, a_in);
+    const Vec3f b = unitOrDefault(b_in, b_in);
+    const f32 angle = angleBetween(a, b);
+    if (angle <= most) {
+        return b;
+    }
+    Vec3f axis = a.cross(b);
+    if (axis.squared() < 1.0e-8f) {
+        axis = spare;
+    }
+    axis = unitOrDefault(axis, spare);
+    return unitOrDefault(rotateAround(a, axis, most), a);
+}
+
 f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
     const f32 time = std::max(0.0001f, smooth_time);
     const f32 omega = 2.0f / time;
@@ -171,83 +219,6 @@ f32 smoothDamp(f32 current, f32 target, f32* vel, f32 smooth_time) {
     const f32 temp = (*vel + omega * change) * dt;
     *vel = (*vel - omega * temp) * exp;
     return target + (change + temp) * exp;
-}
-
-GravityTracker stepGravityTracker(const GravityTracker& now, const Vec3f& raw_in, const Vec3f& ref_dir) {
-    GravityTracker next = now;
-    const Vec3f fallback = now.ready ? now.up : Vec3f(0.0f, 1.0f, 0.0f);
-    Vec3f held = fallback;
-    if (finiteVec(raw_in) && raw_in.squared() > 1.0e-8f) {
-        held = unitOrDefault(raw_in, fallback);
-    } else if (finiteVec(fallback) && fallback.squared() > 1.0e-8f) {
-        held = unitOrDefault(fallback, Vec3f(0.0f, 1.0f, 0.0f));
-    } else {
-        held = Vec3f(0.0f, 1.0f, 0.0f);
-    }
-    if (!now.ready) {
-        next.ready = true;
-        next.up = held;
-        next.sample = held;
-        next.twist = Vec3f{};
-        next.omega = Vec3f{};
-        return next;
-    }
-
-    Vec3f sample = unitOrDefault(now.sample, held);
-    const f32 sample_align = FloatUtil::clamp(sample.dot(held), -1.0f, 1.0f);
-    Vec3f sample_axis = sample.cross(held);
-    if (sample_axis.squared() < 1.0e-8f || sample_align < -0.999f) {
-        sample_axis = continuousTwistAxis(sample, ref_dir, now.twist);
-    }
-    sample_axis = unitOrDefault(sample_axis, Vec3f(0.0f, 1.0f, 0.0f));
-    const f32 sample_step = acosOf(sample_align) * kGravitySampleRate;
-    sample = unitOrDefault(rotateAround(sample, sample_axis, sample_step), held);
-
-    Vec3f from = unitOrDefault(now.up, sample);
-    const Vec3f to = sample;
-    const f32 align = FloatUtil::clamp(from.dot(to), -1.0f, 1.0f);
-    Vec3f axis = from.cross(to);
-    if (axis.squared() < 1.0e-8f || align < -0.999f) {
-        axis = continuousTwistAxis(from, ref_dir, now.twist);
-    }
-    axis = unitOrDefault(axis, Vec3f(0.0f, 1.0f, 0.0f));
-    const f32 angle = acosOf(align);
-    const Vec3f error = axis * angle;
-
-    const f32 time = std::max(0.0001f, kGravitySmoothTime);
-    const f32 omega_n = 2.0f / time;
-    Vec3f omega = finiteVec(now.omega) ? now.omega : Vec3f{};
-    omega = omega - from * omega.dot(from);
-    const Vec3f accel = error * (omega_n * omega_n) - omega * (2.0f * omega_n);
-    omega = omega + accel * kCamStepDt;
-    const f32 omega_len = omega.length();
-    if (omega_len > kGravityMaxOmega) {
-        omega = omega * (kGravityMaxOmega / omega_len);
-    }
-
-    Vec3f step = omega * kCamStepDt;
-    f32 step_len = step.length();
-    const f32 max_step = adaptiveUpMaxStep(from, to);
-    if (step_len > max_step && step_len > 1.0e-8f) {
-        step = step * (max_step / step_len);
-        omega = step * (1.0f / kCamStepDt);
-        step_len = max_step;
-    }
-    if (step_len > 1.0e-8f) {
-        const Vec3f step_axis = unitOrDefault(step, axis);
-        from = unitOrDefault(rotateAround(from, step_axis, step_len), to);
-        // Parallel-transport omega with the same rotation that moved `from`.
-        // Re-projecting alone drops the component that left the old tangent plane.
-        omega = rotateAround(omega, step_axis, step_len);
-    }
-    omega = omega - from * omega.dot(from);
-
-    next.up = from;
-    next.sample = sample;
-    next.twist = axis;
-    next.omega = omega;
-    next.ready = true;
-    return next;
 }
 
 Vec3f slerpDir(const Vec3f& from, const Vec3f& to, f32 t, const Vec3f& prev_axis) {
@@ -301,6 +272,20 @@ Pose orthonormalPose(const Pose& pose) {
 
 }  // namespace
 
+Vec3f unitOrDefault(const Vec3f& v, const Vec3f& fallback) {
+    if (v.squared() < 1.0e-8f) {
+        return fallback;
+    }
+    Vec3f out = v;
+    normalizeVec(&out);
+    return out;
+}
+
+f32 smoothstep01(f32 t) {
+    const f32 x = FloatUtil::clamp(t, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
+
 Pull pullStart() {
     return Pull{};
 }
@@ -347,7 +332,7 @@ OrbitCam camStart() {
 GravityTracker gravityTrackerStart() {
     GravityTracker tracker{};
     tracker.up.set(0.0f, 1.0f, 0.0f);
-    tracker.sample.set(0.0f, 1.0f, 0.0f);
+    tracker.last_target.set(0.0f, 1.0f, 0.0f);
     return tracker;
 }
 
@@ -400,7 +385,12 @@ Vec3f selectContinuousUp(const Vec3f& previous, const Vec3f& primary, const Vec3
 }
 
 GravityTracker gravityTrackerStep(const GravityTracker& now, const Vec3f& raw_in, const Vec3f& ref_dir) {
-    return stepGravityTracker(now, raw_in, ref_dir);
+    (void)ref_dir;
+    GravityTracker next = now;
+    const Vec3f previous = now.ready ? now.last_target : Vec3f(0.0f, 1.0f, 0.0f);
+    next.up = holdGravityUp(previous, raw_in);
+    next.ready = true;
+    return next;
 }
 
 Vec3f rotateAround(const Vec3f& v, const Vec3f& axis, f32 angle) {
@@ -522,14 +512,6 @@ ViewBlendStep viewBlendStep(const ViewBlend& blend, const Pose& to_in) {
     return result;
 }
 
-f32 idleDriftRate(s32 idle_frames) {
-    if (idle_frames < kIdleGraceFrames) {
-        return 0.0f;
-    }
-    const f32 t = static_cast< f32 >(idle_frames - kIdleGraceFrames) / static_cast< f32 >(kIdleRampFrames);
-    return kIdleDriftCap * smoothstep01(t);
-}
-
 f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up) {
     const f32 total = acosOf(FloatUtil::clamp(unitOrDefault(from_up, from_up).dot(unitOrDefault(to_up, to_up)), -1.0f, 1.0f));
     if (total <= kUpFlipRampAngle) {
@@ -570,15 +552,64 @@ Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, 
     return next;
 }
 
+Vec3f carryVec(const Vec3f& v, const Vec3f& from_dir, const Vec3f& to_dir, const Vec3f& flip_spare) {
+    const Vec3f a = unitOrDefault(from_dir, from_dir);
+    const Vec3f b = unitOrDefault(to_dir, to_dir);
+    const Vec3f c = a.cross(b);
+    const f32 d = FloatUtil::clamp(a.dot(b), -1.0f, 1.0f);
+    if (d < -0.99999f) {
+        return rotateAround(v, flip_spare, kPi);
+    }
+    return v * d + c.cross(v) + c * (c.dot(v) / (1.0f + d));
+}
+
+Vec3f stepGravityUp(const Vec3f& before, const Vec3f& target_in, const Vec3f& prev_target, const Vec3f& ref_dir) {
+    const Vec3f target = unitOrDefault(target_in, before);
+    const Vec3f prev = unitOrDefault(prev_target, target);
+    const Vec3f spare = flipSpareAxis(ref_dir, before);
+    const f32 stepped = angleBetween(prev, target);
+    Vec3f up = before;
+    const f32 share = gravityStepShare(stepped);
+    if (stepped > 1.0e-6f && share > 0.0f) {
+        Vec3f axis = prev.cross(target);
+        if (axis.squared() < 1.0e-8f) {
+            axis = spare;
+        }
+        axis = unitOrDefault(axis, spare);
+        up = unitOrDefault(rotateAround(up, axis, stepped * share), up);
+    }
+    const f32 ease = easeExp(kCamStepDt, kGravityEaseTau);
+    const f32 max_ease = kGravityMaxTurnRate * kCamStepDt;
+    const f32 left = angleBetween(up, target);
+    if (left > kGravityFlipAngle) {
+        up = rotateAround(before, spare, std::min(left * ease, max_ease));
+    } else {
+        up = rotateToward(up, target, left * ease, spare);
+    }
+    up = rotateToward(before, up, max_ease, spare);
+    return unitOrDefault(up, before);
+}
+
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir) {
-    const Vec3f old_up = cam.up;
-    const f32 max_step = adaptiveUpMaxStep(cam.up, target_up);
-    const SlerpUpStep stepped = slerpUpStep(cam.up, target_up, kUpSmoothRate, max_step, ref_dir, cam.twist_axis);
+    return smoothCamUp(cam, target_up, ref_dir, nullptr);
+}
+
+OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir, GravityTracker* tracker) {
+    const Vec3f before = cam.up;
+    const Vec3f target = unitOrDefault(target_up, before);
+    const Vec3f prev_target =
+        tracker != nullptr && tracker->ready ? unitOrDefault(tracker->last_target, target) : before;
+    const Vec3f spare = flipSpareAxis(ref_dir.squared() > 1.0e-8f ? ref_dir : cam.dir, before);
+
     OrbitCam next = cam;
-    next.up = stepped.up;
-    next.twist_axis = stepped.axis;
-    // Transport on the same axis the up slerp just used, including a held 180° plane.
-    next.dir = parallelTransportDir(cam.dir, old_up, next.up, stepped.axis);
+    next.up = stepGravityUp(before, target, prev_target, ref_dir.squared() > 1.0e-8f ? ref_dir : cam.dir);
+    next.twist_axis = spare;
+    next.dir = carryVec(cam.dir, before, next.up, spare);
+    next.dir = unitOrDefault(projectOnPlane(next.dir, next.up), stablePerp(next.up, cam.dir));
+    if (tracker != nullptr) {
+        tracker->last_target = target;
+        tracker->ready = true;
+    }
     return stabilizeCamBasis(next);
 }
 
@@ -647,6 +678,34 @@ OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up) {
     return cam;
 }
 
+f32 applySoftPitchDelta(f32 elev, f32 delta, f32 lo, f32 hi, f32 soft) {
+    if (delta > 0.0f) {
+        const f32 room = hi - elev;
+        if (room <= 0.0f) {
+            return elev;
+        }
+        const f32 band = soft > 1.0e-6f ? soft : 1.0e-6f;
+        return elev + std::min(delta * saturate01(room / band), room);
+    }
+    if (delta < 0.0f) {
+        const f32 room = elev - lo;
+        if (room <= 0.0f) {
+            return elev;
+        }
+        const f32 band = soft > 1.0e-6f ? soft : 1.0e-6f;
+        return elev + std::max(delta * saturate01(room / band), -room);
+    }
+    return elev;
+}
+
+f32 runPitchSettleElev(f32 elev, f32 lo, f32 quiet_seconds, f32 stick_power, f32 dt, bool enabled) {
+    if (!enabled || quiet_seconds < kRunPitchSettleQuiet || stick_power < 0.3f || elev >= lo) {
+        return elev;
+    }
+    const f32 k = easeExponential(dt, 0.45f);
+    return elev + (lo - elev) * k;
+}
+
 Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch) {
     Vec3f axis = up;
     if (axis.squared() < 1.0e-8f) {
@@ -655,12 +714,10 @@ Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch) {
     axis = unitOrDefault(axis, axis);
     Vec3f off = unitOrDefault(dir, dir) * 400.0f;
     off = rotateAround(off, axis, yaw);
-    Vec3f right = unitOrDefault(off, off).cross(axis);
-    if (right.squared() < 1.0e-8f) {
-        right = stablePerp(axis, off);
-    }
-    off = rotateAround(off, unitOrDefault(right, right), pitch);
-    return clampDirPitch(off, axis);
+    const f32 elev = signedElevation(off, axis);
+    const f32 next_elev = applySoftPitchDelta(elev, pitch, kPitchLow, kPitchHigh, kPitchSoft);
+    off = setElevation(off, axis, next_elev, off);
+    return unitOrDefault(off, off);
 }
 
 Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
@@ -669,7 +726,7 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
         return Vec3f(0.0f, 0.0f, 1.0f);
     }
     const f32 elev = signedElevation(offset, up);
-    const f32 want = FloatUtil::clamp(elev, -kPitchLimit, kPitchLimit);
+    const f32 want = FloatUtil::clamp(elev, kPitchLow, kPitchHigh);
     if (fabsf(want - elev) < 0.00001f) {
         return unitOrDefault(offset, offset);
     }
@@ -679,20 +736,20 @@ Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up) {
 Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up) {
     const Vec3f offset = unitOrDefault(dir, dir) * 400.0f;
     const f32 elev = signedElevation(offset, up);
-    const f32 want = FloatUtil::clamp(elev, -kPitchLimit, kPitchLimit);
+    const f32 want = FloatUtil::clamp(elev, kPitchLow, kPitchHigh);
     if (fabsf(want - elev) < 0.00001f) {
         return unitOrDefault(dir, dir);
     }
     f32 next = elev;
-    if (elev > kPitchLimit) {
+    if (elev > kPitchHigh) {
         next = elev - kPitchSettleStep;
-        if (next < kPitchLimit) {
-            next = kPitchLimit;
+        if (next < kPitchHigh) {
+            next = kPitchHigh;
         }
-    } else if (elev < -kPitchLimit) {
+    } else if (elev < kPitchLow) {
         next = elev + kPitchSettleStep;
-        if (next > -kPitchLimit) {
-            next = -kPitchLimit;
+        if (next > kPitchLow) {
+            next = kPitchLow;
         }
     }
     return unitOrDefault(setElevation(offset, up, next, offset), dir);
@@ -810,7 +867,7 @@ f32 stepDist(f32 now, f32 target, f32 rate) {
     return now + (target - now) * FloatUtil::clamp(rate, 0.0f, 1.0f);
 }
 
-OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up) {
+OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& game_eye, const Vec3f& up, bool hold_distance) {
     OrbitCam next = cam;
     const DirAndDist pair = dirFromEye(watch, game_eye);
     const f32 target_dist = pair.dist;
@@ -825,7 +882,11 @@ OrbitCam updateFreeCam(const OrbitCam& cam, const Vec3f& watch, const Vec3f& gam
     next.watch_vel = vel;
     next.dir = settleDirPitch(cam.dir, up);
     next.up = up;
-    next.dist = stepDist(cam.dist, target_dist, kDistSmooth);
+    if (hold_distance) {
+        next.dist = cam.dist;
+    } else {
+        next.dist = stepDist(cam.dist, target_dist, kDistSmooth);
+    }
     next.ready = true;
     return stabilizeCamBasis(next);
 }
@@ -874,12 +935,20 @@ OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bo
     return stabilizeCamBasis(next);
 }
 
-OrbitCam idleDriftDir(const OrbitCam& cam, const Vec3f& target_dir, bool locked, bool idle, f32 rate) {
-    if (!locked || !idle || rate < 0.000001f) {
+OrbitCam applyRunPitchSettle(const OrbitCam& cam, const Vec3f& up, f32 quiet_seconds, f32 stick_power, f32 dt,
+                             bool enabled) {
+    if (!enabled || !cam.ready) {
+        return cam;
+    }
+    const Vec3f offset = unitOrDefault(cam.dir, cam.dir) * 400.0f;
+    const f32 elev = signedElevation(offset, up);
+    const f32 settled = runPitchSettleElev(elev, kPitchLow, quiet_seconds, stick_power, dt, enabled);
+    if (fabsf(settled - elev) < 1.0e-6f) {
         return cam;
     }
     OrbitCam next = cam;
-    next.dir = blendDir(cam.dir, target_dir, FloatUtil::clamp(rate, 0.0f, 1.0f), cam.twist_axis);
+    next.dir = unitOrDefault(setElevation(offset, up, settled, offset), cam.dir);
+    next.up = up;
     return stabilizeCamBasis(next);
 }
 
@@ -913,21 +982,13 @@ Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_
 }
 
 Vec3f smoothGravityUp(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& ref_dir, Vec3f* twist_axis) {
-    const Vec3f from = unitOrDefault(smoothed, raw);
-    const Vec3f to = unitOrDefault(raw, from);
-    f32 rate = kUpSmoothRate;
-    const f32 align = FloatUtil::clamp(from.dot(to), -1.0f, 1.0f);
-    if (align > 0.985f) {
-        rate *= 0.22f;
-    } else if (align > 0.94f) {
-        rate *= 0.5f;
-    }
-    const Vec3f prev_axis = twist_axis != nullptr ? *twist_axis : Vec3f{};
-    const SlerpUpStep stepped = slerpUpStep(from, to, rate, adaptiveUpMaxStep(from, to), ref_dir, prev_axis);
+    const Vec3f before = unitOrDefault(smoothed, raw);
+    const Vec3f target = unitOrDefault(raw, before);
+    const Vec3f stepped = stepGravityUp(before, target, before, ref_dir);
     if (twist_axis != nullptr) {
-        *twist_axis = stepped.axis;
+        *twist_axis = flipSpareAxis(ref_dir, before);
     }
-    return stepped.up;
+    return stepped;
 }
 
 Pull pullStep(const Pull& now, f32 want, f32 clear, bool blocked) {

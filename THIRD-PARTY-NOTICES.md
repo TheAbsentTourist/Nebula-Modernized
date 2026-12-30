@@ -417,6 +417,16 @@ Nebula was developed under the name GalaxyRecomp. Revisions before the change to
 | Dusklight | CC0 1.0 | Layout fitting and pointer focus handling | `runtime/include/galaxy/content_viewport.h`, `runtime/include/galaxy/native_input.h`, `runtime/include/galaxy/host_pointer_events.h` |
 | Dusklight | CC0 1.0 | Widescreen camera and HUD scaling | `runtime/include/galaxy/display_aspect.h` |
 | Petari | CC0 1.0 | Audio engine behaviour and command formats for the native audio host | `native/petari/src/Game/Sound`, `runtime/include/galaxy/native_audio_bus.h` |
+| [NebulaFreeCam](https://github.com/keepvaibin/NebulaFreeCam) | GPL-3.0 | Predictive spring-arm orbit camera collision (`collide.c`) | `native/petari/include/Game/Camera/NebulaOrbitArmCollision.hpp`, `native/petari/src/Game/Camera/NebulaOrbitArmCollision.cpp`, `native/petari/src/Game/Camera/NebulaOrbitArmMapQueries.cpp` |
+| [NebulaFreeCam](https://github.com/keepvaibin/NebulaFreeCam) | GPL-3.0-only | Orbit camera stick look response, soft pitch limits, running pitch settle | `native/petari/src/Game/Camera/NebulaOrbitLookInput.cpp`, `native/petari/include/Game/Camera/NebulaOrbitLookInput.hpp`, pitch and settle helpers in `native/petari/src/Game/Camera/NebulaOrbitMath.cpp`, wiring in `native/petari/src/Game/Camera/NebulaOrbitCamera.cpp` |
+| NebulaFreeCam | GPL-3.0-only | Gravity-following orbit camera frame step (`camera.c` `frame_step`, `nfc_math.h` `v_carry`) | `native/petari/src/Game/Camera/NebulaOrbitMath.cpp`, `native/petari/include/Game/Camera/NebulaOrbitMath.hpp` |
+| [NebulaFreeCam](https://github.com/keepvaibin/NebulaFreeCam) | GPL-3.0 | Orbit zoom presets, eased recenter, game-camera yield and cut blending | `native/petari/src/Game/Camera/NebulaOrbitZoom.cpp`, `NebulaOrbitRecenter.cpp`, `NebulaOrbitYield.cpp` and their headers |
+
+## NebulaFreeCam (GPL-3.0-only)
+
+- Upstream: <https://github.com/keepvaibin/NebulaFreeCam> (same author as upstream Nebula; direct port allowed under GPL-3.0).
+- Adapted for: native orbit camera gravity-up tracking — per-step gravity turns, exponential ease on large jumps, head-over-heels near-180° flips, and `carryVec` direction transport (no roll).
+- SPDX and modification notices are in the ported sources; this section satisfies attribution for the adaptation.
 
 GPL-2.0-or-later code is used under version 3 of the license in this GPL-3.0-only work.
 
