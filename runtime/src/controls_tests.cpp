@@ -5,6 +5,7 @@
 
 #include "galaxy/display_aspect.h"
 #include "galaxy/input_bindings.h"
+#include "galaxy/main_menu.h"
 #include "galaxy/input/device_motion.h"
 #include "galaxy/ui/controls_rows.h"
 #include "galaxy/input/key_positions.h"
@@ -1960,6 +1961,10 @@ void test_button_icons() {
     const std::optional<ControlScheme> none;
     expect(auto_icon_style(L::None, none, true, false, false) == ButtonIconStyle::Keyboard,
            "nothing yet with a keyboard at hand: the keyboard's");
+    expect(!galaxy::input::auto_prefers_keyboard_input(L::None, false, false, false),
+           "auto with a controller attached before any input: not keyboard-led");
+    expect(galaxy::main_menu::menu_navigation_controller_led(galaxy::main_menu::kInputModeAuto, true),
+           "auto with host pad lead: controller-led menu");
     expect(auto_icon_style(L::None, none, false, false, false) == ButtonIconStyle::Game,
            "nothing yet with no keyboard (a phone): the game's");
     expect(auto_icon_style(L::Keyboard, none, false, false, false) == ButtonIconStyle::Keyboard &&
