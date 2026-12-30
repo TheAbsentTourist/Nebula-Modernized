@@ -51,16 +51,18 @@ bool check_page_rows(const char* page_name, const std::vector<SettingsRow>& rows
         if (row.heading) {
             continue;
         }
-        ok &= expect(!view_row.label.empty(), "non-heading row has a label");
+        bool row_ok = expect(!view_row.label.empty(), "non-heading row has a label");
         if (native_settings_row_is_button_row(row)) {
-            ok &= expect((flags & NEBULA_SETTINGS_ROW_BUTTONS) != 0u, "button row publishes BUTTONS");
-            ok &= expect(view_row.value.find('|') != std::string::npos, "button row publishes pipe-separated value");
+            row_ok &= expect((flags & NEBULA_SETTINGS_ROW_BUTTONS) != 0u, "button row publishes BUTTONS");
+            row_ok &= expect(!view_row.value.empty(), "button row publishes its button labels");
         } else if (!view_row.value.empty() && (flags & NEBULA_SETTINGS_ROW_CHANGES) != 0u) {
-            ok &= expect((flags & NEBULA_SETTINGS_ROW_BUTTONS) == 0u, "value row is not a button row");
+            row_ok &= expect((flags & NEBULA_SETTINGS_ROW_BUTTONS) == 0u, "value row is not a button row");
         }
-        if (!ok) {
-            std::fprintf(stderr, "settings_menu_row_publish_tests: failed on %s row \"%s\"\n", page_name, row.label.c_str());
+        if (!row_ok) {
+            std::fprintf(stderr, "settings_menu_row_publish_tests: failed on %s row \"%s\" (value \"%s\")\n", page_name,
+                         row.label.c_str(), view_row.value.c_str());
         }
+        ok &= row_ok;
     }
     return ok;
 }

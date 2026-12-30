@@ -45,6 +45,11 @@ int main() {
            "unchanged button row with chips may skip");
     expect(skipUnchangedRow(true, true, true, true, true, false, 0, "100%", true),
            "unchanged value row with a label may skip");
+    // A one-button row (RESET AUDIO, CLEAR CUTSCENE CACHE) publishes one word and no pipe.
+    expect(skipUnchangedRow(true, true, true, true, true, true, 1, "RESET", true),
+           "unchanged one-button row with its chip may skip");
+    expect(!skipUnchangedRow(true, true, true, true, true, true, 0, "RESET", true),
+           "one-button row without its chip still lays out");
 
 
     if (sFailures != 0) {

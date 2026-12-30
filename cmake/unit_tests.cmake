@@ -396,7 +396,7 @@ target_include_directories(galaxy_preview_recording_publish_tests PRIVATE "${gal
 galaxy_test(galaxy_settings_menu_row_publish_tests SOURCES ${rt}/ui/settings_menu_row_publish_tests.cpp
     ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_audio_page.cpp ${rt}/ui/settings_model.cpp
     ${rt}/ui/preview_recording_presence.cpp ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp
-    ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp LIBS galaxy_runtime_settings)
+    ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp ${rt}/speaker_law.cpp LIBS galaxy_runtime_settings)
 target_include_directories(galaxy_settings_menu_row_publish_tests PRIVATE "${galaxy_root}/runtime/src"
     "${galaxy_root}/native/include")
 galaxy_test(galaxy_native_settings_row_host_abi_tests SOURCES ${rt}/ui/native_settings_row_host_abi_tests.cpp

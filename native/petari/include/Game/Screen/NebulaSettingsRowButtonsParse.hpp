@@ -38,7 +38,7 @@ inline bool skipUnchangedRow(bool shown, bool samePage, bool sameOnPlace, bool s
     }
     if (hostButtons) {
         const std::size_t words = countWords(hostValue);
-        if (words == 0u || !hasPipeSeparatedWords(hostValue)) {
+        if (words == 0u) {
             return false;
         }
         if (buttonCount == 0 || static_cast<std::size_t>(buttonCount) != words) {
