@@ -604,8 +604,9 @@ OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& r
     OrbitCam next = cam;
     next.up = stepGravityUp(before, target, prev_target, ref_dir.squared() > 1.0e-8f ? ref_dir : cam.dir);
     next.twist_axis = spare;
-    next.dir = carryVec(cam.dir, before, next.up, spare);
-    next.dir = unitOrDefault(projectOnPlane(next.dir, next.up), stablePerp(next.up, cam.dir));
+    // Parallel-transport look dir with gravity-up changes. Do not flatten onto the
+    // horizon: orbit pitch lives in the elevation above cam.up.
+    next.dir = unitOrDefault(carryVec(cam.dir, before, next.up, spare), cam.dir);
     if (tracker != nullptr) {
         tracker->last_target = target;
         tracker->ready = true;

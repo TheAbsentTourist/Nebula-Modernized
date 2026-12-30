@@ -966,6 +966,34 @@ int main() {
         expect(max_lag < 0.03f, "one degree per frame planet walk keeps horizon within two degrees");
     }
 
+    {
+        // Mirrors NebulaOrbitCamera::afterCalcPose order: readControls addLookDir, then smoothCamUp + updateFreeCam.
+        const Vec3f up = v3(0, 1, 0);
+        const Vec3f watch = v3(0, 0, 0);
+        OrbitCam cam = snapCamToPose(watch, v3(0, 0, 400), up);
+        cam.ready = true;
+        const auto elevation = [&up](const Vec3f& dir) {
+            Vec3f off = dir;
+            off *= 400.0f;
+            const f32 along = off.dot(up);
+            Vec3f flat = off - up * along;
+            const f32 horiz = flat.length();
+            return atan2f(along, horiz < 1.0e-8f ? 1.0e-8f : horiz);
+        };
+        const f32 elev_before = elevation(cam.dir);
+        constexpr f32 kPitchInput = 0.06f;
+        cam = addLookDir(cam, up, 0.0f, kPitchInput, false);
+        const f32 elev_after_look = elevation(cam.dir);
+        expect(fabsf(elev_after_look - elev_before) > 0.02f, "vertical look input changes pitch elevation");
+        GravityTracker tracker = gravityTrackerStart();
+        tracker = gravityTrackerStep(tracker, up, cam.dir);
+        cam = smoothCamUp(cam, up, cam.dir, &tracker);
+        cam = updateFreeCam(cam, watch, eyeFromDir(watch, cam.dir, cam.dist), up, true);
+        const f32 elev_after_tick = elevation(cam.dir);
+        expect(fabsf(elev_after_tick - elev_after_look) < 0.004f,
+               "gravity transport after look does not flatten pitch");
+    }
+
 
     if (sFailures != 0) {
         printf("nebula_orbit_math_tests: %d failure(s)\n", sFailures);
