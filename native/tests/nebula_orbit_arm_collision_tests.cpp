@@ -39,16 +39,17 @@ int main() {
 
     {
         expect(near(gapFor(0.15f), lerp(kHard, kEase, 0.5f), 1.0f), "gapFor blends hard and ease by facing");
-        expect(near(gapFor(1.0f), kHard, 0.5f), "gapFor at steep uses hard margin");
+        expect(near(gapFor(1.0f), kEase, 0.01f), "gapFor head-on keeps the ease margin");
+        expect(near(gapFor(0.0f), kHard, 0.01f), "gapFor grazing keeps only the hard margin");
     }
 
     {
         Solid hit{};
         hit.t = 200.0f;
-        hit.normal = Vec3f(0.0f, 0.0f, 1.0f);
+        hit.normal = Vec3f(0.0f, 0.0f, -1.0f);  // the face looks back along the ray
         const Vec3f dir(0.0f, 0.0f, 1.0f);
         const f32 before = beforeSolid(hit, dir);
-        expect(before < hit.t && before > hit.t - kEase, "beforeSolid pulls back along ray");
+        expect(near(before, hit.t - kEase, 0.01f), "beforeSolid stops the ease margin short of a head-on face");
     }
 
     {
@@ -56,8 +57,8 @@ int main() {
         player.pos = Vec3f(0.0f, 0.0f, 0.0f);
         player.tall = Vec3f(0.0f, 1.0f, 0.0f);
         player.leans = player.tall;
-        const f32 gap = bodyGapAt(player, Vec3f(0.0f, 100.0f, 0.0f));
-        expect(gap > 50.0f, "bodyGap grows with offset from player axis");
+        expect(near(bodyGapAt(player, Vec3f(100.0f, 100.0f, 0.0f)), 100.0f, 0.01f), "bodyGap is the distance from the body axis");
+        expect(bodyGapAt(player, Vec3f(0.0f, 100.0f, 0.0f)) < 0.01f, "bodyGap is zero inside the body");
     }
 
     return sFailures == 0 ? 0 : 1;
