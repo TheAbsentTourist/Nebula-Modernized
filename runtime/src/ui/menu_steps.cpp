@@ -32,7 +32,6 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(SettingsWindow::
     "capture", "text"};
 constexpr std::array<std::string_view, static_cast<std::size_t>(SettingsScreen::Count)> kScreens = {
     "none", "mod_offer", "mod_install", "import_result", "mod_crash", "mod_common", "consent", "mod_log", "mod_page",
-    "importing", "save_ask", "save_writing", "mod_stack"};
     "importing", "save_ask", "save_writing", "mod_stack", "mod_link", "mod_download", "mod_page"};
 constexpr std::array<std::string_view, kSettingsTabCount> kPages = {"display", "graphics", "controls", "audio", "general", "mods", "system", "advanced",
                                                                     "accessibility"};

@@ -3,7 +3,6 @@
 #include "galaxy/rumble.h"
 #include "galaxy/c_locale_number.h"
 
-#include "galaxy/input/impulses.h"
 #include "galaxy/input/key_codes.h"
 #include "galaxy/input/stick_shape.h"
 
@@ -77,7 +76,7 @@ constexpr NamedKey kNamedKeys[] = {
 };
 
 constexpr std::array<const char*, kMouseButtonCount> kMouseNames{
-    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5", "MouseWheelUp", "MouseWheelDown"};
+    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5"};
 
 constexpr std::array<const char*, pad::kButtonBitCount> kXboxButtonNames{
     "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "Menu", "View", "LS", "RS",
@@ -251,8 +250,6 @@ std::string format_float_c(float value) {
 }
 
 constexpr const char* kMotionNames[] = {"off", "remote", "nunchuk"};
-constexpr const char* kMouseShakeNames[] = {"off", "low", "medium", "high"};
-static_assert(std::size(kMouseShakeNames) == kMouseShakeSteps);
 static_assert(SchemeTuning{}.rumble == rumble::kDefaultStrength);
 
 bool is_gyro_pad_scheme(ControlScheme scheme) noexcept {
@@ -286,6 +283,21 @@ BindingTable gyro_pad_binding_table() {
     set(table, T::PointerLeft, {axis_neg(PadAxis::RightX)});
     set(table, T::PointerRight, {axis_pos(PadAxis::RightX)});
     set(table, T::PointerRecenter, {button(pad::kRightShoulderBit)});
+    return table;
+}
+
+// Steam Controller: left trackpad clicks are the D-pad; LB aims (recenter), RB fires Star Bits (unless trackpad
+// touch cursor is on: then L1 and R1 fire Star Bits in live_controls_engine); the right stick or trackpad steers the
+// pointer or orbit look, not discrete D-pad camera steps.
+BindingTable steam_binding_table() {
+    BindingTable table = gyro_pad_binding_table();
+    using T = GameInput;
+    set(table, T::DpadUp, {button(pad::kDpadUpBit)});
+    set(table, T::DpadDown, {button(pad::kDpadDownBit)});
+    set(table, T::DpadLeft, {button(pad::kDpadLeftBit)});
+    set(table, T::DpadRight, {button(pad::kDpadRightBit)});
+    set(table, T::B, {button(pad::kRightShoulderBit)});
+    set(table, T::PointerRecenter, {button(pad::kLeftShoulderBit)});
     return table;
 }
 
@@ -334,6 +346,7 @@ BindingTable legacy_binding_table(ControlScheme scheme) {
     if (scheme == ControlScheme::Keyboard) {
         set(table, T::A, {key(keys::SPACE), key(keys::RETURN), mouse(MouseButton::Left)});
         set(table, T::B, {key(keys::LSHIFT), key(keys::RSHIFT), mouse(MouseButton::Right)});
+        set(table, T::JumpBack, {key(keys::ESCAPE)});
         set(table, T::One, {key('1'), key(keys::NUMPAD1)});
         set(table, T::Two, {key('2'), key(keys::NUMPAD2)});
         set(table, T::Plus, {key(keys::OEM_PLUS), key('P')});
@@ -435,6 +448,9 @@ BindingTable version3_binding_table(ControlScheme scheme) {
 // and the right stick turns the camera (the pointer when the gyro is off;
 // Xbox: the pointer).
 BindingTable default_binding_table(ControlScheme scheme) {
+    if (scheme == ControlScheme::Steam) {
+        return steam_binding_table();
+    }
     BindingTable table = version3_binding_table(scheme);
     if (scheme == ControlScheme::Keyboard) {
         for (const auto target : {GameInput::StickUp, GameInput::StickDown, GameInput::StickLeft, GameInput::StickRight,
@@ -561,6 +577,25 @@ unsigned migrate_legacy_controls(ControlsConfig& config, unsigned version) noexc
             current_tuning.pointer_hide_seconds != kVersion6PointerHideSeconds) {
             tuning.pointer_hide_seconds = current_tuning.pointer_hide_seconds;
             ++changed;
+        }
+        if (version < 9u && scheme_is_gamepad(scheme) && tuning.pointer_hide_seconds == kVersion8PointerHideSeconds &&
+            current_tuning.pointer_hide_seconds != kVersion8PointerHideSeconds) {
+            tuning.pointer_hide_seconds = current_tuning.pointer_hide_seconds;
+            ++changed;
+        }
+        if (version < 10u && scheme == ControlScheme::Keyboard) {
+            TargetBindings& jump_back = config.tables[s].targets[static_cast<std::size_t>(GameInput::JumpBack)];
+            bool empty = true;
+            for (const InputSource& source : jump_back) {
+                if (!source.empty()) {
+                    empty = false;
+                    break;
+                }
+            }
+            if (empty) {
+                jump_back = current.targets[static_cast<std::size_t>(GameInput::JumpBack)];
+                ++changed;
+            }
         }
     }
     return changed;
@@ -889,7 +924,6 @@ std::string format_controls_settings(const ControlsConfig& config) {
         }
         text += "tune." + prefix + "pointer_speed=" + format_float_c(tuning.pointer_speed) + "\n";
         text += "tune." + prefix + "invert_pointer_y=" + (tuning.invert_pointer_y ? "1" : "0") + "\n";
-        // Written once chosen: a file without it reads as before.
         if (!scheme_is_gamepad(scheme) && tuning.mouse_shake != 0u) {
             text += "tune." + prefix + "mouse_shake=" + kMouseShakeNames[tuning.mouse_shake % kMouseShakeSteps] + "\n";
         }
@@ -1262,8 +1296,6 @@ std::optional<std::uint8_t> key_icon(InputSource source) noexcept {
     using Icon = std::uint8_t;
     if (source.kind == SourceKind::Mouse) {
         if (source.code >= kMouseButtonCount) return std::nullopt;
-        // The wheel has no picture of its own among the game's key icons (NEBULA_KEY_*): the unnamed key, with its name.
-        if (source.code > static_cast<std::uint8_t>(MouseButton::X2)) return kKeyIconOther;
         return static_cast<Icon>(kKeyIconMouseLeft + source.code);
     }
     if (source.kind != SourceKind::Key && source.kind != SourceKind::KeyPosition) return std::nullopt;
@@ -1324,17 +1356,10 @@ std::uint8_t key_icon_layout_key(std::size_t index) noexcept {
 
 namespace {
 
-// The wheel's name on the unnamed key (at most 6 letters, as key_icon_name's).
-std::array<char, 8> wheel_icon_name(std::uint8_t button) noexcept {
-    std::array<char, 8> out{};
-    std::snprintf(out.data(), out.size(), "%s", button == static_cast<std::uint8_t>(MouseButton::WheelUp) ? "WHL UP" : "WHL DN");
-    return out;
-}
-
 // The keyboard's icons: each game button's input as the player reaches for it there (B's in menus JumpBack's first),
 // HOME's, and the Control Pad's four keys. A in menus and B everywhere show their first mouse button where they have one
-// (the pointer chooses in menus; B shoots Star Bits where the pointer aims: Space and the left click are both A, Shift
-// and the right click both B); every other icon, and A in play, its first key, else its first mouse button.
+// (the pointer chooses in menus; B shoots Star Bits where the pointer aims: Space and the left click are both A, Escape
+// backs out and the right click is still B); every other icon, and A in play, its first key, else its first mouse button.
 ButtonIconSpec keyboard_icon_spec(const BindingTable& table, bool menu) noexcept {
     ButtonIconSpec spec;
     spec.style = ButtonIconStyle::Keyboard;
@@ -1359,8 +1384,7 @@ ButtonIconSpec keyboard_icon_spec(const BindingTable& table, bool menu) noexcept
         const std::optional<std::uint8_t> icon = input ? key_icon(*input) : std::nullopt;
         spec.glyphs[i] = icon ? ButtonGlyph::Key : ButtonGlyph::Keep;
         spec.places[i] = icon.value_or(0u);
-        if (icon == kKeyIconOther) spec.other[i] = input->kind == SourceKind::Mouse ? wheel_icon_name(input->code)
-                                                                                    : key_icon_name(input->code);
+        if (icon == kKeyIconOther) spec.other[i] = key_icon_name(input->code);
     }
     static constexpr GameInput kPad[4] = {GameInput::DpadUp, GameInput::DpadDown, GameInput::DpadLeft,
                                           GameInput::DpadRight};

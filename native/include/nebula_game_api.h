@@ -26,7 +26,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 197u
+#define NEBULA_GAME_API_VERSION 198u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -576,6 +576,8 @@ enum {
     NEBULA_OPTION_SAVE_PRESERVE_LIVES,
     /* The graphics devices made after a loss since the start. Another number than the last read: every target drawn once
        and kept is empty, and whoever keeps one draws it again in this frame. Draw code reads it; game steps never do. */
+    /* The graphics devices made after a loss since the start. Another number than the last read: every target drawn once
+       and kept is empty, and whoever keeps one draws it again in this frame. Draw code reads it; game steps never do. */
     NEBULA_OPTION_DEVICES_REMADE,
     /* 1: draw no further than the console did (the DRAW DISTANCE setting's Original, without ray tracing): an actor past
        its distance is not kept drawn, nothing is flagged NEBULA_ITEM_FAR. Read once a step (ClippingJudge::movement). */
@@ -877,6 +879,8 @@ enum {
     NEBULA_SETTINGS_STATUS_MOD_COLOR,     /* a mod's colour picker: `status_text` the option's name and value,
                                                 `long_text` the pick (nebula_color_wheel.h). keep: APPLY, put back:
                                                 CLOSE; a press on its picture: PICK */
+    NEBULA_SETTINGS_STATUS_RETRO_PHONE,   /* sign in to RetroAchievements with a phone: `long_text` what to do, the
+                                             picture the QR code. back: CLOSE */
 };
 enum {
     NEBULA_FIRST_BOOT_PHASE_MASK = 0xFFFF,
@@ -1093,8 +1097,8 @@ typedef struct NebulaBenchmarkState {
     float frame_ms[NEBULA_BENCHMARK_COLUMNS];  /* the last moments, oldest first: the longest frame on screen in each 25
                                                   milliseconds; 0: none was shown */
     float bucket_ms[NEBULA_BENCHMARK_BUCKETS]; /* milliseconds for each shown picture; below 0: not known */
-    char progress_readout[48]; /* percent and ETA under the run bar (ASCII); empty when none */
-} NebulaBenchmarkState;
+
+    char progress_readout[48]; /* percent and ETA under the run bar (ASCII); empty when none */} NebulaBenchmarkState;
 
 /* The player's input to the settings menu (settings_input); the keyboard and controllers reach it through the host. */
 enum {
@@ -1241,6 +1245,120 @@ enum {
     NEBULA_PREVIEW_POSE_APPLY_CAMERA = 2u,
     NEBULA_PREVIEW_POSE_HAS_ORBIT = 4u,
 };
+
+/* What RetroAchievements reads of the game (retro_frame), as the game holds it at the end of a step. The host lays it out
+   as the Wii's memory would hold it (runtime/src/retro_achievements_memory.cpp). */
+#define NEBULA_RETRO_GALAXIES 64u
+#define NEBULA_RETRO_FLAG_BYTES 64u
+#define NEBULA_RETRO_VALUES 64u
+typedef struct NebulaRetroGalaxy {
+    char name[48];
+    int32_t star_num;
+    uint8_t stars_owned;   /* a bit for each scenario, bit n for scenario n */
+    uint8_t visited;
+    uint8_t pad[2];
+    uint16_t max_coins[8];
+} NebulaRetroGalaxy;
+typedef struct NebulaRetroState {
+    uint32_t in_play;          /* 1: a save file is in play on a stage that has finished loading */
+    uint32_t file_generation;  /* changes whenever another file, or another copy of one, is in play */
+    char scene[32];
+    char stage[32];
+    int32_t scenario;
+    int32_t selected_scenario;
+    uint8_t mario;             /* 1 Mario, 0 Luigi */
+    uint8_t story_progress;
+    uint16_t lives;
+    uint32_t star_bits;        /* stored in the save */
+    int32_t stage_star_bits;   /* collected in the stage in play */
+    int32_t stage_coins;
+    uint32_t galaxy_count;
+    uint32_t flag_bits;        /* the game event flags' count */
+    uint32_t value_count;
+    uint8_t flags[NEBULA_RETRO_FLAG_BYTES];
+    uint16_t values[NEBULA_RETRO_VALUES];
+    NebulaRetroGalaxy galaxies[NEBULA_RETRO_GALAXIES];
+} NebulaRetroState;
+
+/* ---- svc.display's outputs (NebulaHostServices.output_*) ---- */
+#define NEBULA_OUTPUTS_MOST 3u
+#define NEBULA_OUTPUT_NAME_MOST 128u
+
+typedef struct NebulaOutputScreen {
+    uint64_t id;             /* the same while it stays connected; never 0 */
+    uint32_t width, height;  /* pixels, as it is turned now */
+    float hz;                /* 0: not known */
+    float dpi_scale;
+    uint32_t orientation;    /* LUMA_DISPLAY_LANDSCAPE to PORTRAIT_FLIPPED */
+    float safe[4];           /* pixels: left, top, right, bottom */
+    uint32_t primary;        /* the one the game's own window is on */
+    uint32_t touch;
+    char name[NEBULA_OUTPUT_NAME_MOST];  /* UTF-8 */
+} NebulaOutputScreen;
+
+enum {
+    NEBULA_OUTPUT_SECONDARY = 0,  /* fills a second screen */
+    NEBULA_OUTPUT_WINDOW = 1,
+    /* NebulaOutputDesc.flags */
+    NEBULA_OUTPUT_RESIZABLE = 1,
+    NEBULA_OUTPUT_BORDERLESS = 2,
+    NEBULA_OUTPUT_ON_TOP = 4,
+    /* output_open's errors */
+    NEBULA_OUTPUT_NO_SCREEN = -1,  /* no second screen, or no screen of that id */
+    NEBULA_OUTPUT_BUSY = -2,       /* another output fills that screen */
+    NEBULA_OUTPUT_NO_WINDOWS = -3, /* the system has none, or there is no renderer */
+    NEBULA_OUTPUT_MOST_OPEN = -4,
+};
+
+typedef struct NebulaOutputDesc {
+    uint32_t kind;
+    uint32_t flags;
+    uint64_t screen;         /* 0: as LumaDisplayDesc.screen */
+    uint32_t width, height;  /* a window's picture, pixels; 0: half the screen's */
+    char title[NEBULA_OUTPUT_NAME_MOST];
+} NebulaOutputDesc;
+
+typedef struct NebulaOutputState {
+    uint32_t kind;
+    uint32_t width, height;  /* pixels; 0 before it first shows */
+    float hz;
+    float dpi_scale;
+    uint32_t orientation;
+    float safe[4];
+    uint32_t showing;        /* it has a surface and is not minimized */
+    uint32_t focused;
+    uint64_t screen;
+    uint64_t pictures;       /* pictures presented on it */
+} NebulaOutputState;
+
+/* NebulaOutputEvent.kind has LUMA_DISPLAY_EVENT_*'s values (luma_display.h). */
+typedef struct NebulaOutputEvent {
+    uint32_t kind;
+    uint32_t output;         /* NEBULA_OUTPUTS_MOST for a screen's */
+    uint64_t value;          /* as LumaEvent.value there */
+    float x, y;              /* a pointer's place, 0 to 1 */
+    float pressure;
+    uint32_t finger;
+    uint32_t buttons;        /* down after it */
+    uint32_t flags;          /* NEBULA_OUTPUT_POINTER_* */
+    float wheel_x, wheel_y;  /* notches */
+} NebulaOutputEvent;
+
+enum {
+    NEBULA_OUTPUT_POINTER_INSIDE = 1,
+    NEBULA_OUTPUT_POINTER_DOWN = 2,
+    NEBULA_OUTPUT_POINTER_ERASER = 4,
+    NEBULA_OUTPUT_POINTER_CANCELLED = 8,
+    /* Moves the game folds into its own state and no mod's function is called for (kind values past the interface's). */
+    NEBULA_OUTPUT_EVENT_MOUSE_MOVE = 256,  /* flags INSIDE: over it now */
+    NEBULA_OUTPUT_EVENT_PEN_HOVER = 257,   /* flags INSIDE: in reach now */
+};
+
+typedef struct NebulaOutputPicture {
+    float resolution_scale;  /* the scene's, 0.25 to 2 */
+    uint32_t clear;          /* 0xRRGGBBAA */
+    uint32_t width, height;  /* the output's size the list was built for (NebulaOutputState): shown whole, centred, in any other */
+} NebulaOutputPicture;
 
 typedef struct NebulaHostServices {
     uint32_t version;
@@ -1467,8 +1585,6 @@ typedef struct NebulaHostServices {
     /* While a benchmark runs (Nebula --benchmark 1): `state` filled, 1; else 0 and nothing written. The game shows its
        run panel from it; the host takes the stop (Escape, a controller's B, Android's back). Game thread. */
     int32_t (*benchmark_state)(void* user, NebulaBenchmarkState* state);
-    /* While the preparation screen shows a bar: percent and ETA (ASCII), empty while hidden. Game thread. */
-    const char* (*prepare_progress_readout)(void* user);
     /* Once as a game scene is made, before any of its actors: not 0 when a benchmark run in the running game asked for this
        very scene (its stage and star, made for the first time, under the run's black). The scene then starts in play: no
        opening tour, no flight in, no welcome. Game thread. */
@@ -1574,6 +1690,8 @@ typedef struct NebulaHostServices {
     void (*preview_scene_pose_read_done)(void* user, const NebulaPreviewScenePose* pose);
     /* Whole settings-list rows the game just laid out (NebulaSettingsScreen::arrange); for host pad-scroll clamping. */
     void (*settings_list_visible_rows)(void* user, uint32_t rows);
+    /* ASCII percent and ETA for the prepare overlay (startup_prepare_readout); "" when none. Game thread. */
+    const char* (*prepare_progress_readout)(void* user);
     /* Title/main-menu start chord (game thread): galaxy::main_menu::kTitleChord* bits for Space, L1 and R1. */
     uint32_t (*title_start_chord)(void* user);
     /* 1 when menus should treat the controller as leading input (galaxy::host::menu_controller_led): explicit
@@ -1581,14 +1699,39 @@ typedef struct NebulaHostServices {
     int32_t (*menu_controller_led)(void* user);
     /* Opens an https URL in the system browser; no-op when no platform browser exists. Game thread. */
     void (*open_url)(void* user, const char* url);
-} NebulaHostServices;
 
+    /* RetroAchievements (off unless the player turns it on). Game thread. retro_wanted: 1 while the game is to give
+       retro_frame each step. retro_unlocked: an unlock not yet shown, its title as UTF-8 with its 0 into `title`, taken
+       once; 0 when none waits. */
+    uint32_t (*retro_wanted)(void* user);
+    void (*retro_frame)(void* user, const NebulaRetroState* state);
+    int32_t (*retro_unlocked)(void* user, char* title, uint32_t capacity);
+
+    /* svc.display (luma_display.h): second screens and windows, "outputs". Game thread; none of these waits for the
+       render thread, a window or the graphics card. Before the first call nothing of it runs.
+       output_screens: the system's screens, the game's own first, up to `capacity` of them written; returns how many there are.
+       output_open: an output 0 to NEBULA_OUTPUTS_MOST - 1 from now to its NEBULA_OUTPUT_EVENT_CLOSED or output_close, or a
+       NEBULA_OUTPUT_* error below 0; its window comes later (NebulaOutputState.showing).
+       output_state: 0 and nothing written for one that is not open.
+       output_change: a window's title, size and flags as `desc` has them (its kind and screen are not read); 0 for a second screen.
+       output_event: the oldest event not yet taken; 0: none.
+       output_submit: the picture of `output` as a frame list of its own, after the step's own list (submit_frame); the
+       host releases it (nebula_frame_list_release), shown or not. */
+    uint32_t (*output_screens)(void* user, NebulaOutputScreen* out, uint32_t capacity);
+    int32_t (*output_open)(void* user, const NebulaOutputDesc* desc);
+    void (*output_close)(void* user, uint32_t output);
+    int32_t (*output_state)(void* user, uint32_t output, NebulaOutputState* out);
+    int32_t (*output_change)(void* user, uint32_t output, const NebulaOutputDesc* desc);
+    int32_t (*output_event)(void* user, NebulaOutputEvent* out);
+    void (*output_submit)(void* user, uint32_t output, const NebulaOutputPicture* picture, struct NebulaFrameList* list);
+} NebulaHostServices;
 enum {
     NEBULA_PREVIEW_STEP_NONE = 0,
     NEBULA_PREVIEW_STEP_APPLY = 1,
     NEBULA_PREVIEW_STEP_READ = 2,
     NEBULA_PREVIEW_STEP_RELEASE = 3,
 };
+
 
 /* asset_read_async's status while the read waits, and its errors (a done read's status is its bytes, 0 or more). */
 enum {

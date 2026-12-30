@@ -473,27 +473,6 @@ ModShaderBuild build_missing_mod_shaders(const std::filesystem::path& sources, c
     for (std::thread& thread : pool) {
         thread.join();
     }
-    if (!built.empty()) {
-        // Written once, whole: to a temporary file beside it, then renamed over, so a crash or a full disk never leaves a
-        // half-written file for the next start to read.
-        const std::string bytes = file_of(built);
-        fs::path temporary = output;
-        temporary += ".tmp";
-        bool written = false;
-        {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            written = static_cast<bool>(out);
-        }
-        std::error_code rename_error;
-        if (written) {
-            io::move_path(temporary, output, rename_error);
-        }
-        if (!written || rename_error) {
-            fs::remove(temporary, rename_error);
-            if (result.problem.empty()) {
-                result.problem = "the built shaders could not be written";
-            }
     bool written = true;
     if (unsaved) {
         written = save();

@@ -27,9 +27,6 @@ namespace {
     u32 sViewCount;
     // Not a field either: the step's DRAW DISTANCE.
     bool sConsoleDistance;
-    Hex3f sViewRun[LUMA_VIEWPORTS_MOST][ClippingJudge::cFarClipLevelNum];
-    Hex3f sViewDraw[LUMA_VIEWPORTS_MOST];
-    PictureVolume sViewPicture[LUMA_VIEWPORTS_MOST];
     // svc.viewport's views and svc.display's cameras.
     const u32 cViewsMost = LUMA_VIEWPORTS_MOST + LUMA_DISPLAYS_MOST;
     Hex3f sViewRun[cViewsMost][ClippingJudge::cFarClipLevelNum];
@@ -165,9 +162,6 @@ void ClippingJudge::calcViewingVolumes(f32 farZ) {
         mPictureBefore = mPicture;
     }
     sViewCount = 0;
-    if (luma::viewport::on()) {
-        luma::viewport::ClipView views[LUMA_VIEWPORTS_MOST];
-        const u32 count = luma::viewport::clipViews(views, LUMA_VIEWPORTS_MOST);
     if (luma::viewport::on() || luma::display::cameras()) {
         luma::viewport::ClipView views[LUMA_VIEWPORTS_MOST + LUMA_DISPLAYS_MOST];
         u32 count = luma::viewport::clipViews(views, LUMA_VIEWPORTS_MOST);

@@ -126,6 +126,25 @@ add_library(galaxy_render_vk STATIC
     ${rt}/ui/settings_display_page.cpp
     ${rt}/ui/settings_access_page.cpp
     ${rt}/ui/settings_general_page.cpp
+    ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/preview_recorder_menu.cpp
+    ${rt}/ui/preview_input_recorder_menu.cpp
+    ${rt}/ui/first_boot_menu.cpp
+    ${rt}/nebula_first_boot.cpp
+    ${rt}/nebula_first_boot_host.cpp
+    ${rt}/nebula_cutscene_upscale.cpp
+    ${rt}/nebula_cutscene_upscale_gpu.cpp
+    ${rt}/nebula_cutscene_upscale_settings.cpp
+    ${rt}/preview_recorder_run.cpp
+    ${rt}/preview_input_rec_run.cpp
+    ${rt}/ui/setting_previews.cpp
+    ${rt}/ui/preview_recording_presence.cpp
+    ${rt}/ui/settings_audio_page.cpp
+    ${rt}/ui/settings_popup_choice.cpp
+    ${rt}/render/video_memory_snapshot.cpp
+    ${rt}/preview_scene_pose.cpp
+    ${rt}/progress_eta.cpp
+    ${rt}/progress_eta_tracks.cpp
     ${rt}/ui/settings_retro_page.cpp
     ${rt}/ui/settings_graphics_page.cpp
     ${rt}/ui/settings_save_model.cpp
@@ -221,6 +240,8 @@ add_library(galaxy_render_vk STATIC
     ${rt}/luma_audio.cpp
     ${rt}/luma_capture.cpp
     ${rt}/luma_input.cpp
+    ${rt}/orbit_camera/orbit_host_bridge.cpp
+    ${rt}/orbit_camera/orbit_camera_input.cpp
     ${rt}/achievements.cpp
     ${rt}/achievement_hook.cpp
     ${rt}/recomp_achievements.cpp
@@ -241,6 +262,8 @@ add_library(galaxy_render_vk STATIC
     ${rt}/input/wiimote_motion.cpp
     ${rt}/input/controls_engine.cpp
     ${rt}/input/live_controls_engine.cpp
+    ${rt}/input/host_input_sdl_stubs.cpp
+    ${rt}/input/title_start_chord.cpp
     ${rt}/input/co_star.cpp
     ${rt}/input/extension_devices.cpp
     ${rt}/native_input.cpp

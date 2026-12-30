@@ -285,7 +285,7 @@ std::uint32_t overall_progress_10000(const Run& r) noexcept {
     const std::size_t count = r.clips.size();
     const std::size_t index = std::min(r.clip_index, count - 1u);
     const std::uint64_t raw = index * 10000u + clip_phase_progress_10000(r);
-    return static_cast<std::uint32_t>(std::min(raw / count, 10000ull));
+    return static_cast<std::uint32_t>(std::min(raw / count, static_cast<std::uint64_t>(10000u)));
 }
 
 void begin_clip(Run& r) {

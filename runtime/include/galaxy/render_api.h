@@ -306,6 +306,8 @@ struct NativeSettingsViewRow {
     std::shared_ptr<const struct NativeSettingsPicture> thumb;  // a card's picture (NativeSettingsPicture)
     unsigned slider_steps = 0u;  // a setting along a range: its steps, and the one it is at
     unsigned slider_at = 0u;
+    // NEBULA_SETTINGS_ROW_BUTTONS: bit i set when button i has a saved preview recording.
+    std::uint16_t button_recorded_mask = 0u;
 };
 enum class NativeSettingsStatus : unsigned {
     Help,             // the selected row's description
@@ -364,6 +366,9 @@ enum class NativeSettingsStatus : unsigned {
     DenoiserRestart,     // it is installed: restart now? (yes: Apply, later: Close)
     DenoiserNotInstalled, // it is not, and nothing was applied: status_number 1 without an internet connection (OK: Apply or
                           // Close)
+    PreviewRecording,    // local setting preview recording (`status_text` progress); Skip: Close
+    InputRecording,      // debug input script recording HUD (`status_text`, `status_number` phase); Record/Save and Cancel
+    FirstBoot,           // first-boot setup popup (`status_number` phase and busy progress, `progress` 0..10000); no tabs or footer
     ModResetAsk,         // reset a mod's settings to their defaults? status_text the mod (yes: Apply, no: Close)
     ModColor,            // a mod's colour picker: status_text the option's name and value, long_text the pick's state
                          // (native/include/nebula_color_wheel.h); keep: Apply, put back: Close
@@ -425,6 +430,9 @@ struct NativeSettingsView {
     std::vector<std::string> crumbs;
     bool crumb_last_name = false;
     bool crumb_name_middle = false;  // the name is the one before the last
+    bool scene_live = false;         // the game scene updates under the menu (preview recording, debug input recording)
+    int progress = 0;                // 0..10000 for modal progress bars (first-boot import/upscale); 0 when none
+    std::string progress_readout;    // percent and ETA for modal bars and preparing (ASCII)
     NativeSettingsFooter footer = NativeSettingsFooter::Page;
     std::string footer_word;  // Done's or Back's word (a host word); empty: Apply's or Back's own
 };
@@ -443,6 +451,9 @@ void save_mod_option_writes();
 enum class NativeSettingsInput : unsigned { Open = 1, Close, SelectPage, SelectRow, Change, Apply, Revert, Press, MoveMod, SetValue, CloseUnseen, Pick, Grid };
 void native_settings_input(NativeSettingsInput input, int arg);
 void native_settings_reopen_held();
+void poll_native_settings_reopen() noexcept;
+void request_native_settings_close();
+void schedule_native_settings_reopen(unsigned page, std::string_view preview_setting_key, std::string_view preview_state);
 
 // GPU time by pass (the settings overlay's SYSTEM page): off at every start; while it is on, the renderer writes a timestamp at
 // each pass boundary of every frame and reads them back a frame later; while it is off it records and reads nothing. A pass's
@@ -471,5 +482,9 @@ void set_gpu_timing(bool on) noexcept;
 // The frames the game has shown (display copies) and how the presents met them.
 [[nodiscard]] std::uint64_t pictures_made() noexcept;
 [[nodiscard]] DisplayPresentStats display_present_stats() noexcept;
+
+// How many settings rows the game menu shows at once (from the game's layout); 0 until reported.
+void note_settings_list_visible_rows(unsigned rows) noexcept;
+[[nodiscard]] unsigned settings_list_visible_rows() noexcept;
 
 }  // namespace galaxy::render

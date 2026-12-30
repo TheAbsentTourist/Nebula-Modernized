@@ -3853,6 +3853,10 @@ VkSurfaceKHR create_vulkan_surface(VkInstance instance, NativeWindow window) {
 }
 #endif
 
+bool game_client_input_focused() noexcept {
+    return true;
+}
+
 }  // namespace galaxy::render::host_window
 
 // The window functions the host and the backend call (render_api.h).

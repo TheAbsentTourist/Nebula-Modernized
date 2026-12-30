@@ -139,8 +139,6 @@ void GameSystemRestartProcess::exeIdle() {
     const bool bootHold = NebulaHost::option(NEBULA_OPTION_FIRST_BOOT_HOLD) != 0;
     NebulaLauncher::Reset reset =
         MR::isCurrentScene(SceneKind_Boot) && bootHold ? NebulaLauncher::Reset_None : NebulaLauncher::takeReset();
-    NebulaLauncher::Reset reset =
-        MR::isCurrentScene(SceneKind_Boot) ? NebulaLauncher::Reset_None : NebulaLauncher::takeReset();
     // A mod's session save is entered, changed and left by the same reset (save.session).
     if (reset == NebulaLauncher::Reset_None && !MR::isCurrentScene(SceneKind_Boot) && luma::save::takeSessionReset()) {
         reset = NebulaLauncher::Reset_Fade;

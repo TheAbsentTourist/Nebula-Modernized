@@ -2866,9 +2866,6 @@ void RenderCore::walk_scene_begin(const NebulaFramePass& pass) {
     traced_picture_ = motion_scene_ && renderer_.vis_scene();
     // F5: the temporal histories start over on a shot's first picture alone (core/temporal_continuity.h), not on each
     // picture of its list (four at 240 Hz).
-    walk_resets_ = continuity_.picture(walk_.now->list->game_frame, walk_.time.t, walk_.now->cut || walk_.time.reset,
-                                       walk_.now->cut ? CutReason::GameCut : CutReason::Resume);
-    if (split) {
     // A display's picture (svc.display) has no history and leaves the main screen's as it is.
     walk_resets_ = walk_.display ? decltype(walk_resets_){}
                                  : continuity_.picture(walk_.now->list->game_frame, walk_.time.t, walk_.now->cut || walk_.time.reset,
@@ -3000,7 +2997,6 @@ void RenderCore::walk_scene_end() {
     // HDR output: the HUD and menus from here in the scene's 10-bit format, ending at the paper white.
     renderer_.begin_layer_2d();
     // The game lays out by the screen's lines, not by a screenshot's frame.
-    if (!renderer_.screenshot_frame()) {
     if (!renderer_.screenshot_frame() && !walk_.display) {
         note_layer_2d_lines(renderer_.frame_map().height);
     }
@@ -3511,8 +3507,6 @@ void RenderCore::walk_copy_frame(std::uint32_t target, std::uint32_t channels, b
     FramePassRequest request{};
     request.key = target;
     request.wide = wide;
-    if (walk_.between) {
-        request.key |= kGeneratedPicture;
     if (walk_.apart != 0u) {
         request.key |= walk_.apart;
         note_generated_written(target);
@@ -3556,7 +3550,6 @@ void RenderCore::walk_pass(ListData& now, std::uint32_t p, std::uint32_t& target
         if (!target_open_) {
             fill_unmade_copies(list, pass);
         }
-        core::owed_written(list, pass, unmade_copies_[walk_.between ? 1u : 0u]);
         core::owed_written(list, pass, walk_unmade_copies());
         switch (pass.kind) {
         case NEBULA_PASS_DRAW:
@@ -3613,7 +3606,6 @@ void RenderCore::walk_pass(ListData& now, std::uint32_t p, std::uint32_t& target
                 before_frame = list.passes[q].kind == NEBULA_PASS_COPY_FRAME;
             }
             walk_copy_frame(pass.target, pass.channels, before_frame, (pass.arg0 & NEBULA_COPY_WIDE) != 0u);
-            if ((pass.arg0 & NEBULA_COPY_XR_EYE) != 0u && !walk_.between) {
             if ((pass.arg0 & NEBULA_COPY_XR_EYE) != 0u && walk_.apart == 0u) {
                 renderer_.xr_eye(pass.target, (pass.arg0 >> NEBULA_COPY_XR_EYE_SHIFT) & 1u, pass.arg1);
             }

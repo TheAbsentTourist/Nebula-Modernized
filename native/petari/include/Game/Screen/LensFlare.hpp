@@ -118,10 +118,17 @@ public:
     GameTexture* mWithKey;  // the frame with it
     GameTexture* mViewSightTargets[cViews][2];  // each view's sight
     s32 mViewSightObj[cViews];
+    s32 mAreaOverride;  // when non-negative, checkArea uses this instead of LensFlareArea (-1 = normal)
+    f32 mDrawScale;  // multiplies ring/glow/line model scale (1 = Observatory default)
 };
 
 namespace MR {
     void addBrightObj(BrightObjBase* pBrightObj);
+    void removeBrightObj(BrightObjBase* pBrightObj);
+    void setLensFlareAreaOverride(s32 areaMask);
+    void clearLensFlareAreaOverride();
+    void setLensFlareDrawScale(f32 scale);
+    void clearLensFlareDrawScale();
     // After the scene, while its depth stands: the sight pass of the flare (LensFlareDirector::drawSight).
     void drawLensFlareSight();
     // A view's flare over its picture (LumaViewport drawView).

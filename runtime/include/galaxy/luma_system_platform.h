@@ -111,5 +111,6 @@ void set_host_hooks(const HostHooks& hooks) noexcept;
 void poll_settings() noexcept;
 // Whether any watch is open: the loop that calls poll_settings then wakes often enough for it.
 bool watching_settings() noexcept;
+void open_link_fire_and_forget(std::string_view url) noexcept;
 
 }  // namespace galaxy::luma_system

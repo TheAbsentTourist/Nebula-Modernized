@@ -76,8 +76,6 @@ int main() {
         check(native_settings_first_row(3, 1, 12, kVisible) == 1, "scroll backwards");
         check(quality_render_fraction(0) == 1.0f && quality_render_fraction(3) == 0.5f, "render fraction by quality");
         check(quality_render_fraction(5) == 1.0f / 1.3f && quality_render_fraction(9) == 1.0f / 1.3f, "ultra quality, the last");
-check(native_settings_first_row(0, 9, 12) == 1, "scroll selected row into view");
-        check(native_settings_first_row(3, 1, 12) == 1, "scroll backwards");
         set_frame_generation(config, galaxy::render::FrameGeneration::Dlss);
         check(config.frame_generation == 1u && interpolation_of(config) == Interpolation::kFrameGeneration, "a frame generation set");
         set_frame_generation(config, galaxy::render::FrameGeneration::Off);
