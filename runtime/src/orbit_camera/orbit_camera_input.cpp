@@ -75,7 +75,6 @@ GameControls injectMenuOrRaw(MenuInjectState& state, const PointerContextQuery& 
 GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) noexcept {
     GameControls out = raw;
     std::uint32_t buttons = raw.buttons;
-    const bool crouch = (buttons & galaxy::input::kButtonZ) != 0u;
     if (play.aiming) {
         buttons = withoutButton(buttons, galaxy::input::kButtonZ);
         buttons = withoutButton(buttons, galaxy::input::kButtonA);
@@ -83,9 +82,7 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
     }
     std::uint8_t shake = raw.shake;
     const bool grab = play.grab || orbit_input::grabStarPointerMode(orbit_host_frame().star_pointer_mode);
-    // Left trigger crouch (Z) outranks a stale star-bit chord (mouse left / RB) from the previous frame.
-    const bool star_bits = play.bits && !crouch;
-    if (star_bits) {
+    if (play.bits) {
         if (grab) {
             buttons |= galaxy::input::kButtonA;
             buttons = withoutButton(buttons, galaxy::input::kButtonB);
@@ -94,11 +91,9 @@ GameControls injectGame(const GameControls& raw, const OrbitPlayInject& play) no
             buttons |= galaxy::input::kButtonB;
         }
         shake = 0;
-    } else if (crouch && !play.aiming) {
-        buttons = withoutButton(buttons, galaxy::input::kButtonB);
     }
     std::uint8_t pointing = 0;
-    if (play.aiming || star_bits || grab) {
+    if (play.aiming || play.bits || grab) {
         pointing = 1;
     } else if (play.steam_touch_pointer && raw.pointer_on != 0u) {
         pointing = raw.pointer_on;

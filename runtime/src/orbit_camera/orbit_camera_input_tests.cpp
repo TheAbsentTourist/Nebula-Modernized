@@ -118,16 +118,16 @@ void inject_bits_without_aim() {
     check(out.pointer_on == 1, "bits turns pointer on without aim");
 }
 
-void inject_crouch_wins_over_stale_bits() {
+void inject_crouch_keeps_star_bits_chord() {
+    // Crouch (Z) and a held star-bit chord are independent: shooting while crouched keeps both.
     GameControls raw{};
-    raw.buttons = galaxy::input::kButtonZ | galaxy::input::kButtonB;
+    raw.buttons = galaxy::input::kButtonZ;
     OrbitPlayInject play{};
     play.bits = true;
-    play.aiming = false;
     GameControls out = injectGame(raw, play);
-    check((out.buttons & galaxy::input::kButtonZ) != 0, "left-trigger crouch stays");
-    check((out.buttons & galaxy::input::kButtonB) == 0, "stale star-bit chord does not force B with Z");
-    check(out.pointer_on == 0, "crouch without aim does not arm pointer from stale bits");
+    check((out.buttons & galaxy::input::kButtonZ) != 0, "crouch stays while star bits fire");
+    check((out.buttons & galaxy::input::kButtonB) != 0, "star-bit chord still fires B while crouched");
+    check(out.pointer_on == 1, "star bits arm the pointer while crouched");
 }
 
 void inject_steam_touch_pointer() {
@@ -421,7 +421,7 @@ int main() {
         inject_star_bits_and_aim();
         inject_aim_keeps_host_pointer_for_pad();
         inject_bits_without_aim();
-        inject_crouch_wins_over_stale_bits();
+        inject_crouch_keeps_star_bits_chord();
         inject_steam_touch_pointer();
         inject_menu_pointer_on();
         file_select_menu_stick_pointer();

@@ -4656,7 +4656,12 @@ void svc_frame_begun(void*, int black, uint32_t frame) {
         orbit_host.window_focused = window::game_client_input_focused() || mouse.over || mouse.present;
         orbit_host.host_menu_open = mouse.menu_open;
         orbit_host.star_pointer_mode = mouse.star_pointer_mode;
-        orbit_host.mouse_buttons = mouse.buttons;
+        // Same rule as live controls: with a controller in use, mouse buttons a mapper injects (Steam's desktop
+        // layout turns the left trigger into a right click) are not the player's mouse, so they must not aim
+        // or fire star bits through the orbit camera.
+        const bool orbit_drop_injected_buttons =
+            galaxy::host::pads_drop_injected_window_keys() && galaxy::host::native_pointer_input_injected(true);
+        orbit_host.mouse_buttons = orbit_drop_injected_buttons ? (mouse.buttons & ~3u) : mouse.buttons;
         galaxy::orbit_camera::set_orbit_host_frame(orbit_host);
     }
 #endif
