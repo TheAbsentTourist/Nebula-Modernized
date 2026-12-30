@@ -547,6 +547,40 @@ private:
     galaxy::RuntimeSettings saved_;
 };
 
+void steam_left_trigger_crouch_not_star_bits() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Steam;
+    pad.device_slot = 0;
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 1.0f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.use_keyboard = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    host.state.polled = true;
+    host.state.right_button = true;
+    host.state.deliver_buttons = true;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.buttons.z, "Steam left trigger maps to crouch (Z)");
+    check(!result.input.buttons.b, "Steam left trigger is not Wii B");
+    check(!result.orbit_pad_mouse_left,
+          "keyboard/mouse star-bit binding does not emulate pad mouse-left while only LT is pulled");
+    check(!result.orbit_pad_mouse_right, "LT alone does not emulate pad aim");
+
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 0.0f;
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.z, "RB alone is not crouch");
+    check(result.orbit_pad_mouse_left, "Steam RB drives orbit pad star-bit chord");
+}
+
 void steam_trackpad_shoulder_buttons() {
     RuntimeSettingsRestore guard;
     auto config = default_controls_config();
@@ -624,11 +658,23 @@ void keyboard_menu_back_escape() {
     check(!result.input.buttons.b, "Menu + LShift -> buttons.b false");
     frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), false);
     frame.keyboard_levels.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
+    host.advance();
+    result = engine.sample(frame, host);
     check(result.input.buttons.b, "Menu + right mouse (bound to B) -> buttons.b");
     frame.keyboard_levels.mouse = 0;
     frame.context = PlayContext::Play;
+    frame.keyboard_levels.set_key(kEscape, true);
+    host.advance();
+    result = engine.sample(frame, host);
     check(!result.input.buttons.a && !result.input.buttons.b, "Play + Escape -> no jump and no back");
-    check(result.input.buttons.b, "Play + LShift -> buttons.b (Star Bits)");// A2.3: a resting or barely held pad's gyro (0.3 rad/s of tremor or a bump of the desk) never takes the button icons; a
+    frame.keyboard_levels.set_key(kEscape, false);
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Play + LShift -> buttons.b (Star Bits)");
+}
+
+// A2.3: a resting or barely held pad's gyro (0.3 rad/s of tremor or a bump of the desk) never takes the button icons; a
 // hand's turn (1.5 rad/s) does, at any sensitivity and either axis. The console-era test (0.003 pointer units a read)
 // took them at 0.06 rad/s.
 void resting_gyro_keeps_icons() {
@@ -648,10 +694,12 @@ void resting_gyro_keeps_icons() {
     }
     check(!gyro_takes_icons(std::nanf(""), 0.0f, 1.0f, aspect, read), "a motion that is not a number takes nothing");
 }
+
 // A3.4: the game's pictures of the remote's gestures show for a controller that makes them by its own motion, and for
 // no other: a DualSense or Pro Controller with motion on (shake to spin; its tilt steers in a tilt section), not an Xbox
 // pad or a pad with its motion shake off, which spin by a button and steer by the stick.
 void gesture_pictures_by_device() {
+    auto config = default_controls_config();
     LivePad motion; motion.sample.connected = true; motion.sample.scheme = ControlScheme::SwitchPro;
     motion.imu_live = true; motion.gravity_valid = true;
     config.tune(ControlScheme::SwitchPro).motion_shake = MotionShake::Remote;
@@ -665,6 +713,7 @@ void gesture_pictures_by_device() {
     LivePad gone = motion; gone.sample.connected = false;
     check(!pad_gestures_by_motion(gone, config.tune(ControlScheme::SwitchPro), true), "a controller gone shows none");
     // Through the engine: the controller in use is the one the verdict is for.
+    config.tune(ControlScheme::SwitchPro).motion_shake = MotionShake::Remote;
     LiveControlsFrame frame{config}; frame.pads = std::span(&motion, 1); frame.use_pads = true; frame.window_focused = true;
     LiveControlsEngine engine; Host host;
     motion.sample.buttons = 1u;
@@ -686,11 +735,16 @@ void gesture_pictures_by_device() {
         pair[1].gyro_x = 0.3f * per_radian / 60.0f;
         host.clock += 16'667;
         check(!pengine.sample(pframe, host).gestures_by_motion, "a resting motion controller's tremor takes nothing");
+    }
     pair[1].gyro_x = 1.5f * per_radian / 60.0f;
+    host.clock += 16'667;
     check(pengine.sample(pframe, host).gestures_by_motion, "a hand's turn of the motion controller takes the controls");
+}
+
 // Only a pointer the gyro hid in play waits for recenter (GH/87: on Linux no mouse owns the pointer at the start, so it
 // hid during the first seconds at rest and the gyro then never showed it).
 void gyro_shows_a_pointer_it_did_not_hide() {
+    auto config = default_controls_config();
     const auto scheme = ControlScheme::PlayStation;
     LivePad pad; pad.sample.connected = true; pad.sample.scheme = scheme; pad.imu_live = true; pad.gravity_valid = true;
     LiveControlsFrame frame{config}; frame.use_pads = true; frame.window_focused = true; frame.pads = std::span(&pad, 1);
@@ -709,15 +763,20 @@ void gyro_shows_a_pointer_it_did_not_hide() {
         result = hold(engine, host, 0.02f, 30);
         check(result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.2f,
               "the gyro's first turn shows a pointer it did not hide");
+    }
     LiveControlsEngine menu; Host host;
+    frame.context = PlayContext::Menu;
     (void)hold(menu, host, 0.02f, 30);
     check(!hold(menu, host, 0.0f, rest).input.pointer_on, "the gyro's pointer hides at rest in a menu");
     check(hold(menu, host, -0.02f, 30).input.pointer_on, "in a menu a turn shows it again: there it is needed");
     check(!hold(menu, host, 0.0f, rest).input.pointer_on, "and it hides at rest again");
+    frame.context = PlayContext::Play;
     check(hold(menu, host, 0.02f, 30).input.pointer_on, "hidden in the menu, it shows with the first turn in play");
     check(!hold(menu, host, 0.0f, rest).input.pointer_on, "the gyro's pointer hides at rest in play");
     check(!hold(menu, host, -0.02f, 30).input.pointer_on, "hidden by the gyro in play it waits for recenter");
-    check(hold(menu, host, 0.02f, 30).input.pointer_on, "a menu opened then has its pointer");}
+    frame.context = PlayContext::Menu;
+    check(hold(menu, host, 0.02f, 30).input.pointer_on, "a menu opened then has its pointer");
+}
 
 // The device's sensors on a controller with none of its own (input/device_motion.h): its gyro turns aim the pointer as
 // a controller's own do; with the setting off, or a device with no gyroscope, the stick keeps the pointer.
@@ -771,6 +830,7 @@ int main() {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
         device_motion_aims();
         phone_gyro_aims();
+        steam_left_trigger_crouch_not_star_bits();
         steam_trackpad_shoulder_buttons();
         no_look_no_host_work();
         keyboard_menu_back_escape();
