@@ -6432,7 +6432,7 @@ void NebulaSettingsScreen::placeRowButtons(const NebulaSettingsView& rView) {
         // A key's button stays lit while it waits for the next key, wherever the pointer is.
         const bool key = NebulaRowButtons::isKey((rData.flags & NEBULA_SETTINGS_ROW_BINDING) != 0, rView.page == rView.controls_page);
         const bool waits = key && row == static_cast< s32 >(rView.selected) && rView.status == NEBULA_SETTINGS_STATUS_CAPTURE_KEY;
-        f32 x = mListRight - cRowCardInset;
+        f32 x = (mRight != 0.0f ? mRight : mListRight) - cRowCardInset;
         for (s32 b = rRow.mButtonCount - 1; b >= 0; b--) {
             RowChip* pButton = useRowChip(i, b, rRow.mButtonsVersion, rRow.mButtons[b].mWord.mItems);
             if (pButton == nullptr) {

@@ -2576,6 +2576,10 @@ std::shared_ptr<Texture> Context::create_texture(std::uint32_t width, std::uint3
         result = vmaCreateImage(allocator_, &image_info, &alloc_info, &texture->image, &texture->allocation, &allocated);
     }
     if (result != VK_SUCCESS) {
+        if (no_memory != nullptr) {
+            *no_memory = result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY;
+        }
+        return {};
         return refused(result);
     }
     name_allocation(texture->allocation, name);

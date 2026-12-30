@@ -32,6 +32,7 @@ children:
 
 > [!TIP]
 > **[HD cutscenes & Switch (Hagi) assets](../../get-started/hd-cutscenes-and-switch-assets.md)**
+> How to use the HD cutscenes from your own Switch copy or Wii cutscenes you upscaled yourself, and why Switch textures don't work in Nebula yet.
 > How to use the HD textures and cutscenes from your own Switch copy in Nebula, and how to add cutscenes you upscaled yourself.
 
 Run `lumalink COMMAND --help` to display help for a specific command, or `lumalink --help` to list all commands.

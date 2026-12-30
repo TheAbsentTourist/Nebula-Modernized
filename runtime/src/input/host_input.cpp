@@ -5,6 +5,7 @@
 
 #include "galaxy/platform_time.h"
 #include "galaxy/controller_hid.h"
+#include "galaxy/dsu_client.h"
 #include "galaxy/wiimote_hid.h"
 #include "galaxy/input_bindings.h"
 #include "galaxy/native_input.h"
@@ -25,12 +26,18 @@
 #include "galaxy/input/keyboard_state.h"
 #include "galaxy/menu_pads.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/ui/controls_settings_layout.h"
+#include "galaxy/render/host_window.h"
+#include "galaxy/render_api.h"
+#include "galaxy/preview_input_rec_run.h"
 #include "galaxy/pointer_control.h"
+#include "galaxy/input/title_start_chord.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
+#include "luma_input.h"
 #include "galaxy/input/rumble_route.h"
 #include "galaxy/rumble.h"
 #include "galaxy/tilt.h"
 #include "galaxy/display_aspect.h"
-#include "galaxy/render_api.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/scope_exit.h"
 
@@ -52,6 +59,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <array>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -68,6 +76,15 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+namespace galaxy::input {
+NativeSettingsPadState g_native_settings_pad_state{};
+}
+
+namespace {
+std::atomic<std::uint16_t> g_menu_pad_buttons_snapshot{0u};
+std::atomic<bool> g_pads_drop_injected_window_keys{false};
+}
 
 namespace galaxy::host {
 using namespace controls;
@@ -95,6 +112,12 @@ static std::atomic<HKL> g_keyboard_layout{nullptr};
 constexpr std::uint64_t kLastInputNone = ~std::uint64_t{0};
 constexpr std::uint64_t kLastInputKeyboard = ~std::uint64_t{0} - 1u;
 static std::atomic<std::uint64_t> g_last_input{kLastInputNone};
+static std::atomic<std::uint8_t> g_live_pointer_owner{
+    static_cast<std::uint8_t>(galaxy::input::PointerSource::None)};
+static std::atomic<std::int32_t> g_live_star_pointer_mode{-1};
+static std::atomic<bool> g_live_menu_pointer_cursor{true};
+static std::atomic<bool> g_live_steam_touch_pointer{false};
+static std::atomic<std::uint32_t> g_live_pointer_rest_present_milli{1000u};
 
 // An armed capture holds the scheme as 1 + scheme in its low byte and the
 // device slot above it.
@@ -228,6 +251,22 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
     if (key == kLastInputKeyboard) return input::DeviceKey{input::ControlScheme::Keyboard, input::kKeyboardSlot};
     return input::DeviceKey{static_cast<input::ControlScheme>((key >> 32u) & 0xffu),
                             static_cast<std::uint32_t>(key & 0xffffffffu)};
+}
+
+bool menu_controller_led() noexcept {
+    using input::ControlScheme;
+    const RuntimeInputMode mode = get_runtime_settings().input_mode;
+    if (mode == RuntimeInputMode::KeyboardMouse) {
+        return false;
+    }
+    if (mode == RuntimeInputMode::Controller || is_wii_remote_mode(mode)) {
+        return true;
+    }
+    const std::optional<input::DeviceKey> device = last_input_device();
+    if (!device.has_value()) {
+        return !keyboard_or_mouse_attached();
+    }
+    return input::scheme_is_gamepad(device->scheme);
 }
 
 void note_keyboard_input() noexcept {
@@ -636,20 +675,23 @@ struct NativeHidControllerState {
 
 // Runs the settings-overlay controller chord and navigation on one pad sample (live or replayed).
 // `buttons` is what the game sees; true means sticks and triggers must read neutral too.
-bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, float right_y) {
+bool route_native_settings_pad(std::uint16_t& buttons, float stick_x, float stick_y, float right_y,
+                               bool keep_gameplay_motion) {
     const NativeSettingsVisibleProvider visible =
         g_native_settings_visible.load(std::memory_order_acquire);
-    const NativeSettingsKeySink sink =
-        g_native_settings_key_sink.load(std::memory_order_acquire);
-    if (visible == nullptr || sink == nullptr) {
+    if (visible == nullptr || g_native_settings_key_sink.load(std::memory_order_acquire) == nullptr) {
         return false;
     }
-    static galaxy::input::NativeSettingsPadState s_state{};
-    const galaxy::input::NativeSettingsPadStep step =
-        galaxy::input::native_settings_pad_step(
-            s_state, buttons, stick_x, stick_y, visible(), GetTickCount64(), right_y);
+    galaxy::input::NativeSettingsPadState& state = galaxy::input::g_native_settings_pad_state;
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
+    const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
+        state, buttons, stick_x, stick_y, visible(), GetTickCount64(), unified_pointer, keep_gameplay_motion,
+        right_y);
     for (std::size_t i = 0; i < step.key_count; ++i) {
-        sink(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
+        const std::uintptr_t key =
+            step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u);
+        // The game thread samples pads; handle overlay keys here so B is not lost behind PostMessage.
+        (void)galaxy::render::native_settings_pad_key(key);
     }
     buttons = step.game_buttons;
     return step.game_neutral;
@@ -773,6 +815,7 @@ std::size_t collect_hid_pads(const galaxy::input::ControlsConfig& config, HidRea
         live.gyro_x = pads[i].gyro_x;
         live.gyro_y = pads[i].gyro_y;
         live.touch_live = pads[i].touch_live;
+        live.touch_down = pads[i].touch_down;
         live.touch_dx = pads[i].touch_dx;
         live.touch_dy = pads[i].touch_dy;
         live.raw_motion = pads[i].imu_sampled;
@@ -791,6 +834,45 @@ std::size_t collect_hid_pads(const galaxy::input::ControlsConfig& config, HidRea
     return count;
 }
 
+void attach_dsu_motion(std::span<LivePad> pads) {
+    ensure_dsu_client_started();
+    DsuMotionState motion{};
+    if (!read_dsu_motion(motion, true) || !motion.live) return;
+    static std::uint64_t s_target_key = ~std::uint64_t{0};
+    const auto pad_key = [](const LivePad& pad) {
+        return (static_cast<std::uint64_t>(pad.sample.scheme) << 32u) | pad.device_slot;
+    };
+    std::array<DsuMotionAttachCandidate, 16> candidates{};
+    const std::size_t count = std::min(pads.size(), candidates.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const LivePad& pad = pads[i];
+        candidates[i] = {.connected = pad.sample.connected,
+                         .has_native_imu = pad.imu_live,
+                         .has_input = pad_has_input(pad.sample),
+                         .is_xbox = pad.sample.scheme == galaxy::input::ControlScheme::Xbox,
+                         .pad_key = pad_key(pad)};
+    }
+    const std::optional<std::size_t> index =
+        pick_dsu_motion_pad(std::span<const DsuMotionAttachCandidate>(candidates.data(), count), s_target_key);
+    if (!index || *index >= pads.size()) return;
+    LivePad& target = pads[*index];
+    const std::uint64_t now_us = controller_hid_now_us();
+    const bool shaking = motion.shake_until_us != 0u && now_us < motion.shake_until_us;
+    target.dsu_motion = true;
+    target.imu_live = true;
+    target.dsu_gyro_pointer = motion.gyro_pointer;
+    target.gyro_x = motion.gyro_x;
+    target.gyro_y = motion.gyro_y;
+    target.shake_remote =
+        target.shake_remote || (shaking && motion.shake == galaxy::input::dsu::ShakeTarget::Remote);
+    target.shake_nunchuk =
+        target.shake_nunchuk || (shaking && motion.shake == galaxy::input::dsu::ShakeTarget::Nunchuk);
+    if (motion.tilt && motion.gravity_valid) {
+        target.gravity_valid = true;
+        target.gravity = motion.gravity;
+    }
+}
+
 // The menu's side of the pads (menu_pads.h): one step for every host.
 galaxy::input::MenuPads g_menu_pads;  // the game thread's
 std::span<const galaxy::input::MenuPad> menu_pads_of(std::span<const LivePad> pads) {
@@ -803,10 +885,13 @@ std::span<const galaxy::input::MenuPad> menu_pads_of(std::span<const LivePad> pa
 }
 
 bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) {
+    static std::uint64_t s_right_stick_scroll_ms = 0u;
+    static bool s_overlay_visible_prior = false;
     // A capture's press stays away from the overlay's navigation until it is released, and while capturing the pads reach
     // neither overlay nor game.
     const bool waiting = capture_finished || g_binding_capture_armed.load(std::memory_order_acquire) != 0u;
     const galaxy::input::MenuPadWord all = g_menu_pads.word(waiting, menu_pads_of(pads));
+    g_menu_pad_buttons_snapshot.store(all.buttons, std::memory_order_relaxed);
     if (waiting) {
         for (LivePad& pad : pads) {
             pad.sample.buttons = 0u;
@@ -814,21 +899,72 @@ bool route_native_settings_pads(std::span<LivePad> pads, bool capture_finished) 
         }
         return true;
     }
+    const NativeSettingsVisibleProvider visible_provider =
+        g_native_settings_visible.load(std::memory_order_acquire);
+    const bool overlay_visible = visible_provider != nullptr ? visible_provider()
+                                                             : galaxy::render::native_settings_overlay_visible();
     if (!all.connected) {
+        s_overlay_visible_prior = overlay_visible;
         return false;
     }
+    if (overlay_visible && !s_overlay_visible_prior) {
+        galaxy::input::native_settings_pad_hide_held(galaxy::input::g_native_settings_pad_state, all.buttons, all.stick_x,
+                                                     all.stick_y, all.right_y);
+    }
+    s_overlay_visible_prior = overlay_visible;
+    const bool unified_pointer = galaxy::render::native_menu_unified_pointer_active();
+    if (overlay_visible && !capture_finished &&
+        g_binding_capture_armed.load(std::memory_order_acquire) == 0u) {
+        const float wheel = galaxy::ui::settings_pad_scroll::right_stick_wheel_delta(
+            all.right_y, galaxy::steady_ms(), s_right_stick_scroll_ms);
+        if (wheel != 0.0f) {
+            galaxy::render::native_settings_pad_list_wheel(wheel);
+            galaxy::render::host_window::pointer_wheel.fetch_add(static_cast<std::int32_t>(std::lround(wheel)),
+                                                                 std::memory_order_relaxed);
+        }
+    } else {
+        s_right_stick_scroll_ms = 0u;
+    }
     std::uint16_t game_word = all.buttons;
-    const bool neutral = route_native_settings_pad(game_word, all.stick_x, all.stick_y, all.right_y);
+    const bool input_rec_gameplay =
+        galaxy::preview_input_rec::running() && galaxy::preview_input_rec::gameplay_input_active();
+    const bool keep_gameplay_motion =
+        input_rec_gameplay && galaxy::render::native_settings_overlay_visible();
+    const bool neutral = route_native_settings_pad(game_word, all.stick_x, all.stick_y, all.right_y, keep_gameplay_motion);
     const galaxy::input::MenuPadHold hold = galaxy::input::menu_pad_hold(all, game_word, neutral);
     for (LivePad& pad : pads) {
         if (!pad.sample.connected) {
             continue;
         }
-        galaxy::input::hold_from_game(pad.sample, hold);
-        if (hold.neutral) {
-            pad.shake_remote = pad.shake_nunchuk = false;
-            pad.gyro_x = pad.gyro_y = 0.0f;
-            pad.touch_dx = pad.touch_dy = 0.0f;
+        if (hold.neutral && !keep_gameplay_motion) {
+            const std::uint16_t own =
+                galaxy::input::settings_pad_buttons(pad.sample.scheme, pad.sample.buttons);
+            pad.sample.buttons = galaxy::input::unified_from_settings_pad(
+                pad.sample.scheme, static_cast<std::uint16_t>(own & ~hold.buttons),
+                hold.neutral ? 0u : pad.sample.buttons);
+            galaxy::input::NativeSettingsOverlayMotion motion{};
+            motion.axes = pad.sample.axes;
+            motion.gyro_x = pad.gyro_x;
+            motion.gyro_y = pad.gyro_y;
+            motion.touch_dx = pad.touch_dx;
+            motion.touch_dy = pad.touch_dy;
+            motion.shake_remote = pad.shake_remote;
+            motion.shake_nunchuk = pad.shake_nunchuk;
+            galaxy::input::neutralize_native_settings_overlay_motion(motion, unified_pointer);
+            pad.sample.axes = motion.axes;
+            pad.gyro_x = motion.gyro_x;
+            pad.gyro_y = motion.gyro_y;
+            pad.touch_dx = motion.touch_dx;
+            pad.touch_dy = motion.touch_dy;
+            pad.shake_remote = motion.shake_remote;
+            pad.shake_nunchuk = motion.shake_nunchuk;
+        } else {
+            galaxy::input::hold_from_game(pad.sample, hold);
+            if (hold.neutral) {
+                pad.shake_remote = pad.shake_nunchuk = false;
+                pad.gyro_x = pad.gyro_y = 0.0f;
+                pad.touch_dx = pad.touch_dy = 0.0f;
+            }
         }
     }
     return hold.neutral;
@@ -1101,7 +1237,8 @@ galaxy::input::PlayerInput build_live_input(
     std::uint64_t current_frame,
     const galaxy::RuntimeInputModeState& input_mode_state,
     galaxy::input::PlayContext play_context,
-    galaxy::input::tilt::Section tilt_section) {
+    galaxy::input::tilt::Section tilt_section,
+    std::int32_t star_pointer_mode) {
     const NativeInputScriptOverlay script = extension_controls(current_frame);
     // A hidden start (a test) is no keyboard or mouse source: no focus, key or cursor calls are made, while controllers
     // and extensions still work.
@@ -1176,8 +1313,14 @@ galaxy::input::PlayerInput build_live_input(
     hid_was_read = read_hid;
     if (given.given) pads.assign(given.live().begin(), given.live().end());
     const std::span<LivePad> live_pads(pads.data(), pads.size());
-    // A binding row takes its press from any controller, player 2's too, so before player 2 takes its own away.
-    const bool capture_finished = service_binding_capture(live_pads);
+    if (controller_mode_polls) attach_dsu_motion(live_pads);
+    // Player 2 (co-star mode): the controller attached last, the last connected one in this host's list (XInput's
+    // users, then the controllers read over HID, each in the order it came).
+    [[maybe_unused]] std::size_t newest = live_pads.size();
+    for (std::size_t i = 0; i < live_pads.size(); ++i) {
+        if (live_pads[i].sample.connected)
+            newest = i;  // A binding row takes its press from any controller, player 2's too, so before player 2 takes its own away.
+    }
     // Player 2 (co-star mode): the controller attached last, or the mouse beside one controller. The list's own order says
     // nothing (XInput's users, then the HID slots, and a slot let go is used again).
     CoStarRoute co_star;
@@ -1222,7 +1365,22 @@ galaxy::input::PlayerInput build_live_input(
                                std::memory_order_relaxed);
         }
     }
-    (void)route_native_settings_pads(live_pads, capture_finished);
+    const bool capture_finished = service_binding_capture(live_pads);
+    if (galaxy::preview_input_rec::running()) {
+        std::array<std::uint32_t, 8> pad_words{};
+        std::size_t pad_count = 0u;
+        for (const LivePad& pad : live_pads) {
+            if (!pad.sample.connected || pad_count >= pad_words.size()) {
+                continue;
+            }
+            pad_words[pad_count++] = pad.sample.buttons;
+        }
+        galaxy::preview_input_rec::poll_recorder_hotkeys(pad_words.data(), pad_count);
+    }
+    // Observatory input-rec gameplay (position / pose / record): A, B and the D-pad control Mario — not the top bar.
+    if (!galaxy::preview_input_rec::gameplay_input_active()) {
+        (void)route_native_settings_pads(live_pads, capture_finished);
+    }
     if (!controller_mode_polls) {
         for (LivePad& pad : live_pads) {
             pad = {};
@@ -1234,7 +1392,9 @@ galaxy::input::PlayerInput build_live_input(
     // With a controller attached, keys and mouse input synthesised by SendInput would double every
     // press and drag the pointer: Steam's desktop controller layout turns the same buttons and right
     // stick into keys and mouse motion. Only physical keyboard and mouse input counts then.
-    const bool drop_injected = use_pads && input_mode == galaxy::RuntimeInputMode::Auto;
+    // Steam's desktop layout injects keys for the same pad buttons in Auto and in Controller mode.
+    const bool drop_injected = use_pads;
+    g_pads_drop_injected_window_keys.store(drop_injected, std::memory_order_release);
     if (drop_injected) {
         keyboard_levels = keyboard_sample.physical;
         if (!keyboard_sample.positions_available)
@@ -1248,7 +1408,8 @@ galaxy::input::PlayerInput build_live_input(
     if (keyboard_levels.key(VK_XBUTTON1)) keyboard_levels.mouse |= 1u << 3u;
     if (keyboard_levels.key(VK_XBUTTON2)) keyboard_levels.mouse |= 1u << 4u;
     // IN3: player 2's mouse is out of player 1's controls.
-    const bool host_menu = galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible();
+    const bool host_menu =
+        galaxy::preview_input_rec::settings_overlay_holds_controls() || galaxy::render::home_menu_visible();
     if (mouse_for_co_star) keyboard_levels.mouse = 0u;
     const bool allow_absolute_pointer =
         (host_window_input_enabled || given.mouse) && use_keyboard && !mouse_for_co_star &&
@@ -1267,6 +1428,7 @@ galaxy::input::PlayerInput build_live_input(
     frame.drop_injected = drop_injected;
     frame.context = play_context;
     frame.host_menu = host_menu;
+    frame.star_pointer_mode = star_pointer_mode;
     frame.tilt_section = tilt_section;
     // The wheel's turn and the pointer's moves since the last read (input/impulses.h); player 2's mouse keeps its own, and
     // a test's devices are not the machine's.
@@ -1280,6 +1442,13 @@ galaxy::input::PlayerInput build_live_input(
     static LiveControlsEngine engine;
     WindowLiveControlsHost host(focused_window, window_focused, given.given ? &given.pointer : nullptr);
     auto result = engine.sample(frame, host);
+    g_live_pointer_owner.store(static_cast<std::uint8_t>(result.pointer_owner), std::memory_order_release);
+    g_live_star_pointer_mode.store(star_pointer_mode, std::memory_order_release);
+    g_live_menu_pointer_cursor.store(result.menu_pointer_cursor, std::memory_order_release);
+    g_live_steam_touch_pointer.store(result.steam_touch_pointer, std::memory_order_release);
+    const auto present_milli = static_cast<std::uint32_t>(
+        std::lround(std::clamp(result.pointer_rest_present, 0.0f, 1.0f) * 1000.0f));
+    g_live_pointer_rest_present_milli.store(present_milli, std::memory_order_release);
     play_co_star(co_star, controls.config, mouse_for_co_star ? host.pointer(true, false) : PointerSample{});
     {
         PublishFrame publish{};
@@ -1301,8 +1470,10 @@ galaxy::input::PlayerInput build_live_input(
         publish_players(publish, seats);
     }
     g_gestures_by_motion.store(result.gestures_by_motion, std::memory_order_relaxed);
-    hold_mouse_for_look(focused_window, result.mouse_look && window_focused);
-    g_rumble_host = {};
+    hold_mouse_for_look(focused_window,
+                        result.mouse_look && window_focused &&
+                            !galaxy::render::native_settings_overlay_visible());
+g_rumble_host = {};
     g_rumble_host.focused = result.rumble.focused;
     g_rumble_host.strength = result.rumble.strength;
     if (result.rumble.device) {
@@ -1313,6 +1484,22 @@ galaxy::input::PlayerInput build_live_input(
             g_rumble_host.target = {RumbleTarget::Kind::Hid, slot, scheme};
         }
     }
+    // Input scripts record per-frame look deltas from look_turn (stick/mouse/gyro), not orbit_game_look::on alone.
+    if (galaxy::preview_input_rec::running()) {
+        galaxy::preview_input_rec::note_player_input(
+            result.input.stick_x, result.input.stick_y, galaxy::input::button_bits(result.input.buttons),
+            result.frame_look ? result.frame_look_yaw_deg : 0.0f, result.frame_look ? result.frame_look_pitch_deg : 0.0f,
+            result.frame_look);
+    }
+    std::uint32_t orbit_pad_mouse = 0u;
+    if (result.orbit_pad_mouse_right) {
+        orbit_pad_mouse |= LUMA_INPUT_MOUSE_RIGHT;
+    }
+    if (result.orbit_pad_mouse_left) {
+        orbit_pad_mouse |= LUMA_INPUT_MOUSE_LEFT;
+    }
+    galaxy::orbit_camera::set_orbit_host_pad_mouse_buttons(orbit_pad_mouse);
+    galaxy::input::title_start::refresh_from_devices(use_keyboard, keyboard_levels, live_pads);
     return result.input;
 }
 
@@ -1326,11 +1513,28 @@ galaxy::input::PlayerInput native_game_input(
         star_pointer_mode >= 0 && static_cast<std::uint32_t>(star_pointer_mode) < galaxy::input::kStarPointerModeCount
         ? galaxy::input::play_context_from_star_pointer_mode(static_cast<std::uint32_t>(star_pointer_mode))
         : galaxy::input::PlayContext::Play;
-    galaxy::input::PlayerInput input = build_live_input(current_frame, galaxy::get_runtime_input_mode_state(), context,
-                                                        galaxy::input::tilt::section_of(tilt_section));
-    // The pads, the mouse and the motion sensors are read: the low latency vendor's input sample (A2.1).
-    galaxy::input::note_input_sampled();
-    return input;
+    return build_live_input(current_frame, galaxy::get_runtime_input_mode_state(), context,
+                            galaxy::input::tilt::section_of(tilt_section), star_pointer_mode);
+}
+
+galaxy::input::PointerSource live_pointer_owner() noexcept {
+    return static_cast<galaxy::input::PointerSource>(g_live_pointer_owner.load(std::memory_order_acquire));
+}
+
+std::int32_t live_star_pointer_mode() noexcept {
+    return g_live_star_pointer_mode.load(std::memory_order_acquire);
+}
+
+bool live_menu_pointer_cursor() noexcept {
+    return g_live_menu_pointer_cursor.load(std::memory_order_acquire);
+}
+
+bool live_steam_touch_pointer() noexcept {
+    return g_live_steam_touch_pointer.load(std::memory_order_acquire);
+}
+
+std::uint32_t live_pointer_rest_present_milli() noexcept {
+    return g_live_pointer_rest_present_milli.load(std::memory_order_acquire);
 }
 
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept {
@@ -1462,4 +1666,22 @@ bool present_gyro(float& x, float& y) noexcept {
     return any;
 }
 
+std::uint16_t menu_pad_buttons_snapshot() noexcept {
+    return g_menu_pad_buttons_snapshot.load(std::memory_order_relaxed);
+}
+
+bool pads_drop_injected_window_keys() noexcept {
+    return g_pads_drop_injected_window_keys.load(std::memory_order_acquire);
+}
+
 }  // namespace galaxy::host
+
+namespace galaxy::render {
+
+void native_settings_pad_hide_held_buttons(const std::uint16_t buttons) noexcept {
+    galaxy::input::NativeSettingsPadState& state = galaxy::input::g_native_settings_pad_state;
+    const std::uint16_t held = buttons != 0u ? buttons : state.previous;
+    galaxy::input::native_settings_pad_hide_held(state, held);
+}
+
+}  // namespace galaxy::render

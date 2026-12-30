@@ -177,34 +177,20 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     auto& snapshot = result.input;
     const auto& config = frame.config;
     const auto& keyboard_table = config.table(galaxy::input::ControlScheme::Keyboard);
-    auto keyboard_levels = frame.keyboard_levels;
-    const auto& script = frame.script;
-    const auto live_pads = frame.pads;
-    const bool use_pads = frame.use_pads && (frame.window_focused || frame.allow_background_device_input);
-    const bool use_keyboard = frame.use_keyboard;
-    // The first consuming read after suspension includes motion accumulated while input was inactive.
-    const bool discard_accumulated_motion = use_pads && s_device_input_suspended;
-    s_device_input_suspended = !use_pads;
-    const bool window_focused = frame.window_focused, allow_absolute_pointer = frame.allow_absolute_pointer;
-    const bool drop_injected = frame.drop_injected;
-    const auto current_frame = frame.game_frame;
-    const auto play_context = frame.context;
-    const auto tilt_section = frame.tilt_section;
-    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
-    const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
-    const bool steam_touch_cursor =
-        galaxy::get_runtime_settings().steam_controller.trackpad_touch_cursor;
-    const galaxy::luma_input::LookChoice look_choice_early = galaxy::luma_input::look_choice();
-    const bool look_holding_early = look_choice_early.on && window_focused && !frame.host_menu &&
-                                    play_context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
-    // Orbit zoom reads pointer_wheel each frame; wheel bindings must not see the same notches (see orbit_host_bridge.h).
-    const bool orbit_wheel = orbit_bridge.enabled && orbit_bridge.holds_player && !orbit_bridge.game_menu_active &&
-                             window_focused && !frame.host_menu && play_context == galaxy::input::PlayContext::Play &&
-                             !galaxy::luma_input::text_open();
+    const bool window_focused = frame.window_focused, use_keyboard = frame.use_keyboard;
+    // A mod's first-person look (input 1.4 look_mode) and whether it holds the controls: in play, the window in front, no
+    // host menu, no text being typed.
+    const galaxy::luma_input::LookChoice look_choice = galaxy::luma_input::look_choice();
+    const bool look_holding = look_choice.on && window_focused && !frame.host_menu &&
+                              frame.context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
+    // The inputs of a moment (input/impulses.h). A wheel notch holds its button for the bindings; while a mod's look
+    // holds the controls the wheel is that mod's alone (its camera's zoom), so no binding takes it as well. A shake of
+    // the mouse or pen spins in play only.
     const std::uint64_t impulse_now_us = host.now_us();
-    const bool wheel_impulses = use_keyboard && window_focused && !frame.host_menu && !look_holding_early && !orbit_wheel &&
-                                !galaxy::luma_input::text_open();
-    if (wheel_impulses) {
+    const bool impulses = use_keyboard && window_focused && !frame.host_menu && !look_holding &&
+                          !galaxy::luma_input::text_open();
+    auto keyboard_levels = frame.keyboard_levels;
+    if (impulses) {
         const int notch = s_wheel.add(frame.wheel, impulse_now_us);
         if (notch > 0) s_wheel_up.press(impulse_now_us);
         if (notch < 0) s_wheel_down.press(impulse_now_us);
@@ -217,8 +203,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         s_wheel_down.release();
     }
     const std::uint8_t mouse_shake = config.tune(galaxy::input::ControlScheme::Keyboard).mouse_shake;
-    if (mouse_shake != 0u && wheel_impulses && allow_absolute_pointer && play_context == galaxy::input::PlayContext::Play &&
-        !(drop_injected && host.injected(false))) {
+    if (mouse_shake != 0u && impulses && frame.allow_absolute_pointer && frame.context == galaxy::input::PlayContext::Play &&
+        !(frame.drop_injected && host.injected(false))) {
         for (const galaxy::input::PointerMove& move : frame.pointer_moves) {
             if (s_shake_detector.add(move, mouse_shake)) s_shake_hold.press(impulse_now_us);
         }
@@ -226,6 +212,21 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
         s_shake_detector.reset();
         s_shake_hold.release();
     }
+    const auto& script = frame.script;
+    const auto live_pads = frame.pads;
+    const bool use_pads = frame.use_pads && (frame.window_focused || frame.allow_background_device_input);
+    // The first consuming read after suspension includes motion accumulated while input was inactive.
+    const bool discard_accumulated_motion = use_pads && s_device_input_suspended;
+    s_device_input_suspended = !use_pads;
+    const bool allow_absolute_pointer = frame.allow_absolute_pointer;
+    const bool drop_injected = frame.drop_injected;
+    const auto current_frame = frame.game_frame;
+    const auto play_context = frame.context;
+    const auto tilt_section = frame.tilt_section;
+    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
+    const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
+    const bool steam_touch_cursor =
+        galaxy::get_runtime_settings().steam_controller.trackpad_touch_cursor;
     if (s_pad_history.capacity() < live_pads.size()) s_pad_history.reserve(live_pads.size());
     for (auto& history : s_pad_history) history.seen = false;
     // Each scheme's bindings turn its physical inputs into game targets. Pad
@@ -641,6 +642,10 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
                               play_context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
     // Native orbit look reuses the look bridge but keeps gyro and pad touch on the star pointer.
     const bool route_pointer_sensors_to_look = look_choice.mod;
+    // While a mod's look holds the controls (look_holding above) every pointer source turns the view instead of moving
+    // the pointer, the window holds the mouse, and the pointer stays at the picture's middle below: the game's crosshair.
+    // No look, no host work (M-069): the host's look motion is asked only while a mod's look is on.
+    const LookSample look_sample = look_choice.on ? host.look() : LookSample{};
     if (look_choice.on) {
         galaxy::input::LookMotion motion{};
         std::uint32_t look_device = 0u;
@@ -708,7 +713,11 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     galaxy::input::PointerActivity activity{};
     activity.mouse = mouse_moved;
     activity.keys = std::fabs(keyboard_pointer_x) > 0.001f || std::fabs(keyboard_pointer_y) > 0.001f;
-    activity.stick = stick_velocity.x != 0.0f || stick_velocity.y != 0.0f;
+    // From the mouse a stick takes the pointer only with a deliberate push, a quarter of its travel past the dead
+    // zone: a worn or forgotten controller resting just past it slid a still mouse's pointer away (GitHub 140).
+    constexpr float kStickTakesMouseDeflection = 0.25f;
+    const float stick_needed = s_pointer_owner.owner == galaxy::input::PointerSource::Mouse ? kStickTakesMouseDeflection : 0.0f;
+    activity.stick = std::hypot(pad_pointer_x, pad_pointer_y) > stick_needed;
     activity.gyro = pad_gyro_pointing && dt > 0.0f && gyro_motion > gyro_threshold * dt;
     activity.touch = pad_touch_pointing && std::fabs(touch_x) + std::fabs(touch_y) > 0.0f;
     if (steam_touch_cursor && steam_trackpad_touch_down && use_pads &&
@@ -951,8 +960,9 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     apply_tilt(snapshot, s_tilt, tilt_section, tilt_up, stick_x, stick_y, recenter.pressed);
 
     const bool device_shake = !discard_accumulated_motion && frame.device_shake;
-    const bool shake_pressed = script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake ||
-                               s_shake_hold.held(impulse_now_us);
+    const bool shake_pressed =
+        script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake ||
+        s_shake_hold.held(impulse_now_us);
     if (shake_pressed && !s_previous_shake) {
         // The buffered log (P-288): a shake is a player's action, never a flush of the error stream inside the sample.
         std::clog << "[input-shake] frame=" << current_frame << " source="

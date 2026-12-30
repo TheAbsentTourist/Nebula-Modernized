@@ -327,6 +327,9 @@ fn open_disc(disc: &DiscSource, options: OpenOptions) -> Result<Disc> {
     refuse_images()?;
     disc.whole()?;
     let image = Box::new(disc.again());
+    let open = move || Disc::new_stream_with_options(image, &OpenOptions { rebuild_encryption: false, validate_hashes });
+    // nod works a compressed image's hash tables out on rayon's threads, one a processor: they are the import's workers.
+    if validate_hashes { cook::workers::pool(open) } else { open() }
     let hashes = options.validate_hashes || options.rebuild_encryption;
     let open = move || Disc::new_stream_with_options(image, &options);
     // nod works a compressed image's hash tables out on rayon's threads, one a processor: they are the import's workers.

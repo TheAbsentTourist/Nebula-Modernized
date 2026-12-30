@@ -125,6 +125,7 @@ Switch, PlayStation, and Steam controllers aim using their built-in gyroscope:
 
 On Android, **CONTROLS** > **Use device motion with controller** (Auto by default: on for a controller built into the device, as Android 10 and later report it, off for a USB or Bluetooth one and for one whose ids an outer controller shares; `auto`, `1` or `0` as `device_motion_with_controller` in `runtime_settings.ini`) aims, tilts and shakes with the phone's or handheld's own sensors while the controller has no gyroscope. A controller's own gyroscope always wins. In co-star mode the device's motion is player 1's.
 
+Playing by touch on Android, **CONTROLS** also has **Gyro pointer** (off by default): tilting the device aims the Star Pointer while tapping and dragging go on working, with its own sensitivity, **Invert pointer up/down**, and a round button next to HOME that brings the pointer back to the middle. **Motion shake** (on) turns shake-to-spin off or on, with its sensitivity. The keys are `phone_gyro_pointer`, `phone_gyro_sensitivity`, `phone_invert_pointer_y`, `phone_shake` and `phone_shake_sensitivity`.
 Playing by touch on Android, **CONTROLS** also has **Gyro pointer** (off by default): tilting the device aims the Star Pointer while tapping and dragging go on working, with its own sensitivity, **Invert pointer left/right**, **Invert pointer up/down**, **Recenter pointer**, and a round button next to HOME that brings the pointer back to the middle. **Arrange** on-screen controls can move that button, and once you have moved it, it stays on screen in play whether the gyro pointer is on or not. **Tilt steering** chooses how you steer the Star Ball and the ray: **Motion** (the default) uses the tilt of the device, and **Stick** uses the on-screen stick. **Motion shake** (on) turns shake-to-spin off or on, with its sensitivity. The keys are `phone_gyro_pointer`, `phone_gyro_sensitivity`, `phone_invert_pointer_x`, `phone_invert_pointer_y`, `phone_tilt` (`1` for Motion, `0` for Stick), `phone_shake` and `phone_shake_sensitivity`.
 
 The device's own sensors aim by its screen, for touch and for a controller alike: tilt it to the right, its right edge away from you, and the pointer goes right; raise its top edge toward you and the pointer goes up. This is the same however you hold the device.
@@ -301,7 +302,7 @@ The **EDIT** row lists **Keyboard and mouse** alongside every currently connecte
 
 * Each Wii input accepts up to four bindings. Adding a fifth replaces the fourth.
 * Stick and pointer direction rows accept stick axes and buttons. Mouse buttons can only be bound to button rows.
-* To bind the mouse wheel, start adding an input on a row and turn the wheel up or down. A notch holds the binding for 50 milliseconds, and further notches lengthen the hold. While a mod's first-person look (such as a free camera) holds the controls, the wheel belongs to that mod and presses no binding. On Nebula-Modernized, while the native orbit camera owns Mario (General orbit options on), the wheel zooms the orbit camera and does not fire **MouseWheelUp** / **MouseWheelDown** bindings.
+* To bind the mouse wheel, start adding an input on a row and turn the wheel up or down. A notch holds the binding for 50 milliseconds, and further notches lengthen the hold. While a mod's first-person look (such as a free camera) holds the controls, the wheel belongs to that mod and presses no binding.
 * A stick direction bound to a button triggers at 50% tilt and releases below 35%.
 * A right-stick direction bound to both a pointer row and another row acts as the pointer while gyro is off and as the other row while gyro is active.
 * Controller-only inputs can only be bound while a controller is connected.
@@ -371,6 +372,11 @@ When Nebula loads an older `controls_version`, it migrates entries that still ma
 
 ## Screenshots
 
+On Windows, Linux and macOS, press <kbd>F2</kbd> to save a screenshot (on a Mac keyboard you may need <kbd>Fn</kbd>+<kbd>F2</kbd>). It works in play, in menus, while paused and over the Settings menu, and a short **Screenshot saved** line appears at the top of the screen. The line is never part of the picture.
+
+The picture is a PNG at the size of the game's window (the whole screen when full screen), or at the **Internal resolution** where that is larger; its HUD and menus are drawn at that size too. It is always in standard colour (SDR), even with HDR on, and has no black bars. It is saved as `screenshots/nebula-YYYYMMDD-HHMMSS.png` in Nebula's data folder (`%LOCALAPPDATA%\Nebula` on Windows, `~/.local/share/Nebula` on Linux, `~/Library/Application Support/Nebula` on macOS, or the `data` folder of a portable copy).
+
+<kbd>F2</kbd> takes no screenshot while you are choosing a key for a control, while a benchmark runs, or if you have bound <kbd>F2</kbd> to a control or a mod you have turned on uses it: it then does what you bound it to.
 On Windows, Linux and macOS, press <kbd>F2</kbd> to save a screenshot (on a Mac keyboard you may need <kbd>Fn</kbd>+<kbd>F2</kbd>). It works in play, in menus, while paused and over the Settings menu. A **Screenshot Saved** card with the file's name then rises in the bottom right corner; click it to open the folder. The card is never part of a picture, and it does not appear while a mod hides the whole HUD.
 
 To use another key, open **Settings** > **GENERAL**, choose **Screenshot key** and press the new key. <kbd>Backspace</kbd> on that row leaves screenshots without a key. **Screenshots folder** below it opens the folder with your pictures. The key is saved as `screenshot_key` in `runtime_settings.ini`.

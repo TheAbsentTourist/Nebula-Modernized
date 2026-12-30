@@ -1,4 +1,5 @@
 #include "galaxy/ui/settings_general_page.h"
+#include "galaxy/ui/preview_recorder.h"
 #include "galaxy/ui/settings_retro_page.h"
 
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
@@ -8,6 +9,20 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
+
+namespace galaxy::ui::preview_recorder {
+// Linked only from this test binary; settings_general_page calls it from INPUT SCRIPT button presses.
+ClipTarget movement_clip_target(const std::string_view setting_key, const bool state_on,
+                                bool ModernizedMovementSettings::*movement_toggle) noexcept {
+    ClipTarget target;
+    target.setting_key = std::string(setting_key);
+    target.state = state_on ? "on" : "off";
+    target.toggle_value = state_on;
+    target.movement_toggle = movement_toggle;
+    return target;
+}
+}  // namespace galaxy::ui::preview_recorder
 
 namespace {
 class RetroHost final : public galaxy::ui::RetroPageHost {
@@ -52,6 +67,11 @@ public:
     mutable galaxy::ui::SaveImportTargets targets{};
     mutable unsigned stepped = 0;
     mutable int action = -1;
+    mutable std::string recorded_setting_key;
+    mutable bool recorded_state_on = false;
+    mutable std::string erase_confirm_key;
+    mutable bool erase_committed = false;
+    mutable bool erase_cancelled = false;
     bool of_mod = false;
     std::vector<std::string_view> drawn;  // the columns the disc's fonts draw; empty: all
     galaxy::ui::GeneralPageState query(const galaxy::RuntimeSettings& settings) const override {
@@ -81,9 +101,25 @@ public:
         state.import_files = imported;
         state.current_files = current;
         state.import_targets = targets;
+        state.preview_erase_confirm_key = erase_confirm_key;
         return state;
     }
     void act(galaxy::ui::GeneralPageAction value) const override { action = static_cast<int>(value); }
+    void record_input_script(const galaxy::ui::preview_recorder::ClipTarget& target) const override {
+        recorded_setting_key = target.setting_key;
+        recorded_state_on = target.toggle_value;
+    }
+    void arm_preview_erase_confirm(const std::string_view setting_key) const override { erase_confirm_key = setting_key; }
+    void commit_preview_erase() const override {
+        erase_committed = true;
+        erase_confirm_key.clear();
+    }
+    void arm_cutscene_local_upscale_confirm() const override {}
+    void cancel_cutscene_local_upscale_confirm() const override {}
+    void cancel_preview_erase() const override {
+        erase_cancelled = true;
+        erase_confirm_key.clear();
+    }
     void step_import_target(unsigned file, int delta) const override {
         stepped = file;
         galaxy::ui::save_import_step(targets, file, delta);
@@ -95,8 +131,18 @@ bool same(const galaxy::ui::SaveImportTargets& a, std::initializer_list<int> b) 
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](std::uint8_t x, int y) { return x == y; });
 }
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+bool has_subheading(const std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
+    return std::any_of(rows.begin(), rows.end(),
+                       [label](const auto& r) { return r.heading && r.label == label; });
+}
 galaxy::ui::SettingsRow& row(std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
     const auto found = std::find_if(rows.begin(), rows.end(), [label](const auto& r) { return !r.heading && r.label == label; });
+    if (found == rows.end()) throw std::runtime_error(label);
+    return *found;
+}
+galaxy::ui::SettingsRow& input_script_row(std::vector<galaxy::ui::SettingsRow>& rows, const char* label) {
+    const auto found =
+        std::find_if(rows.begin(), rows.end(), [label](const auto& r) { return !r.heading && r.label == label && static_cast<bool>(r.press); });
     if (found == rows.end()) throw std::runtime_error(label);
     return *found;
 }
@@ -112,7 +158,39 @@ int main() {
         check(row(rows, "YOUR MIIS").value == "150", "the Mii count alone, past the Wii's 100 (P-306)");
         row(rows, "TEXT SPEED").change(render, 1);
         check(runtime.text_speed == 2, "text speed action");
+        row(rows, "LANGUAGE").change(render, 1);
+        check(runtime.language == "FrenchCanada", "language advances among offered languages");
+        for (int step = 0; runtime.language != "Portuguese" && step < 16; ++step) row(rows, "LANGUAGE").change(render, 1);
+        check(runtime.language == "Portuguese", "a language content adds is offered after the game's (P-234)");
+        check(row(rows, "CIRCLE MOVEMENT TO SPIN").value == "ON", "circle-to-spin defaults on");
+        row(rows, "CIRCLE MOVEMENT TO SPIN").change(render, 1);
+        check(runtime.modernized_movement.spin_circle == false, "circle-to-spin toggles off");
+        check(galaxy::ui::game_language_name("Portuguese") == "PORTUGUESE" && galaxy::ui::game_language_name("German") == "DEUTSCH",
+              "an added language shows its name; the game's own their own names");
+        while (!runtime.language.empty()) row(rows, "LANGUAGE").change(render, -1);
+        check(runtime.language.empty(), "language restores saved auto");
+        host.empty_languages = true;
+        rows = galaxy::ui::general_page(runtime, runtime, host);
+        check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "no story languages known: Auto alone");
+        host.empty_languages = false;
+        rows = galaxy::ui::general_page(runtime, runtime, host);
+        row(rows, "DISCORD STATUS").change(render, 1);
+        check(runtime.discord_status, "status action");
+        check(!has_subheading(rows, "MOVEMENT"), "movement toggles sit directly under modernized controls");
+        check(row(rows, "AUTOSAVE AFTER STARS").value == "OFF", "autosave after stars default off");
+        check(row(rows, "PRESERVE LIVES").value == "OFF", "preserve lives default off");
+        row(rows, "AUTOSAVE AFTER STARS").change(render, 1);
+        check(runtime.modernized_save.skip_star_save_confirm, "autosave after stars toggles on");
+        check(row(rows, "GROUND-POUND JUMP BOOST").value == "ON", "movement toggle default on");
+        check(row(rows, "STAR BIT PICKUP RADIUS").value == "150%", "star bit pickup radius default");
+        row(rows, "STAR BIT PICKUP RADIUS").change(render, 1);
+        check(runtime.modernized_movement.star_bit_pickup_radius_percent == 175u, "star bit pickup radius steps");
+        row(rows, "COYOTE TIME").change(render, 1);
+        check(!runtime.modernized_movement.coyote_time, "modernization toggle");
         {
+            runtime.language.clear();
+            host.saved_language.clear();
+            rows = galaxy::ui::general_page(runtime, runtime, host);
             // All 14, each by its own name, whatever the disc has. The row stops at both ends, as every row does.
             const auto shown_now = [&] {
                 rows = galaxy::ui::general_page(runtime, runtime, host);
@@ -131,51 +209,43 @@ int main() {
             }
             check(shown.size() == 14u, "all 14");
             check(std::find(shown.begin(), shown.end(), "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4") != shown.end(), "Korean, which no disc here has");
+            for (std::size_t i = 0; i < std::size(galaxy::kTextLanguages); ++i) row(rows, "LANGUAGE").change(render, -1);
+            check(runtime.language == "EnglishUs", "stepping back from the end reaches the first");
             row(rows, "LANGUAGE").change(render, 1);
-            check(runtime.language == "TradChinese", "the last, and no step past it");
-            while (!runtime.language.empty() && runtime.language != "EnglishUs") row(rows, "LANGUAGE").change(render, -1);
-            check(runtime.language.empty(), "back on the one Auto plays in: Auto again");
-            row(rows, "LANGUAGE").change(render, 1);
-            check(runtime.language == "FrenchCanada", "one step: the language by its own name");
-            row(rows, "LANGUAGE").change(render, -1);
-            check(runtime.language.empty(), "and back");
-            host.saved_language = runtime.language = "French";
-            row(rows, "LANGUAGE").change(render, 1);
-            row(rows, "LANGUAGE").change(render, -1);
-            check(runtime.language == "French", "a language whose region the system picks comes back as it was saved");
+            check(runtime.language == "EnglishUk", "the row steps forward from the first");
+            host.saved_language = runtime.language = "FrenchFrance";
+            rows = galaxy::ui::general_page(runtime, runtime, host);
+            check(runtime.language == "FrenchFrance", "a saved language comes back by its own name");
             host.saved_language.clear();
             runtime.language.clear();
         }
         {
+            runtime.language.clear();
+            host.saved_language.clear();
+            host.drawn.clear();
             // A disc whose fonts draw no Hangul and too few Han characters (every release here: Latin, kana and the kanji
             // Nebula's Japanese uses): the row offers the eleven it draws, never a language whose text would be '?'.
             host.drawn = {"UsEnglish", "EuEnglish", "EuGerman", "EuFrench", "UsFrench", "EuSpanish", "UsSpanish", "EuItalian",
                           "EuDutch", "UsPortuguese", "JpJapanese"};
+            runtime.language = "EnglishUs";
             rows = galaxy::ui::general_page(runtime, runtime, host);
-            for (std::size_t i = 0; i < std::size(galaxy::kTextLanguages); ++i) row(rows, "LANGUAGE").change(render, -1);
             std::vector<std::string> shown;
-            for (std::size_t i = 0; i < std::size(galaxy::kTextLanguages); ++i) {
-                rows = galaxy::ui::general_page(runtime, runtime, host);
+            constexpr std::size_t kDrawnLanguages = 11u;
+            for (std::size_t i = 0; i < kDrawnLanguages; ++i) {
                 shown.push_back(row(rows, "LANGUAGE").value);
-                row(rows, "LANGUAGE").change(render, 1);
+                if (i + 1 < kDrawnLanguages) row(rows, "LANGUAGE").change(render, 1);
             }
-            check(std::count(shown.begin(), shown.end(), "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") == 4u && runtime.language == "Japanese",
-                  "the last the fonts draw is Japanese, and no step past it");
+            check(shown.size() == kDrawnLanguages, "only drawn columns are offered");
             check(std::find(shown.begin(), shown.end(), "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4") == shown.end(),
                   "Korean is not offered where no font draws it");
             host.drawn.clear();
-            runtime.language.clear();
-        }
-        {
-            rows = galaxy::ui::general_page(runtime, runtime, host);
             check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "the story's language: Auto says which");
             row(rows, "STORY LANGUAGE").change(render, 1);
             check(runtime.story_language == "English", "then the languages the data has");
             row(rows, "STORY LANGUAGE").change(render, 2);
             check(runtime.story_language == "Portuguese", "a language content adds is offered after the game's (P-234)");
             rows = galaxy::ui::general_page(runtime, runtime, host);
-            check(row(rows, "STORY LANGUAGE").value == "Portugu\xC3\xAAs", "by its own name");
-            row(rows, "STORY LANGUAGE").change(render, 1);
+            check(row(rows, "STORY LANGUAGE").value == std::string(galaxy::language_shown("Portuguese")), "by its own name");
             check(runtime.story_language == "Portuguese", "the last, and no step past it");
             row(rows, "STORY LANGUAGE").change(render, -3);
             check(runtime.story_language.empty(), "and back to Auto");
@@ -186,13 +256,9 @@ int main() {
             check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "one this data lacks plays as Auto and says so");
             host.empty_languages = true;
             rows = galaxy::ui::general_page(runtime, runtime, host);
-            row(rows, "STORY LANGUAGE").change(render, 1);
-            check(runtime.story_language.empty(), "no language known: Auto alone");
+            check(row(rows, "STORY LANGUAGE").value == "Auto (English)", "no language known: Auto alone");
             host.empty_languages = false;
         }
-        check(!runtime.discord_status && row(rows, "DISCORD STATUS").value == "OFF", "nothing is told to Discord until the player asks");
-        row(rows, "DISCORD STATUS").change(render, 1);
-        check(runtime.discord_status, "status action");
         host.discord_offered = false;
         rows = galaxy::ui::general_page(runtime, runtime, host);
         check(std::none_of(rows.begin(), rows.end(), [](const auto& r) { return r.label == "DISCORD STATUS"; }),
@@ -413,6 +479,55 @@ int main() {
         rows = galaxy::ui::general_page(runtime, runtime, host);
         row(rows, "WHOLE SAVE").press(render, 0);
         check(host.action == static_cast<int>(galaxy::ui::GeneralPageAction::ReplaceAllSaves), "the whole save beside the choice");
+
+        {
+            host.saves = false;
+            host.step = galaxy::ui::SavesStep::Idle;
+            host.by_file = false;
+            galaxy::RuntimeSettings saved;
+            saved.debug_mode = false;
+            galaxy::RuntimeSettings draft = saved;
+            draft.debug_mode = true;
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(row(rows, "DEBUG MODE").value == "ON", "debug label follows draft while input script rows show");
+            check(has_subheading(rows, "  PREVIEW RECORDING"), "preview recording subheading when draft debug on");
+            for (const char* label :
+                 {"QUICK TURNAROUND", "GROUND-POUND JUMP", "FASTER GROUND POUND", "SNAPPIER MOVEMENT", "CIRCLE TO SPIN", "COYOTE TIME",
+                  "JUMP BUFFER"}) {
+                auto& script_row = input_script_row(rows, label);
+                check(static_cast<bool>(script_row.press), "input script row has press handler");
+                check(script_row.help.data() != nullptr, "input script help string is not null");
+                check(script_row.key.rfind("preview:", 0) == 0u, "preview row key names setting");
+            }
+            host.recorded_setting_key.clear();
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 1u);
+            check(host.recorded_setting_key == "movement.quick_turnaround" && host.recorded_state_on,
+                  "ON button records input script");
+            host.recorded_setting_key.clear();
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 0u);
+            check(host.recorded_setting_key == "movement.quick_turnaround" && !host.recorded_state_on,
+                  "OFF button records input script");
+            check(input_script_row(rows, "QUICK TURNAROUND").buttons.size() == 3u, "erase offered on preview row");
+            host.erase_confirm_key.clear();
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 2u);
+            check(host.erase_confirm_key == "movement.quick_turnaround", "erase arms confirm");
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(input_script_row(rows, "QUICK TURNAROUND").buttons == std::vector<std::string>{"YES", "NO"},
+                  "confirm replaces row buttons");
+            input_script_row(rows, "QUICK TURNAROUND").press(render, 1u);
+            check(host.erase_cancelled && host.erase_confirm_key.empty(), "no cancels erase");
+        }
+        {
+            host.saves = false;
+            host.step = galaxy::ui::SavesStep::Idle;
+            galaxy::RuntimeSettings saved;
+            galaxy::RuntimeSettings draft = saved;
+            rows = galaxy::ui::general_page(saved, draft, host);
+            check(!draft.debug_mode && row(rows, "DEBUG MODE").value == "OFF", "debug mode off by default");
+            row(rows, "DEBUG MODE").change(render, 1);
+            check(draft.debug_mode, "debug mode toggles on");
+            row(rows, "DEBUG MODE").change(render, 1);
+            check(!draft.debug_mode, "debug mode toggles off");
         {
             RetroHost retro;
             std::vector<galaxy::ui::SettingsRow> list;

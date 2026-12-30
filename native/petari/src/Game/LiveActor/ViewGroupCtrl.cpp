@@ -88,6 +88,7 @@ void ViewGroupCtrl::update() {
         }
     }
 
+    if (luma::viewport::on()) {
     if (luma::viewport::on() || luma::display::cameras()) {
         struct Cubes {
             AreaObjMgr* mMgr;
@@ -97,6 +98,8 @@ void ViewGroupCtrl::update() {
             s32 level(s32 i) const { return mMgr->getAreaObj(i)->mObjArg1; }
             bool holds(s32 i, u32 v) const { return mMgr->getAreaObj(i)->isInVolume(mViews[v].place); }
         };
+        luma::viewport::ClipView views[LUMA_VIEWPORTS_MOST];
+        const u32 count = luma::viewport::clipViews(views, LUMA_VIEWPORTS_MOST);
         luma::viewport::ClipView views[LUMA_VIEWPORTS_MOST + LUMA_DISPLAYS_MOST];
         u32 count = luma::viewport::clipViews(views, LUMA_VIEWPORTS_MOST);
         count += luma::display::clipViews(views + count, LUMA_DISPLAYS_MOST);  // svc.display's cameras

@@ -166,6 +166,8 @@ constexpr auto ScreenshotKeys() noexcept {
                              clamp_screenshot_key, "F2", "none", "F12", "P", "LShift", "NumAdd");
 }
 
+constexpr const char* kMouseShakeNames[] = {"off", "low", "medium", "high"};
+
 // ---- The settings of runtime_settings.ini, from the one list.
 
 constexpr Descriptor kRuntimeSettings[] = {

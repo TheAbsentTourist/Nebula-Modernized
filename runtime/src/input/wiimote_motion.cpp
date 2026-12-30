@@ -29,6 +29,9 @@ constexpr int kPulseEvery = 15;
 // The camera loses the bar for a moment now and then: reports before the pointer comes on, and after it stays.
 constexpr int kValidBeforeOn = 5;
 constexpr int kInvalidBeforeOff = 10;
+// Frames without any report before the pointer goes off: reports that stopped (flat batteries, out of range) before the
+// link is declared lost. A quarter second at 60 frames a second; Bluetooth's bunched reports leave gaps of 8 at most.
+constexpr int kSilentFramesBeforeOff = 15;
 // A steady click: how far the pointer may move with A down (of half the screen) before the press is a drag.
 constexpr float kClickSteady = 0.05f;
 
@@ -53,6 +56,8 @@ void Motion::reset() {
     in_screen_ = false;
     pointer_passed_ = false;
     have_report_ = false;
+    fresh_reports_ = 0;
+    silent_frames_ = 0;
     reported_ = false;
     silent_reads_ = 0;
     click_held_ = click_dragged_ = false;
@@ -85,6 +90,7 @@ void Motion::add(const PlayerInput& report) {
     newest_ = report;
     add_presses(pressed_, report.buttons);
     have_report_ = true;
+    ++fresh_reports_;
     reported_ = true;
 
     if (!report.pointer_on) {
@@ -179,6 +185,17 @@ PlayerInput Motion::read(tilt::Section section, MotionFrame& frame, bool steady_
     // The Nunchuk lies flat in its hand.
     frame.sub_lean = lean_from_remote(tilt::Section::None, sub_.eased);
 
+    // A frame without a report keeps the pointer as it was, unless reports stopped altogether: then it goes off, and
+    // comes back as after any loss.
+    if (fresh_reports_ > 0) {
+        in_screen_ = pointer_passed_;
+        pointer_passed_ = false;
+        silent_frames_ = 0;
+    } else if (++silent_frames_ > kSilentFramesBeforeOff) {
+        in_screen_ = false;
+        valid_samples_ = 0;
+    }
+    fresh_reports_ = 0;
     // A read with no report since the last one (reports come unevenly over Bluetooth, and two game steps may follow at
     // once) leaves the pointer as it was; only a remote silent for longer loses it.
     if (reported_) {

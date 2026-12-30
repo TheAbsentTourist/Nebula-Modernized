@@ -1314,7 +1314,7 @@ unsigned native_settings_row_count(unsigned tab) {
         return static_cast<unsigned>(
             settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps()).size());
     }
-    return tab == kControlsTab ? controls_row_count() : kAudioResetRow + 1u;
+    return controls_row_count();
 }
 
 // A heading row (never selected).

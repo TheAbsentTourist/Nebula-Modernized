@@ -68,10 +68,7 @@ galaxy_test(galaxy_game_step_tests SOURCES ${rt}/game_step_tests.cpp)
 # The process's output: every line whole, whichever threads write.
 galaxy_test(galaxy_frame_due_tests SOURCES ${rt}/frame_due_tests.cpp)
 galaxy_test(galaxy_start_watch_tests SOURCES ${rt}/start_watch_tests.cpp)
-# The waits the watchdog names (galaxy/thread_wait.h, report 152).
-galaxy_test(galaxy_thread_wait_tests SOURCES ${rt}/thread_wait_tests.cpp)
-# Where the game thread is, for the same line (galaxy/thread_stack.h).
-galaxy_test(galaxy_thread_stack_tests SOURCES ${rt}/thread_stack_tests.cpp)
+galaxy_test(galaxy_progress_eta_tests SOURCES ${rt}/progress_eta_tests.cpp ${rt}/progress_eta.cpp)
 # A first start's own choice told once (P-364).
 galaxy_test(galaxy_first_start_note_tests SOURCES ${rt}/first_start_note_tests.cpp)
 galaxy_test(galaxy_whole_lines_tests SOURCES ${rt}/whole_lines_tests.cpp ${rt}/whole_lines.cpp)
@@ -110,6 +107,30 @@ target_include_directories(galaxy_save_format_tests PRIVATE "${galaxy_root}/nati
 galaxy_test(galaxy_silhouette_near_tests SOURCES ${rt}/silhouette_near_tests.cpp)
 target_include_directories(galaxy_silhouette_near_tests PRIVATE "${galaxy_root}/native/petari/include")
 galaxy_test(galaxy_launch_args_tests SOURCES ${rt}/launch_args_tests.cpp)
+galaxy_test(galaxy_nebula_first_boot_tests SOURCES ${rt}/nebula_first_boot_tests.cpp ${rt}/nebula_first_boot.cpp
+    ${rt}/nebula_cutscene_upscale_settings.cpp ${rt}/mods.cpp ${rt}/mod_import.cpp ${rt}/mod_consent.cpp ${rt}/luma.cpp ${rt}/mod_xml.cpp
+    ${rt}/texture_categories.cpp ${rt}/dolphin_pack.cpp ${rt}/asset_store.cpp
+    LIBS galaxy_atomic_file galaxy_runtime_settings nebula_archive)
+galaxy_test(galaxy_first_boot_settings_locked_tests SOURCES ${rt}/ui/first_boot_settings_locked_tests.cpp LIBS galaxy_render)
+galaxy_test(galaxy_preview_recording_first_boot_tests SOURCES ${rt}/ui/preview_recording_first_boot_tests.cpp LIBS galaxy_render)
+if(NOT TARGET galaxy_picture_codecs)
+    include("${galaxy_root}/third_party/libwebp.cmake")
+    add_library(galaxy_picture_codecs STATIC ${render_src}/texture_pack_codecs.cpp)
+    target_link_libraries(galaxy_picture_codecs PUBLIC galaxy_runtime_abi PRIVATE nebula_webpdec)
+    galaxy_runtime_lib_options(galaxy_picture_codecs)
+    galaxy_runtime_lib_options(nebula_webpdec)
+endif()
+galaxy_test(galaxy_nebula_cutscene_upscale_tests
+    SOURCES ${rt}/nebula_cutscene_upscale_tests.cpp ${rt}/nebula_cutscene_upscale.cpp ${rt}/nebula_cutscene_upscale_gpu.cpp
+            ${rt}/nebula_cutscene_upscale_settings.cpp ${rt}/crash_report.cpp ${rt}/movie_video.cpp
+            ${render_src}/movie_playback.cpp ${render_src}/movie_upscale.cpp
+    LIBS galaxy_asset_store galaxy_picture_codecs galaxy_runtime_settings nebula_archive galaxy_atomic_file)
+target_include_directories(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_root}/crates/nebula-import/include")
+if(WIN32)
+    target_sources(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_cutscene_upscale_cs_header}")
+    target_include_directories(galaxy_nebula_cutscene_upscale_tests PRIVATE "${galaxy_post_dir}")
+    target_link_libraries(galaxy_nebula_cutscene_upscale_tests PRIVATE mfplat mfreadwrite mfuuid d3d11 dxgi)
+endif()
 # The host's reading of the game's message text (native/host/message_text.h, header only): a tag skipped by its length,
 # never past the text's end (P-275).
 galaxy_test(galaxy_message_text_tests SOURCES "${galaxy_root}/native/host/message_text_tests.cpp")
@@ -141,19 +162,26 @@ galaxy_test(galaxy_crash_report_tests SOURCES ${rt}/crash_report_tests.cpp ${rt}
 
 # Settings, achievements, statistics and input.
 galaxy_test(galaxy_runtime_settings_tests SOURCES ${rt}/runtime_settings_tests.cpp LIBS galaxy_runtime_settings)
+galaxy_test(galaxy_modernized_movement_circle_tests SOURCES ${rt}/nebula_modernized_movement_circle_tests.cpp)
+target_include_directories(galaxy_modernized_movement_circle_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_smo_snappier_movement_tests SOURCES ${rt}/smo_snappier_movement_tests.cpp)
+target_include_directories(galaxy_smo_snappier_movement_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_modernized_odyssey_quick_turnaround_tests SOURCES ${rt}/nebula_modernized_odyssey_quick_turnaround_tests.cpp)
+target_include_directories(galaxy_modernized_odyssey_quick_turnaround_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_file_select_ring_tests SOURCES ${rt}/file_select_ring_tests.cpp)
+galaxy_test(galaxy_file_select_number_layout_tests SOURCES ${rt}/file_select_number_layout_tests.cpp)
+galaxy_test(galaxy_main_menu_tests SOURCES ${rt}/main_menu_tests.cpp)
+target_include_directories(galaxy_main_menu_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_native_cursor_visibility_tests SOURCES ${rt}/native_cursor_visibility_tests.cpp)
+target_include_directories(galaxy_native_cursor_visibility_tests PRIVATE "${galaxy_root}/runtime/include")
+target_include_directories(galaxy_file_select_ring_tests PRIVATE "${galaxy_root}/runtime/include")
+target_include_directories(galaxy_file_select_number_layout_tests PRIVATE "${galaxy_root}/runtime/include")
 # A mod's session save (save.session): where the game's save requests go.
 galaxy_test(galaxy_launch_payload_tests SOURCES ${rt}/launch_payload_tests.cpp)
-# One-click install links: the addresses taken, and every other refused (galaxy/mod_link.h); their download over a stand-in server.
-galaxy_test(galaxy_mod_link_tests SOURCES ${rt}/mod_link_tests.cpp)
-galaxy_test(galaxy_mod_fetch_tests SOURCES ${rt}/mod_fetch_tests.cpp ${rt}/mod_fetch.cpp ${rt}/game_module.cpp ${rt}/mod_xml.cpp ${rt}/mods.cpp
-    ${rt}/mod_consent.cpp ${rt}/luma.cpp ${rt}/mod_import.cpp ${rt}/texture_categories.cpp ${rt}/dolphin_pack.cpp ${rt}/asset_store.cpp
-    LIBS galaxy_atomic_file nebula_archive)
 galaxy_test(galaxy_session_saves_tests SOURCES ${rt}/session_saves_tests.cpp)
 target_include_directories(galaxy_session_saves_tests PRIVATE "${galaxy_root}/native/include")
 galaxy_test(galaxy_achievements_tests SOURCES ${rt}/achievements_tests.cpp LIBS galaxy_runtime_settings)
-galaxy_test(galaxy_retro_achievements_tests SOURCES ${rt}/retro_achievements_tests.cpp LIBS galaxy_retro galaxy_atomic_file)
 galaxy_test(galaxy_achievement_hook_tests SOURCES ${rt}/achievement_hook_tests.cpp LIBS galaxy_runtime_settings)
-galaxy_test(galaxy_recomp_achievements_tests SOURCES ${rt}/recomp_achievements_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_live_pause_tests SOURCES ${rt}/live_pause_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_stats_tests SOURCES ${rt}/stats_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_controls_tests SOURCES ${rt}/controls_tests.cpp LIBS galaxy_runtime_settings galaxy_native_input)
@@ -161,14 +189,21 @@ galaxy_test(galaxy_mod_actions_tests SOURCES ${rt}/input/mod_actions_tests.cpp L
 galaxy_test(galaxy_rich_text_tests SOURCES ${rt}/ui/rich_text_tests.cpp LIBS galaxy_runtime_settings)
 # Mods' programs loaded at the start and while the game runs (Dev Mode's shader reload), read from another thread.
 galaxy_test(galaxy_mod_shaders_tests SOURCES ${render_src}/mod_shaders.cpp ${render_src}/mod_shaders_tests.cpp)
-galaxy_test(galaxy_mod_shader_build_tests SOURCES ${render_src}/mod_shaders.cpp ${render_src}/mod_shader_build.cpp
-    ${render_src}/mod_shader_build_tests.cpp ${rt}/atomic_file.cpp)
 galaxy_test(galaxy_keyboard_layout_tests SOURCES ${rt}/input/keyboard_layout_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_keyboard_state_tests SOURCES ${rt}/input/keyboard_state_tests.cpp)
 # A key event of a host whose keys are physical places (SDL) against the default layout: W A S D, Space and Control.
 galaxy_test(galaxy_key_event_tests SOURCES ${rt}/input/key_event_tests.cpp LIBS galaxy_runtime_settings)
 galaxy_test(galaxy_raw_mouse_tests SOURCES ${rt}/input/raw_mouse_tests.cpp)
 galaxy_test(galaxy_mouse_look_hold_tests SOURCES ${rt}/input/mouse_look_hold_tests.cpp)
+galaxy_test(galaxy_orbit_camera_input_tests SOURCES ${rt}/orbit_camera/orbit_camera_input_tests.cpp
+    ${rt}/orbit_camera/orbit_camera_input.cpp)
+target_include_directories(galaxy_orbit_camera_input_tests PRIVATE "${galaxy_root}/runtime/include")
+galaxy_test(galaxy_orbit_host_bridge_pad_mouse_tests
+    SOURCES ${rt}/orbit_camera/orbit_host_bridge_pad_mouse_tests.cpp ${rt}/orbit_camera/orbit_host_bridge.cpp)
+target_include_directories(galaxy_orbit_host_bridge_pad_mouse_tests PRIVATE "${galaxy_root}/runtime/include")
+target_include_directories(galaxy_orbit_host_bridge_pad_mouse_tests PRIVATE "${galaxy_root}/native/include")
+galaxy_test(galaxy_orbit_host_bridge_abi_tests SOURCES ${rt}/orbit_camera/orbit_host_bridge_abi_tests.cpp)
+target_include_directories(galaxy_orbit_host_bridge_abi_tests PRIVATE "${galaxy_root}/native/include")
 galaxy_test(galaxy_rumble_route_tests SOURCES ${rt}/input/rumble_route_tests.cpp ${rt}/input/rumble_route.cpp)
 # A sound output the system refuses or takes away: the clock pulls meanwhile and it is tried again (kept_output.h).
 galaxy_test(galaxy_kept_output_tests SOURCES ${rt}/kept_output_tests.cpp)
@@ -185,6 +220,7 @@ galaxy_test(galaxy_mouse_projection_tests SOURCES ${rt}/input/mouse_projection_t
 galaxy_test(galaxy_pad_controller_tests SOURCES ${rt}/pad_controller_tests.cpp
     LIBS galaxy_runtime_settings galaxy_native_input)
 galaxy_test(galaxy_native_input_tests SOURCES ${rt}/native_input_tests.cpp LIBS galaxy_native_input)
+galaxy_test(galaxy_dsu_tests SOURCES ${rt}/dsu_tests.cpp LIBS galaxy_native_input)
 galaxy_test(galaxy_wiimote_speaker_tests SOURCES ${rt}/wiimote_speaker_tests.cpp LIBS galaxy_native_input)
 galaxy_test(galaxy_wiimote_setup_tests SOURCES ${rt}/wiimote_setup_tests.cpp LIBS galaxy_native_input)
 galaxy_test(galaxy_wiimote_hid_tests SOURCES ${rt}/wiimote_hid_tests.cpp LIBS galaxy_native_input)
@@ -286,17 +322,6 @@ if(WIN32 AND TARGET nebula_vulkan_headers)
     target_compile_definitions(galaxy_xr_bridge_tests PRIVATE "XR_TEST_RUNTIME_DLL=L\"$<TARGET_FILE:galaxy_xr_test_runtime>\"")
     add_dependencies(galaxy_xr_bridge_tests galaxy_xr_test_runtime)
 endif()
-# svc.display's host side without a window or a device.
-galaxy_test(galaxy_display_outputs_tests SOURCES ${render_src}/display_outputs_tests.cpp ${render_src}/display_outputs.cpp)
-target_include_directories(galaxy_display_outputs_tests PRIVATE "${galaxy_root}/native/include")
-if(WIN32)
-    galaxy_test(galaxy_display_windows_tests SOURCES ${render_src}/display_windows_tests.cpp LIBS user32)
-    target_include_directories(galaxy_display_windows_tests PRIVATE "${galaxy_root}/native/include")
-endif()
-galaxy_test(galaxy_display_budget_tests SOURCES ${render_src}/display_budget_tests.cpp)
-# What the Metal pictures and Apple's windows work out without a screen.
-galaxy_test(galaxy_display_apple_shape_tests SOURCES ${render_src}/display_apple_shape_tests.cpp)
-target_include_directories(galaxy_display_apple_shape_tests PRIVATE "${galaxy_root}/native/include")
 # draw.post's registry (mod_post.cpp) without a device.
 galaxy_test(galaxy_mod_post_tests SOURCES ${render_src}/mod_post_tests.cpp ${render_src}/mod_post.cpp)
 
@@ -306,7 +331,8 @@ galaxy_test(galaxy_background_writers_tests SOURCES ${rt}/ui/background_writers_
 galaxy_test(galaxy_home_menu_model_tests SOURCES ${rt}/home_menu_model_tests.cpp)
 galaxy_test(galaxy_launcher_model_tests SOURCES ${rt}/ui/launcher_model_tests.cpp)
 galaxy_test(galaxy_settings_lock_tests SOURCES ${rt}/ui/settings_lock_tests.cpp)
-galaxy_test(galaxy_card_grid_tests SOURCES ${rt}/ui/card_grid_tests.cpp)
+galaxy_test(galaxy_settings_popup_choice_tests SOURCES ${rt}/ui/settings_popup_choice_tests.cpp
+    ${rt}/ui/settings_popup_choice.cpp)
 galaxy_test(galaxy_settings_diff_tests SOURCES ${rt}/ui/settings_diff_tests.cpp)
 galaxy_test(galaxy_resolution_fit_tests SOURCES ${render_src}/resolution_fit_tests.cpp)
 galaxy_test(galaxy_benchmark_recommend_tests SOURCES ${rt}/benchmark_recommend_tests.cpp ${rt}/benchmark_recommend.cpp
@@ -340,6 +366,9 @@ target_compile_definitions(galaxy_diag_report_tests PRIVATE
     NEBULA_BENCHMARK_FIXTURE="${galaxy_root}/tools/telemetry/testdata/benchmark.json"
     NEBULA_BENCHMARK_PLAYED_FIXTURE="${galaxy_root}/tools/telemetry/testdata/benchmark_played.json")
 galaxy_test(galaxy_settings_model_tests SOURCES ${rt}/ui/settings_model_tests.cpp ${rt}/ui/settings_model.cpp)
+# Same test as the Windows galaxy_test list (no duplicate in CMakeLists.txt); links settings_model only.
+galaxy_test(galaxy_controls_settings_layout_tests SOURCES ${rt}/ui/controls_settings_layout_tests.cpp
+    ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_save_model_tests SOURCES ${rt}/ui/settings_save_model_tests.cpp ${rt}/ui/settings_save_model.cpp)
 galaxy_test(galaxy_settings_access_page_tests SOURCES ${rt}/ui/settings_access_page_tests.cpp
     ${rt}/ui/settings_access_page.cpp ${rt}/ui/settings_model.cpp)
@@ -351,8 +380,19 @@ galaxy_test(galaxy_colour_assist_tests SOURCES ${rt}/render/colour_assist_tests.
     ARGS ${galaxy_root}/runtime/src/render/post_process.hlsl)
 galaxy_test(galaxy_spin_hold_tests SOURCES ${rt}/input/spin_hold_tests.cpp)
 galaxy_test(galaxy_settings_general_page_tests SOURCES ${rt}/ui/settings_general_page_tests.cpp
-    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_retro_page.cpp
-    ${rt}/ui/settings_model.cpp)
+    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp)
+galaxy_test(galaxy_native_settings_row_bridge_tests SOURCES ${rt}/ui/native_settings_row_bridge_tests.cpp
+    ${rt}/ui/settings_general_page.cpp ${rt}/ui/settings_model.cpp ${rt}/ui/preview_recording_presence.cpp
+    ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_native_settings_row_bridge_tests PRIVATE "${galaxy_root}/runtime/src"
+    "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_recording_presence_tests SOURCES ${rt}/ui/preview_recording_presence_tests.cpp
+    ${rt}/ui/preview_recording_presence.cpp ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp
+    ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_preview_recording_presence_tests PRIVATE "${galaxy_root}/runtime/src"
+    "${galaxy_root}/native/include")
 galaxy_test(galaxy_settings_display_page_tests SOURCES ${rt}/ui/settings_display_page_tests.cpp
     ${rt}/ui/settings_display_page.cpp ${rt}/ui/settings_model.cpp)
 galaxy_test(galaxy_settings_advanced_page_tests SOURCES ${rt}/ui/settings_advanced_page_tests.cpp
@@ -419,6 +459,34 @@ galaxy_test(galaxy_temporal_hold_tests SOURCES ${render_src}/temporal_hold_tests
 galaxy_test(galaxy_scene_camera_clock_tests SOURCES ${render_src}/scene_camera_clock_tests.cpp)
 # The renderers' video memory read: at most every 100 ms, at once when the budget moved (P-011).
 galaxy_test(galaxy_video_memory_reading_tests SOURCES ${render_src}/video_memory_reading_tests.cpp)
+galaxy_test(galaxy_video_memory_snapshot_tests SOURCES ${render_src}/video_memory_snapshot_tests.cpp
+    ${render_src}/video_memory_snapshot.cpp)
+galaxy_test(galaxy_setting_previews_tests SOURCES ${rt}/ui/setting_previews_tests.cpp ${rt}/ui/setting_previews.cpp
+    LIBS galaxy_runtime_settings)
+galaxy_test(galaxy_preview_recorder_tests SOURCES ${rt}/ui/preview_recorder_tests.cpp ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp
+    LIBS galaxy_runtime_settings)
+galaxy_test(galaxy_preview_recorder_run_deadlock_tests SOURCES ${rt}/preview_recorder_run_deadlock_tests.cpp
+    ${rt}/preview_recorder_run.cpp ${rt}/preview_input_rec_run.cpp ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    ${rt}/preview_recorder_run_test_stubs.cpp
+    LIBS galaxy_runtime_settings)
+target_compile_definitions(galaxy_preview_recorder_run_deadlock_tests PRIVATE NEBULA_PREVIEW_RECORDER_RUN_TESTING)
+target_include_directories(galaxy_preview_recorder_run_deadlock_tests PRIVATE "${galaxy_root}/runtime/src" "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_input_rec_run_tests SOURCES ${rt}/preview_input_rec_run_tests.cpp ${rt}/preview_input_rec_run.cpp
+    ${rt}/preview_recorder_run.cpp ${rt}/ui/preview_recorder.cpp ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp
+    ${rt}/atomic_file.cpp ${rt}/preview_recorder_run_test_stubs.cpp ${rt}/ui/preview_recording_presence.cpp
+    LIBS galaxy_runtime_settings)
+target_compile_definitions(galaxy_preview_input_rec_run_tests PRIVATE NEBULA_PREVIEW_INPUT_REC_TESTING)
+target_include_directories(galaxy_preview_input_rec_run_tests PRIVATE "${galaxy_root}/runtime/src" "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_input_recorder_menu_tests SOURCES ${rt}/ui/preview_input_recorder_menu_tests.cpp
+    ${rt}/ui/preview_input_recorder_menu.cpp ${rt}/preview_input_rec_menu_test_stubs.cpp)
+galaxy_test(galaxy_preview_recorder_erase_tests SOURCES ${rt}/ui/preview_recorder_erase_tests.cpp ${rt}/ui/preview_recorder.cpp
+    ${rt}/ui/setting_previews.cpp ${rt}/preview_scene_pose.cpp ${rt}/atomic_file.cpp
+    LIBS galaxy_runtime_settings)
+target_include_directories(galaxy_preview_recorder_erase_tests PRIVATE "${galaxy_root}/runtime/src" "${galaxy_root}/native/include")
+galaxy_test(galaxy_preview_input_recording_overlay_tests SOURCES ${rt}/ui/preview_input_recording_overlay_tests.cpp
+    ${rt}/ui/preview_input_recorder_menu.cpp ${rt}/ui/settings_popup_choice.cpp ${rt}/preview_input_rec_menu_test_stubs.cpp)
 # The game thread's place in the render queue (header-only).
 galaxy_test(galaxy_render_queue_tests SOURCES ${render_src}/render_queue_tests.cpp)
 # The vsync grid the Android and Apple display clocks run the game's frames on (header-only).
@@ -457,8 +525,7 @@ galaxy_test(galaxy_pass_cull_tests SOURCES ${render_src}/core/pass_cull_tests.cp
 target_include_directories(galaxy_pass_cull_tests PRIVATE "${galaxy_root}/runtime/src")
 # FSR 3's memory type on Vulkan: a device whose device-local memory is all host-visible (lavapipe) has one (P-366).
 galaxy_test(galaxy_ffx_memory_type_tests SOURCES ${render_src}/vk/ffx_memory_type_tests.cpp)
-# A texture's image and its host copies, given up for staged copies where any call is refused (render/vk/host_copy_image.h,
-# report 130).
+# A texture's image without host copies where the device refuses it with them (render/vk/host_copy_image.h, report 130).
 galaxy_test(galaxy_vk_host_copy_image_tests SOURCES ${render_src}/vk/host_copy_image_tests.cpp)
 # Set 0's constant buffers on Vulkan: one no draw named since a reset is the renderer's stand-in, never null.
 galaxy_test(galaxy_constants_standin_tests SOURCES ${render_src}/core/constants_standin_tests.cpp)

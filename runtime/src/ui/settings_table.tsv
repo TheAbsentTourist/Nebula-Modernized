@@ -87,6 +87,32 @@ hud_output_resolution	config	-	old	0|1	-	-	-	-	-	-	-	nothing	-
 hud_internal_resolution	config	-	old	0|1	-	-	-	-	-	-	-	nothing	-
 input_mode	runtime	input_mode	enum	auto|keyboard_mouse|controller|real_wiimote|phone|wiimote_motion	auto	Controls	InputMode	confirm	-	y	y	real_wiimote, wiimote_motion where a Wii Remote can connect; phone on Android	Input
 co_star	runtime	co_star	bool	0|1	0	Controls	CoStar	now	-	y	-	Windows' host and the SDL host (Linux, Android, macOS, iOS)	Co-Star
+orbit.enabled	runtime	orbit_camera.enabled	bool	0|1	1	Controls	Orbit	now	-	y	y	-	Orbit
+orbit.look_scale	runtime	orbit_camera.look_scale	float	0.05..4	0.4	Controls	OrbitLookScale	now	-	y	y	-	Orbit look speed
+orbit.pointer_gain	runtime	orbit_camera.pointer_gain	float	0..4	0.5	Controls	-	now	-	-	-	-	-
+orbit.invert_x	runtime	orbit_camera.invert_x	bool	0|1	0	Controls	OrbitInvertX	now	-	y	y	-	Orbit invert yaw
+orbit.invert_y	runtime	orbit_camera.invert_y	bool	0|1	0	Controls	OrbitInvertY	now	-	y	y	-	Orbit invert pitch
+orbit.collision	runtime	orbit_camera.collision	bool	0|1	1	Controls	OrbitCollision	now	-	y	y	-	Orbit spring-arm collision
+orbit.run_pitch_settle	runtime	orbit_camera.run_pitch_settle	bool	0|1	1	General	OrbitRunPitchSettle	now	-	y	y	-	Run pitch settle
+orbit.follow_assist	runtime	orbit_camera.follow_assist	enum	off|subtle|classic	classic	General	OrbitFollowAssist	now	-	y	y	-	Follow assist
+orbit.chase_mode	runtime	orbit_camera.chase_mode	bool	0|1	1	General	OrbitChaseMode	now	-	y	y	-	Chase mode
+orbit.zoom	runtime	orbit_camera.zoom	bool	0|1	1	General	OrbitZoom	now	-	y	y	-	Orbit zoom
+orbit.zoom_fov	runtime	orbit_camera.zoom_fov	bool	0|1	1	General	OrbitZoomFov	now	-	y	y	-	Orbit zoom FOV
+orbit.zoom_preset	runtime	orbit_camera.zoom_preset	integer	0|1|2	1	General	OrbitZoomPreset	now	-	y	y	-	Orbit zoom preset
+orbit.eased_recenter	runtime	orbit_camera.eased_recenter	bool	0|1	1	General	OrbitEasedRecenter	now	-	y	y	-	Orbit eased recenter
+orbit.fixed_takeover	runtime	orbit_camera.fixed_takeover	bool	0|1	1	General	OrbitFixedTakeover	now	-	y	y	-	Orbit fixed takeover
+steam.trackpad_touch_cursor	runtime	steam_controller.trackpad_touch_cursor	bool	0|1	1	Controls	SteamTrackpadCursor	now	-	y	y	Steam Controller selected	Right trackpad pointer; L1 and R1 fire Star Bits
+cutscene_upscale	runtime	modernized_cutscene.upscale	enum	off|shader|local	off	General	CutsceneUpscale	now	-	y	y	-	Cutscene upscale
+movement.hip_drop_jump	runtime	modernized_movement.hip_drop_jump	bool	0|1	1	General	MovementHipDropJump	now	-	y	y	-	Ground-pound jump boost
+movement.quick_turnaround	runtime	modernized_movement.quick_turnaround	bool	0|1	1	General	MovementQuickTurnaround	now	-	y	y	-	Quick turnaround
+movement.coyote_time	runtime	modernized_movement.coyote_time	bool	0|1	1	General	MovementCoyoteTime	now	-	y	y	-	Coyote time
+movement.jump_buffer	runtime	modernized_movement.jump_buffer	bool	0|1	1	General	MovementJumpBuffer	now	-	y	y	-	Jump buffer
+movement.faster_hip_drop	runtime	modernized_movement.faster_hip_drop	bool	0|1	1	General	MovementFasterHipDrop	now	-	y	y	-	Faster ground pound
+movement.snappier_movement	runtime	modernized_movement.snappier_movement	bool	0|1	1	General	MovementSnappier	now	-	y	y	-	Snappier movement
+movement.spin_circle	runtime	modernized_movement.spin_circle	bool	0|1	1	General	MovementSpinCircle	now	-	y	y	-	Circle movement to spin
+movement.star_bit_pickup_radius_percent	runtime	modernized_movement.star_bit_pickup_radius_percent	unsigned	50-300	150	General	MovementStarBitRadius	now	-	y	y	-	Star bit pickup radius
+save.skip_star_save_confirm	runtime	modernized_save.skip_star_save_confirm	bool	0|1	0	General	SaveSkipStarConfirm	now	-	y	y	-	Autosave after stars
+save.preserve_lives	runtime	modernized_save.preserve_lives	bool	0|1	0	General	SavePreserveLives	now	-	y	y	-	Preserve lives
 device_motion_with_controller	runtime	device_motion	enum	auto|1|0	auto	Controls	DeviceMotion	now	-	y	-	Android; a controller	Use device motion with controller
 phone_gyro_pointer	runtime	phone_gyro_pointer	bool	0|1	0	Controls	PhonePointer	now	-	y	-	Android playing by touch; a gyroscope	Gyro pointer
 phone_gyro_sensitivity	runtime	phone_gyro_sensitivity	float	0.200000003..5/0.100000001	1	Controls	PhoneGyroSensitivity	now	-	y	-	Android playing by touch; the gyro pointer on	Gyro sensitivity

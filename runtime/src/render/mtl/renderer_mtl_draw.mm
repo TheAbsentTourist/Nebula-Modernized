@@ -1271,6 +1271,7 @@ bool RendererMtl::begin_output_scene(bool resolve_msaa_only) {
     const RenderConfig cfg = get_render_config();
     // The 2D layer's size (hud_extent) in the output's place; a screenshot and Nebula's menus keep the output's own.
     const auto layer = [&](const FrameMap& full_size) {
+        if (!shot_output_.empty() || sharp_2d_requested()) return full_size;
         // A display's 2-D layer is at the display's own size (svc.display).
         if (!shot_output_.empty() || sharp_2d_requested() || display_ != nullptr) return full_size;
         const Extent made = hud_extent(cfg, {full_size.width, full_size.height},
@@ -1332,6 +1333,7 @@ bool RendererMtl::begin_output_scene(bool resolve_msaa_only) {
     const bool rectangle = *live_map_ != *live_extent_;
     const SceneExtents sizes{{target.width, target.height}, {live_map_->width, live_map_->height}};
     const bool full = temporal || rectangle || render_hud_at_output(cfg, {output.width, output.height}, sizes) || sharp_2d_requested() ||
+                      (!shot_output_.empty() && output != *live_map_);  // a screenshot's size (RendererD3D12)
                       ((!shot_output_.empty() || display_ != nullptr) && output != *live_map_);  // a screenshot's or a display's size
     if (!full || (!temporal && !rectangle && output == *live_map_)) {
         return false;

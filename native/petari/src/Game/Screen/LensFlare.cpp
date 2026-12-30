@@ -266,8 +266,28 @@ void LensFlareLine::controlAnim() {
     MR::setBrkFrame(this, (1.0f - mFlareStrength * mFadeLevel) * MR::getBrkCtrl(this)->getEnd());
 }
 
+namespace {
+    const f32 cLensFlareRingBaseScale = 0.135f;
+    const f32 cLensFlareUnitBaseScale = 1.0f;
+
+    f32 normalizeLensFlareDrawScale(f32 scale) {
+        return scale > 0.0f ? scale : 1.0f;
+    }
+
+    void applyLensFlareDrawScale(LensFlareDirector* pDirector) {
+        const f32 drawScale = ::normalizeLensFlareDrawScale(pDirector->mDrawScale);
+        pDirector->mRing->mScale.set(::cLensFlareRingBaseScale * drawScale, ::cLensFlareRingBaseScale * drawScale,
+                                    ::cLensFlareRingBaseScale * drawScale);
+        pDirector->mGlow->mScale.set(::cLensFlareUnitBaseScale * drawScale, ::cLensFlareUnitBaseScale * drawScale,
+                                     ::cLensFlareUnitBaseScale * drawScale);
+        pDirector->mLine->mScale.set(::cLensFlareUnitBaseScale * drawScale, ::cLensFlareUnitBaseScale * drawScale,
+                                     ::cLensFlareUnitBaseScale * drawScale);
+    }
+}  // namespace
+
 LensFlareDirector::LensFlareDirector()
     : NameObj("レンズフレア管理"), mRing(), mGlow(), mLine(), mBrightObjCount(), mSightObj(-1), mNowCenter(0.0f, 0.0f), mSightTargets(), mDepthKey(),
+      mWithoutKey(), mWithKey(), mViewSightTargets(), mViewSightObj(), mAreaOverride(-1), mDrawScale(1.0f) {
       mWithoutKey(), mWithKey(), mViewSightTargets(), mViewSightObj() {
     lumacore::setClass(this, lumacore::kClassId< LensFlareDirector >);
 }
@@ -301,6 +321,10 @@ void LensFlareDirector::pauseOff() {
 }
 
 s32 LensFlareDirector::checkArea() {
+    if (mAreaOverride >= 0) {
+        return mAreaOverride;
+    }
+
     s32 area = 0;
     AreaObj* pAreaObj = MR::getAreaObj("LensFlareArea", *MR::getPlayerPos());
 
@@ -340,6 +364,7 @@ void LensFlareDirector::controlFlare(s32 area, bool hasBrightObj) {
     mRing->update(area >> 1 & 1, hasBrightObj);
     mGlow->update(area >> 2 & 1, hasBrightObj);
     mLine->update(area >> 3 & 1, hasBrightObj);
+    ::applyLensFlareDrawScale(this);
 
     if (!hasBrightObj || area == 0) {
         return;
@@ -377,6 +402,7 @@ void LensFlareDirector::drawSightInto(GameTexture* const* pTargets, u32 slot) co
     SightDrawn& rSight = slot < cViews ? sViewSight[slot] : sSight;
     const s32 obj = slot < cViews ? mViewSightObj[slot] : mSightObj;
     const u32 frame = Frame::number();
+    const bool hasLast = rSight.mDrawn && rSight.mFrame + 1u == frame;
     // A display that draws every second step eases from the picture before as well.
     const bool hasLast = rSight.mDrawn && frame - rSight.mFrame <= (slot >= 4u && slot < cViews ? 2u : 1u) && frame != rSight.mFrame;
     const u32 target = hasLast ? 1u - rSight.mTarget : 0u;
@@ -583,6 +609,12 @@ namespace MR {
         }
 
         LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] == pBrightObj) {
+                return;
+            }
+        }
+
         if (pDirector->mBrightObjCount == static_cast< u32 >(pDirector->mBrightObjArray.size())) {
             pDirector->mBrightObjArray.grow();
         }
@@ -590,8 +622,74 @@ namespace MR {
         pDirector->mBrightObjArray[pDirector->mBrightObjCount++] = pBrightObj;
     }
 
+    void removeBrightObj(BrightObjBase* pBrightObj) {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        for (u32 i = 0; i < pDirector->mBrightObjCount; i++) {
+            if (pDirector->mBrightObjArray[i] != pBrightObj) {
+                continue;
+            }
+
+            const u32 last = pDirector->mBrightObjCount - 1u;
+            pDirector->mBrightObjArray[i] = pDirector->mBrightObjArray[last];
+            pDirector->mBrightObjArray[last] = nullptr;
+            pDirector->mBrightObjCount--;
+
+            if (pDirector->mSightObj == static_cast< s32 >(i)) {
+                pDirector->mSightObj = -1;
+            } else if (pDirector->mSightObj == static_cast< s32 >(last)) {
+                pDirector->mSightObj = static_cast< s32 >(i);
+            }
+            return;
+        }
+    }
+
+    void setLensFlareAreaOverride(s32 areaMask) {
+        if (areaMask < 0) {
+            return;
+        }
+
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            MR::createSceneObj(SceneObj_LensFlareDirector);
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = areaMask;
+    }
+
+    void clearLensFlareAreaOverride() {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        ::getLensFlareDirector()->mAreaOverride = -1;
+    }
+
+    void setLensFlareDrawScale(f32 scale) {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            MR::createSceneObj(SceneObj_LensFlareDirector);
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        pDirector->mDrawScale = ::normalizeLensFlareDrawScale(scale);
+        ::applyLensFlareDrawScale(pDirector);
+    }
+
+    void clearLensFlareDrawScale() {
+        if (!MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            return;
+        }
+
+        LensFlareDirector* pDirector = ::getLensFlareDirector();
+        pDirector->mDrawScale = 1.0f;
+        ::applyLensFlareDrawScale(pDirector);
+    }
+
     void drawLensFlareSight() {
         if (MR::isExistSceneObj(SceneObj_LensFlareDirector)) {
+            const s32 slot = luma::viewport::currentSlot();
             const s32 display = luma::display::current();
             const s32 slot = display >= 0 ? 4 + display : luma::viewport::currentSlot();
             if (slot >= 0) {

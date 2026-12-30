@@ -74,6 +74,7 @@ int check(Route route, bool say) {
                     const bool looks = screen == SettingsScreen::ModPage || settings || screen == SettingsScreen::ModLog;
                     const bool asks = screen == SettingsScreen::ModOffer || screen == SettingsScreen::ModInstall ||
                                       screen == SettingsScreen::ModCrash || screen == SettingsScreen::ModCommon ||
+                                      screen == SettingsScreen::ModConsent || screen == SettingsScreen::ModStack;
                                       screen == SettingsScreen::ModConsent || screen == SettingsScreen::ModStack ||
                                       screen == SettingsScreen::ModLink || screen == SettingsScreen::ModFetch;
                     const bool busy = screen == SettingsScreen::ModImporting || screen == SettingsScreen::SaveWriting;
@@ -160,6 +161,7 @@ int check_looks(bool say) {
     }
     if (!same(look(SettingsScreen::ModOffer).footer_word, "NO")) fail("an offer: NO", 1u);
     for (const SettingsScreen s : {SettingsScreen::ModInstall, SettingsScreen::ModCrash, SettingsScreen::ModCommon, SettingsScreen::ModConsent,
+                                   SettingsScreen::ModStack}) {
                                    SettingsScreen::ModStack, SettingsScreen::ModLink}) {
         if (look(s).footer != SettingsFooter::Back || !same(look(s).footer_word, "NOT NOW")) fail("a question: NOT NOW", static_cast<unsigned>(s));
     }

@@ -5,8 +5,9 @@ importer and the install root's Nebula.exe.
 
 .DESCRIPTION
 Builds nebula-import (crates/nebula-import) with Cargo and Setup and the install root's Nebula.exe (installer\native)
-with the MSVC compiler: Win32 programs with the static C runtime, no .NET. Every program carries the Nebula icon (the
-importer's too), its file details and, for the two windows programs, an application manifest. Setup embeds the files it
+with the MSVC compiler: Win32 programs with the static C runtime, no .NET. Every program carries an optional unbranded
+placeholder icon when installer\assets\app-placeholder.ico is present (the importer's too), its file details and, for
+the two windows programs, an application manifest. Setup embeds the files it
 installs as one zip (the PAYLOAD resource: app\ is a version folder as installed, start\Nebula.exe the install root's
 program) and the Setup rows of localization\NebulaText.tsv (the NEBULATEXT resource).
 
@@ -61,7 +62,7 @@ param(
     [switch]$NoMods,
     [string]$OutputDirectory = '',
     [string]$SetupName = '',
-    [string]$Repository = 'keepvaibin/nebula',
+    [string]$Repository = 'TheAbsentTourist/Nebula-Modernized',
     # Test builds only: Setup opens its first window off screen, saves it as setup-choose.bmp beside itself and exits.
     [switch]$UiSnapshots,
     [switch]$RequireClean,
@@ -110,10 +111,11 @@ function Wide([string]$Text) { return 'L"' + $Text.Replace('\', '\\').Replace('"
 # A resource script: the icon, the manifest (windows programs), a payload or text table, and the file details.
 function Write-Resources([string]$Name, [string]$Description, [string]$OriginalName, [bool]$Manifest, [string[]]$Extra = @()) {
     $rcPath = Join-Path $gen "$Name.rc"
-    $icon = (Join-Path $installer 'assets\nebula.ico').Replace('\', '\\')
+    $iconPath = Join-Path $installer 'assets\app-placeholder.ico'
+    $iconLine = if (Test-Path -LiteralPath $iconPath) { "1 ICON `"$($iconPath.Replace('\', '\\'))`"" } else { '' }
     $manifestLine = if ($Manifest) { "1 24 `"$((Join-Path $native 'app.manifest').Replace('\', '\\'))`"" } else { '' }
     [IO.File]::WriteAllText($rcPath, @"
-1 ICON "$icon"
+$iconLine
 $manifestLine
 $($Extra -join "`r`n")
 1 VERSIONINFO
@@ -150,6 +152,12 @@ END
     return $res
 }
 
+# nebula-import with the C runtime linked in (Setup runs it on PCs without the Visual C++ runtime) and its file
+# details: the program (Setup's import and cook) and the library (the game cooks mods' files with it).
+$importerFiles = 'nebula-import.exe', 'nebula_import.dll'
+function Build-Importer([string]$To) {
+    $importRes = Write-Resources 'nebula-import' 'Nebula game importer' 'nebula-import.exe' $false
+    $cookRes = Write-Resources 'nebula_import' 'Nebula game importer library' 'nebula_import.dll' $false @() 2
 # nebula-import with the C runtime linked in (Setup runs it on PCs without the Visual C++ runtime): the program (Setup's
 # import and cook) and the library (the game cooks mods' files with it). Its build.rs gives both their file details.
 $importerFiles = 'nebula-import.exe', 'nebula_import.dll'
@@ -166,6 +174,9 @@ function Build-Importer([string]$To) {
         $flags = @('-Ctarget-feature=+crt-static') + (@(@($cargoHome, 'cargo'), @($rustupHome, 'rustup'), @($repo, 'nebula')) |
             ForEach-Object { "--remap-path-prefix=$($_[0])=$($_[1])" })
         $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
+        & $cargo rustc --profile dist --locked -p nebula-import --bin nebula-import -- "-Clink-arg=$importRes"
+        if ($LASTEXITCODE -ne 0) { throw "cargo failed with exit code $LASTEXITCODE" }
+        & $cargo rustc --profile dist --locked -p nebula-import --lib -- "-Clink-arg=$cookRes"
         & $cargo build --profile dist --locked -p nebula-import --bin nebula-import
         if ($LASTEXITCODE -ne 0) { throw "cargo failed with exit code $LASTEXITCODE" }
         & $cargo build --profile dist --locked -p nebula-import --lib

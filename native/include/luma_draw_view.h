@@ -41,12 +41,14 @@ extern "C" {
 
 #define LUMA_DRAW_VIEW_NAME "draw.view"
 #define LUMA_DRAW_VIEW_MAJOR 1u
+#define LUMA_DRAW_VIEW_MINOR 4u
 #define LUMA_DRAW_VIEW_MINOR 5u
 
 /* Views one mod has at once, and all mods together. */
 #define LUMA_DRAW_VIEWS_MOST 4u /* 2 before 1.4 */
 #define LUMA_DRAW_VIEWS_ALL_MOST 8u
 /* A view's texture: at most this wide and high (pixels). */
+#define LUMA_DRAW_VIEW_SIDE_MOST 2048u /* 1024 before 1.4 */
 /* Every renderer of the game's makes a picture this large. */
 #define LUMA_DRAW_VIEW_SIDE_MOST 4096u /* 1024 before 1.4, 2048 before 1.5 */
 /* The farthest main_rig moves the eye along its look (LumaDrawViewLook.ahead), game units. */

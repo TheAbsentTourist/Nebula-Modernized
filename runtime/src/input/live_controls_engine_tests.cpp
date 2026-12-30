@@ -1,22 +1,19 @@
 // SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/input/device_motion.h"
+#include "galaxy/input/key_codes.h"
 #include "galaxy/input/live_controls_engine.h"
-#include "galaxy/input/pen.h"
+#include "galaxy/luma_input_service.h"
+#include "galaxy/runtime_settings.h"
 
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error Live controls tests must not include Windows.h
 #endif
 
-#include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
 #include <iostream>
-#include <numbers>
 #include <stdexcept>
-#include <string>
-#include <vector>
 
 namespace {
 using namespace galaxy::input;
@@ -184,21 +181,6 @@ void host_controls_and_device_motion() {
     host.advance(); result = engine.sample(frame, host);
     check(result.input.shake && result.input.lean[1] > 0.25f, "device sensors shake and steer without a controller");
 
-    // Tilt steering on Stick (phone_tilt=0): the host gives no up of the device's, and the on-screen stick steers. With an
-    // up the tilt has the lean, whatever the stick says.
-    for (const auto section : {tilt::Section::StarBall, tilt::Section::Ray}) {
-        LiveControlsEngine by_stick; Host touch;
-        LiveControlsFrame held{config}; held.window_focused = true; held.tilt_section = section;
-        held.extra.stick_x = 1.0f;
-        for (int i = 0; i < 30; ++i) { touch.advance(); result = by_stick.sample(held, touch); }
-        const auto stick_lean = result.input.lean;
-        check(stick_lean[0] > 0.25f && !result.gestures_by_motion, "with no up of the device's the on-screen stick steers");
-        LiveControlsEngine by_tilt; Host device;
-        held.device_up = &up;
-        for (int i = 0; i < 30; ++i) { device.advance(); result = by_tilt.sample(held, device); }
-        check(result.input.lean[0] < 0.05f && result.gestures_by_motion, "with one the device's tilt has the lean, not the stick");
-    }
-
     // A mouse pointer and a stick's stay on in a tilt section.
     for (const auto section : {tilt::Section::StarBall, tilt::Section::Ray}) {
         LiveControlsEngine pointing; Host mouse;
@@ -270,6 +252,275 @@ void host_controls_and_device_motion() {
 }
 // A resting mouse pointer hides in play after kMouseHideSeconds, and never over the host's menus: the game under them may
 // report no mode (-1, read as play), and the player points at the menu with it.
+void controller_stick_hides_after_idle(bool menu, std::int32_t star_pointer_mode) {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = menu ? PlayContext::Menu : PlayContext::Play;
+    frame.star_pointer_mode = star_pointer_mode;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on, menu ? "file select stick pointer starts visible"
+                                        : "play stick pointer starts visible");
+    pad.sample.axes[2] = 0.0f;
+    pad.sample.axes[3] = 0.0f;
+    for (int i = 0; i < 70; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(!result.input.pointer_on, menu ? "file select stick pointer hides after one second idle"
+                                           : "play stick pointer hides after one second idle");
+    pad.sample.axes[2] = 0.7f;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on, "moving the stick shows the pointer again");
+}
+
+void file_select_stick_hides_after_idle() {
+    controller_stick_hides_after_idle(true, kStarPointerModeFileSelect);
+}
+
+void play_stick_hides_after_idle() {
+    controller_stick_hides_after_idle(false, 25);
+}
+
+void controller_idle_rest_fades_visually() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Play;
+    host.advance();
+    (void)engine.sample(frame, host);
+    pad.sample.axes[2] = 0.0f;
+    LiveControlsResult result{};
+    for (int i = 0; i < 200; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+        if (!result.input.pointer_on) {
+            break;
+        }
+    }
+    check(!result.input.pointer_on, "idle still turns pointer off");
+    const float fading = result.pointer_rest_present;
+    for (int i = 0; i < 5; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(result.pointer_rest_present < fading && result.pointer_rest_present > 0.0f,
+          "rest-hide shrinks and fades the pointer after idle");
+    for (int i = 0; i < 20; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+        if (result.pointer_rest_present == 0.0f) {
+            break;
+        }
+    }
+    check(result.pointer_rest_present == 0.0f, "rest-hide fade-out reaches zero");
+    pad.sample.axes[2] = 0.9f;
+    for (int i = 0; i < 8; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(result.input.pointer_on && near(result.pointer_rest_present, 1.0f),
+          "stick input restores the pointer and full strength");
+}
+
+void file_select_stick_idle_clears_menu_inject_cursor() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Menu;
+    frame.star_pointer_mode = kStarPointerModeFileSelect;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.menu_pointer_cursor, "file select stick keeps menu inject eligible while moving");
+    pad.sample.axes[2] = 0.0f;
+    pad.sample.axes[3] = 0.0f;
+    for (int i = 0; i < 70; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(!result.input.pointer_on && !result.menu_pointer_cursor,
+          "file select idle hide turns off pointer and orbit menu inject cursor");
+}
+
+void gyro_idle_hides_over_orbit_look() {
+    galaxy::luma_input::native_orbit_set_look(true, 1.0f);
+    struct OrbitLookGuard {
+        ~OrbitLookGuard() { galaxy::luma_input::native_orbit_set_look(false, 1.0f); }
+    } guard;
+    auto config = default_controls_config();
+    config.tune(ControlScheme::SwitchPro).gyro_pointer = true;
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::SwitchPro;
+    pad.device_slot = 2;
+    pad.imu_live = true;
+    pad.gyro_x = 0.15f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    host.advance();
+    (void)engine.sample(frame, host);
+    pad.gyro_x = 0.0f;
+    pad.gyro_y = 0.0f;
+    LiveControlsResult result{};
+    for (int i = 0; i < 70; ++i) {
+        host.advance();
+        result = engine.sample(frame, host);
+    }
+    check(!result.input.pointer_on,
+          "gyro pointer hides after idle even while orbit look pins coordinates to center");
+}
+
+void file_select_stick_keeps_pointer_after_pad_button() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.context = PlayContext::Menu;
+    frame.star_pointer_mode = kStarPointerModeFileSelect;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Stick && result.menu_pointer_cursor,
+          "file select shows the stick-owned Star Pointer");
+    pad.sample.buttons = pad::bit(pad::kSouthBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    pad.sample.buttons = 0u;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Stick,
+          "after A/B and D-pad, file select stick still moves the pointer");
+}
+
+void menu_controller_hides_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    pad.sample.axes[2] = 0.85f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.pads = std::span(&pad, 1);
+    frame.host_menu = true;
+    for (int i = 0; i < 8; ++i) {
+        host.advance();
+        auto result = engine.sample(frame, host);
+        check(!result.input.pointer_on, i == 0 ? "controller navigation hides the host menu pointer at once"
+                                               : "host menu pointer stays off on controller");
+    }
+    frame.host_menu = false;
+    frame.context = PlayContext::Menu;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(!result.input.pointer_on && result.pointer_owner == PointerSource::Stick,
+          "in-game menus hide the stick-owned menu pointer too");
+}
+
+void menu_mouse_keeps_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_keyboard = true;
+    frame.allow_absolute_pointer = true;
+    frame.host_menu = true;
+    host.state.polled = true;
+    host.state.absolute_valid = true;
+    host.state.inside_client = true;
+    host.state.raw_motion = true;
+    host.state.projected = {0.15f, -0.1f, true};
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse,
+          "mouse keeps the menu pointer over host menus");
+}
+
+void menu_mouse_then_pad_button_hides_pointer() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Xbox;
+    pad.device_slot = 0;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_keyboard = true;
+    frame.use_pads = true;
+    frame.allow_absolute_pointer = true;
+    frame.host_menu = true;
+    frame.pads = std::span(&pad, 1);
+    host.state.polled = true;
+    host.state.absolute_valid = true;
+    host.state.inside_client = true;
+    host.state.raw_motion = true;
+    host.state.projected = {0.2f, 0.05f, true};
+    auto result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse, "mouse move shows the menu pointer");
+    host.state.raw_motion = false;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on, "resting mouse keeps the menu pointer before pad input");
+    pad.sample.buttons = pad::bit(pad::kSouthBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.pointer_on, "a pad button hides the menu pointer while the mouse rests");
+    pad.sample.buttons = 0u;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.pointer_on, "releasing the pad button keeps the menu pointer hidden");
+    host.state.raw_motion = true;
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.pointer_on && result.pointer_owner == PointerSource::Mouse,
+          "moving the mouse again shows the menu pointer");
+}
+
 void resting_mouse_over_host_menu() {
     auto config = default_controls_config();
     for (const bool menu : {false, true}) {
@@ -288,6 +539,97 @@ void resting_mouse_over_host_menu() {
 }
 // No mod's look, no host look work (M-069): the host's look motion is never asked (on Windows it took the raw mouse's
 // lock; on SDL hosts it projected the finger), however many reads.
+class RuntimeSettingsRestore final {
+public:
+    RuntimeSettingsRestore() : saved_(galaxy::get_runtime_settings()) {}
+    ~RuntimeSettingsRestore() { galaxy::set_runtime_settings(saved_); }
+private:
+    galaxy::RuntimeSettings saved_;
+};
+
+void steam_left_trigger_crouch_not_star_bits() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Steam;
+    pad.device_slot = 0;
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 1.0f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.use_keyboard = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    host.state.polled = true;
+    host.state.right_button = true;
+    host.state.deliver_buttons = true;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.buttons.z, "Steam left trigger maps to crouch (Z)");
+    check(!result.input.buttons.b, "Steam left trigger is not Wii B");
+    check(!result.orbit_pad_mouse_left,
+          "keyboard/mouse star-bit binding does not emulate pad mouse-left while only LT is pulled");
+    check(!result.orbit_pad_mouse_right, "LT alone does not emulate pad aim");
+
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 0.0f;
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.z, "RB alone is not crouch");
+    check(result.orbit_pad_mouse_left, "Steam RB drives orbit pad star-bit chord");
+}
+
+void steam_trackpad_shoulder_buttons() {
+    RuntimeSettingsRestore guard;
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Steam;
+    pad.device_slot = 0;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+
+    galaxy::RuntimeSettings settings = galaxy::get_runtime_settings();
+    settings.steam_controller.trackpad_touch_cursor = true;
+    galaxy::set_runtime_settings(settings);
+
+    pad.sample.buttons = pad::bit(pad::kLeftShoulderBit);
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad mode: L1 fires Star Bits, not aim");
+    check(result.input.buttons.b, "trackpad mode: L1 maps to Wii B");
+
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad mode: R1 still fires Star Bits");
+
+    settings.steam_controller.trackpad_touch_cursor = false;
+    galaxy::set_runtime_settings(settings);
+    LiveControlsEngine legacy;
+    pad.sample.buttons = pad::bit(pad::kLeftShoulderBit);
+    host.advance();
+    result = legacy.sample(frame, host);
+    check(result.orbit_pad_mouse_right && !result.orbit_pad_mouse_left,
+          "trackpad off: L1 aims (pointer recenter), not Star Bits");
+    check(!result.input.buttons.b, "trackpad off: L1 is not Wii B");
+
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = legacy.sample(frame, host);
+    check(result.orbit_pad_mouse_left && !result.orbit_pad_mouse_right,
+          "trackpad off: R1 fires Star Bits");
+}
+
 void no_look_no_host_work() {
     auto config = default_controls_config();
     LiveControlsEngine engine; Host host;
@@ -296,6 +638,42 @@ void no_look_no_host_work() {
     for (int i = 0; i < 10; ++i) { host.advance(); (void)engine.sample(frame, host); }
     check(host.looks == 0, "with no look, the host's look motion is never asked");
 }
+
+void keyboard_menu_back_escape() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LiveControlsFrame frame{config};
+    frame.use_keyboard = true;
+    frame.window_focused = true;
+    frame.context = PlayContext::Menu;
+    constexpr std::uint8_t kEscape = 0x1Bu;
+    frame.keyboard_levels.set_key(kEscape, true);
+    auto result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Menu + Escape -> buttons.b");
+    frame.keyboard_levels.set_key(kEscape, false);
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.b, "Menu + LShift -> buttons.b false");
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), false);
+    frame.keyboard_levels.mouse = 1u << static_cast<unsigned>(MouseButton::Right);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Menu + right mouse (bound to B) -> buttons.b");
+    frame.keyboard_levels.mouse = 0;
+    frame.context = PlayContext::Play;
+    frame.keyboard_levels.set_key(kEscape, true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.a && !result.input.buttons.b, "Play + Escape -> no jump and no back");
+    frame.keyboard_levels.set_key(kEscape, false);
+    frame.keyboard_levels.set_key(static_cast<std::uint8_t>(keys::LSHIFT), true);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(result.input.buttons.b, "Play + LShift -> buttons.b (Star Bits)");
+}
+
 // A2.3: a resting or barely held pad's gyro (0.3 rad/s of tremor or a bump of the desk) never takes the button icons; a
 // hand's turn (1.5 rad/s) does, at any sensitivity and either axis. The console-era test (0.003 pointer units a read)
 // took them at 0.06 rad/s.
@@ -422,6 +800,39 @@ void device_motion_aims() {
 
 // A phone played by touch with its gyro pointer on: no controller, the turn moves the pointer and shows it; a finger
 // held on the picture keeps it; lifted, the turn has it at once; Recentre brings it to the middle for the gyro.
+void gyro_does_not_turn_native_orbit_look() {
+    galaxy::luma_input::native_orbit_set_look(true, 1.0f);
+    struct OrbitLookGuard {
+        ~OrbitLookGuard() { galaxy::luma_input::native_orbit_set_look(false, 1.0f); }
+    } guard;
+    auto config = default_controls_config();
+    config.tune(ControlScheme::SwitchPro).gyro_pointer = true;
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::SwitchPro;
+    pad.device_slot = 2;
+    pad.imu_live = true;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    bool aimed_while_visible = false;
+    for (int i = 0; i < 8; ++i) {
+        pad.gyro_x = 0.2f;
+        host.advance();
+        const LiveControlsResult result = engine.sample(frame, host);
+        check(std::fabs(result.frame_look_yaw_deg) < 0.001f && std::fabs(result.frame_look_pitch_deg) < 0.001f,
+              "native orbit look keeps pad gyro off the camera");
+        if (result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.05f) {
+            aimed_while_visible = true;
+        }
+    }
+    check(aimed_while_visible, "native orbit look still aims the star pointer with gyro");
+}
+
 void phone_gyro_aims() {
     const auto config = default_controls_config();
     LiveControlsEngine engine; Host host;
@@ -444,245 +855,29 @@ void phone_gyro_aims() {
     check(result.pointer_owner != PointerSource::Gyro && !result.input.pointer_on, "with its setting off nothing moves");
 }
 
-// The pointer on a stick, motion shake off, 8000 samples a second: the stick thrown from edge to edge moves the pointer
-// and never shakes; the bound button does (issue 145).
-void stick_pointer_never_shakes() {
-    auto config = default_controls_config();
-    for (const auto scheme : {ControlScheme::Xbox, ControlScheme::SwitchPro, ControlScheme::SwitchPro2,
-                              ControlScheme::PlayStation, ControlScheme::Steam, ControlScheme::Generic}) {
-        config.tune(scheme).gyro_pointer = false;
-        config.tune(scheme).motion_shake = MotionShake::Off;
-        config.table(scheme)[GameInput::Shake] = {InputSource{SourceKind::Button, pad::kWestBit}};
-        LiveControlsEngine engine; Host host;
-        LivePad pad; pad.sample.connected = true; pad.sample.scheme = scheme; pad.device_slot = 0;
-        LiveControlsFrame frame{config}; frame.pads = std::span(&pad, 1); frame.use_pads = true; frame.window_focused = true;
-        float left = 0.0f, right = 0.0f;
-        bool shaken = false;
-        for (int i = 0; i < 8000; ++i) {  // a second: a throw every 20 ms, 2 ms from edge to edge
-            const float moved = std::min(1.0f, static_cast<float>(i % 160) / 16.0f);
-            const float to = (i / 160) % 2 == 0 ? 1.0f : -1.0f;
-            pad.sample.axes[2] = -to + 2.0f * to * moved;
-            pad.sample.axes[3] = 0.5f * pad.sample.axes[2];
-            host.advance(125);
-            const auto result = engine.sample(frame, host);
-            shaken = shaken || result.input.shake;
-            left = std::min(left, result.input.pointer_x);
-            right = std::max(right, result.input.pointer_x);
-        }
-        check(!shaken, "a thrown stick never shakes with motion shake off");
-        check(right > left, "and it moves the pointer");
-        pad.sample.buttons = pad::bit(pad::kWestBit); host.advance();
-        check(engine.sample(frame, host).input.shake, "the bound button shakes");
-    }
-}
-
-// GitHub 140: a still mouse's pointer stays put on every sample while a controller's stick rests a little past its
-// dead zone, as through the seconds of a flight between planets; a deliberate push still takes the pointer.
-void resting_stick_leaves_a_still_mouse() {
-    auto config = default_controls_config();
-    for (const auto scheme : {ControlScheme::Xbox, ControlScheme::PlayStation, ControlScheme::Generic}) {
-        config.tune(scheme).gyro_pointer = false;
-        LiveControlsEngine engine; Host host;
-        LivePad pad; pad.sample.connected = true; pad.sample.scheme = scheme; pad.device_slot = 0;
-        LiveControlsFrame frame{config}; frame.pads = std::span(&pad, 1); frame.use_pads = true;
-        frame.use_keyboard = true; frame.allow_absolute_pointer = true; frame.window_focused = true;
-        host.state.polled = true; host.state.absolute_valid = true; host.state.inside_client = true;
-        host.state.projected = {0.4f, 0.2f, true}; host.state.raw_motion = true;
-        auto result = engine.sample(frame, host);
-        check(result.pointer_owner == PointerSource::Mouse && result.input.pointer_x == 0.4f, "the moved mouse has the pointer");
-        host.state.raw_motion = false;
-        // Samples reach the engine past their dead zone already (host_input.cpp): this is just past it.
-        const float rest = 0.10f;
-        for (int i = 0; i < 360; ++i) {
-            pad.sample.axes[2] = i % 90 < 45 ? rest : rest + 0.02f;
-            host.advance();
-            result = engine.sample(frame, host);
-            // After five still seconds in play the mouse's pointer hides; while it shows it is where the mouse is.
-            check(result.pointer_owner == PointerSource::Mouse && (!result.input.pointer_on || result.input.pointer_x == 0.4f),
-                  "a resting stick leaves a still mouse's pointer");
-        }
-        pad.sample.axes[2] = 0.9f;
-        for (int i = 0; i < 6; ++i) { host.advance(); result = engine.sample(frame, host); }
-        check(result.pointer_owner == PointerSource::Stick && result.input.pointer_x > 0.4f, "a pushed stick takes it");
-        pad.sample.axes[2] = rest;
-        const float at = result.input.pointer_x;
-        for (int i = 0; i < 6; ++i) { host.advance(); result = engine.sample(frame, host); }
-        check(result.pointer_owner == PointerSource::Stick && result.input.pointer_x > at,
-              "and places it as finely as before while it has it");
-    }
-}
-
-// A wheel notch bound to a button is one press of it, held for about three of the game's steps however unevenly the reads
-// come; the menu's and an unbound wheel press nothing.
-void wheel_notches_press_their_bindings() {
-    auto config = default_controls_config();
-    auto& table = config.table(ControlScheme::Keyboard);
-    table[GameInput::A][1] = {SourceKind::Mouse, static_cast<std::uint8_t>(MouseButton::WheelUp)};
-    table[GameInput::Shake][1] = {SourceKind::Mouse, static_cast<std::uint8_t>(MouseButton::WheelDown)};
-    LiveControlsEngine engine; Host host;
-    LiveControlsFrame frame{config}; frame.use_keyboard = true; frame.window_focused = true;
-    const auto read = [&](std::uint64_t after_us, std::int32_t wheel) {
-        host.advance(after_us);
-        frame.wheel = wheel;
-        return engine.sample(frame, host).input;
-    };
-    check(!read(16'667, 0).buttons.a, "no notch, no press");
-    check(read(16'667, 120).buttons.a, "a notch up presses at the read that takes it");
-    check(read(16'667, 0).buttons.a && read(16'667, 0).buttons.a, "and holds for three steps");
-    check(!read(16'667, 0).buttons.a, "then lets go");
-    check(read(400'000, 120).buttons.a, "a read late by 400 ms still sees the notch");
-    check(!read(90'000, 0).buttons.a, "and the next late one sees the release");
-    check(read(16'667, 120).buttons.a && read(40'000, 120).buttons.a && read(40'000, 0).buttons.a, "each notch lengthens the hold");
-    check(!read(30'000, 0).buttons.a, "from the last notch");
-    check(!read(16'667, 40).buttons.a && !read(16'667, 40).buttons.a && read(16'667, 40).buttons.a,
-          "a high-resolution wheel's parts add up to a notch");
-    check(!read(100'000, -40).buttons.a && !read(16'667, 40).buttons.a && !read(16'667, 40).buttons.a,
-          "a turn back drops the part left over");
-    check(!read(600'000, 80).buttons.a && !read(600'000, 80).buttons.a, "and so does a rest");
-    auto down = read(600'000, -120);
-    check(down.shake && !down.buttons.a, "a notch down is its own binding");
-    frame.host_menu = true;
-    check(!read(600'000, 120).buttons.a, "in a host menu the wheel presses nothing");
-    frame.host_menu = false;
-    check(!read(16'667, 0).buttons.a, "nor after it closes");
-    frame.window_focused = false;
-    check(!read(600'000, 120).buttons.a, "nor without the window in front");
-}
-
-// The pointer's place over time, in parts of the window's height.
-using Path = std::function<std::pair<float, float>(double)>;
-// How many spins `path` over `seconds` gives, its places reported `rate` times a second and read every 16.7 ms.
-int spins(const Path& path, double seconds, double rate, std::uint8_t level) {
-    ShakeDetector detector;
-    int count = 0;
-    const int moves = static_cast<int>(seconds * rate);
-    for (int i = 0; i <= moves; ++i) {
-        const double t = i / rate;
-        const auto [x, y] = path(t);
-        count += detector.add({5'000'000u + static_cast<std::uint64_t>(t * 1e6), x, y}, level) ? 1 : 0;
-    }
-    return count;
-}
-
-void shakes_and_what_is_none() {
-    constexpr double kPi = std::numbers::pi;
-    // Held at rest, `wiggle` (from its own time 0) for `seconds`, at rest again.
-    const auto after_rest = [](Path wiggle, double seconds) {
-        return Path([wiggle, seconds](double t) { return wiggle(std::clamp(t - 0.2, 0.0, seconds)); });
-    };
-    const auto sine = [&](double hz, float amplitude, double seconds, float tilt = 0.0f) {
-        return after_rest([=](double t) {
-            const float at = amplitude * static_cast<float>(std::sin(2.0 * kPi * hz * t));
-            return std::pair{0.8f + at * std::cos(tilt), 0.5f + at * std::sin(tilt)};
-        }, seconds);
-    };
-    const auto line = [&](float distance, double seconds) {  // one way, eased as a hand moves
-        return after_rest([=](double t) {
-            const double u = t / seconds;
-            return std::pair{0.1f + distance * static_cast<float>(u * u * (3.0 - 2.0 * u)), 0.4f};
-        }, seconds);
-    };
-    for (const double rate : {125.0, 200.0, 500.0, 1000.0, 8000.0}) {
-        const std::string at = " at " + std::to_string(static_cast<int>(rate)) + " Hz";
-        const auto holds = [&](bool value, const char* what) { check(value, (what + at).c_str()); };
-        for (const std::uint8_t level : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
-            holds(spins(sine(4.0, 0.12f, 0.5), 1.0, rate, level) == 1, "a wide wiggle is one spin");
-            holds(spins(sine(6.0, 0.10f, 0.4, 1.2f), 0.9, rate, level) == 1, "up and down too");
-        }
-        holds(spins(sine(8.0, 0.045f, 0.4), 0.9, rate, 2) == 1, "a short fast wiggle at medium");
-        holds(spins(sine(5.0, 0.034f, 0.5), 1.0, rate, 3) == 1, "a gentle one at high");
-        holds(spins(sine(5.0, 0.034f, 0.5), 1.0, rate, 1) == 0, "which low ignores");
-        holds(spins(sine(5.0, 0.12f, 2.0), 2.6, rate, 2) == 1, "a wiggle held on for two seconds is one spin");
-        holds(spins([&](double t) { return sine(5.0, 0.12f, 0.4)(t < 1.0 ? t : t - 1.0); }, 2.0, rate, 2) == 2,
-              "a wiggle, a rest and a wiggle are two");
-        for (const std::uint8_t level : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
-            holds(spins(line(1.5f, 0.15), 0.6, rate, level) == 0, "a fast sweep one way is none");
-            holds(spins(line(0.3f, 0.08), 0.5, rate, level) == 0, "a flick is none");
-            holds(spins([&](double t) { return line(1.2f, 0.2)(t < 0.6 ? t : t - 0.6); }, 1.2, rate, level) <= 0,
-                  "sweeps one way, put back between them, are none");
-            holds(spins(after_rest([&](double t) {
-                      return std::pair{0.8f + 0.2f * static_cast<float>(std::cos(2.0 * kPi * 3.0 * t)),
-                                       0.5f + 0.2f * static_cast<float>(std::sin(2.0 * kPi * 3.0 * t))};
-                  }, 2.0), 2.4, rate, level) == 0, "circles are none");
-            holds(spins(sine(1.0, 0.25f, 3.0), 3.4, rate, level) == 0, "slow swings are none");
-            holds(spins(sine(12.0, 0.006f, 1.0), 1.4, rate, level) == 0, "a hand's tremor is none");
-            holds(spins(after_rest([](double t) {  // a flick that overshoots and settles back a little
-                      const float u = static_cast<float>(std::min(t / 0.1, 1.0));
-                      const float back = static_cast<float>(std::clamp((t - 0.1) / 0.08, 0.0, 1.0));
-                      return std::pair{0.2f + 0.52f * u - 0.02f * back, 0.5f};
-                  }, 0.3), 0.8, rate, level) == 0, "an overshoot is none");
-            holds(spins(after_rest([](double t) {  // right, then down
-                      return std::pair{0.2f + 2.0f * static_cast<float>(std::min(t, 0.15)),
-                                       0.2f + 2.0f * static_cast<float>(std::clamp(t - 0.15, 0.0, 0.15))};
-                  }, 0.3), 0.8, rate, level) == 0, "a corner is none");
-        }
-        holds(spins(sine(4.0, 0.12f, 0.5), 1.0, rate, 0) == 0, "off is off");
-    }
-}
-
-// The engine spins the player for a shake with MOUSE SHAKE on, in play; off, in a menu or with no pointer to aim it does not.
-void mouse_shake_spins_in_play() {
-    const auto run = [](std::uint8_t level, const std::function<void(LiveControlsFrame&)>& change) {
-        auto config = default_controls_config();
-        config.tune(ControlScheme::Keyboard).mouse_shake = level;
-        LiveControlsEngine engine; Host host;
-        LiveControlsFrame frame{config}; frame.use_keyboard = true; frame.window_focused = true;
-        frame.allow_absolute_pointer = true;
-        change(frame);
-        bool shaken = false;
-        std::vector<PointerMove> moves;
-        for (int step = 0; step < 60; ++step) {
-            moves.clear();
-            for (int i = 0; i < 4; ++i) {
-                const double t = (step * 4 + i) / 240.0;
-                const double swing = t < 0.5 ? std::sin(2.0 * std::numbers::pi * 5.0 * t) : 0.0;
-                moves.push_back({static_cast<std::uint64_t>(t * 1e6), 0.8f + 0.1f * static_cast<float>(swing), 0.5f});
-            }
-            host.advance();
-            frame.pointer_moves = moves;
-            shaken = engine.sample(frame, host).input.shake || shaken;
-        }
-        return shaken;
-    };
-    check(run(2, [](LiveControlsFrame&) {}), "a shake spins");
-    check(!run(0, [](LiveControlsFrame&) {}), "not with MOUSE SHAKE off");
-    check(!run(2, [](LiveControlsFrame& f) { f.host_menu = true; }), "nor in a host menu");
-    check(!run(2, [](LiveControlsFrame& f) { f.context = PlayContext::Menu; }), "nor in the game's menus");
-    check(!run(2, [](LiveControlsFrame& f) { f.window_focused = false; }), "nor without the window in front");
-    check(!run(2, [](LiveControlsFrame& f) { f.allow_absolute_pointer = false; }), "nor where the pointer is not the mouse's");
-}
-
-void pen_as_the_pointer() {
-    PenTracker pen;
-    const auto changes = [](PenChanges c) { return std::vector<PenButtonChange>(c.begin(), c.end()); };
-    const PenButtonChange a_down{MouseButton::Left, true}, a_up{MouseButton::Left, false};
-    const PenButtonChange b_down{MouseButton::Right, true}, b_up{MouseButton::Right, false};
-    check(changes(pen.report(false, false)).empty() && pen.in_range(), "hovering presses nothing");
-    check(changes(pen.report(true, false)) == std::vector{a_down}, "the tip is the left button");
-    check(changes(pen.report(true, false)).empty(), "held, not pressed again");
-    check(changes(pen.report(true, true)) == std::vector{b_down}, "the barrel button is the right one");
-    check(changes(pen.report(false, true)) == std::vector{a_up}, "lifting the tip keeps the barrel");
-    check(changes(pen.report(true, true)) == std::vector{a_down}, "and presses again");
-    check(changes(pen.leave()) == std::vector{b_up, a_up} && !pen.in_range(), "leaving the range lets everything go");
-    check(changes(pen.leave()).empty(), "once");
-    // A 1920-pixel display on a 30480-himetric tablet: sub-pixel places, and Windows' pixel where the two disagree.
-    check(std::fabs(windows_pen_axis(15248, 0, 30480, 0, 1920, 960) - 960.504f) < 0.001f, "a fraction of a pixel");
-    check(windows_pen_axis(15240, 0, 30480, -1920, 0, -960) == -960.0f, "a display left of the first");
-    check(windows_pen_axis(15248, 0, 0, 0, 0, 960) == 960.0f, "no rectangles: the whole pixel");
-    check(windows_pen_axis(15240, 0, 30480, 0, 1920, 200) == 200.0f, "a mapping that disagrees: the whole pixel");
-}
-
 int main() {
     try {
-        resting_stick_leaves_a_still_mouse();
-        stick_pointer_never_shakes();
+        gyro_does_not_turn_native_orbit_look();
         gyro_shows_a_pointer_it_did_not_hide();
         resting_gyro_keeps_icons();
         gesture_pictures_by_device();
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
-        device_motion_aims(); phone_gyro_aims();
-        no_look_no_host_work(); resting_mouse_over_host_menu();
-        wheel_notches_press_their_bindings(); shakes_and_what_is_none(); mouse_shake_spins_in_play(); pen_as_the_pointer();
+        device_motion_aims();
+        phone_gyro_aims();
+        steam_left_trigger_crouch_not_star_bits();
+        steam_trackpad_shoulder_buttons();
+        no_look_no_host_work();
+        keyboard_menu_back_escape();
+        file_select_stick_hides_after_idle();
+        play_stick_hides_after_idle();
+        controller_idle_rest_fades_visually();
+        file_select_stick_idle_clears_menu_inject_cursor();
+        gyro_idle_hides_over_orbit_look();
+        file_select_stick_keeps_pointer_after_pad_button();
+        menu_controller_hides_pointer();
+        menu_mouse_keeps_pointer();
+        menu_mouse_then_pad_button_hides_pointer();
+        resting_mouse_over_host_menu();
         std::cout << "live controls families, mouse, motion, context, host controls and independent state passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

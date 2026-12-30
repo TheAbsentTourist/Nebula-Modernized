@@ -64,6 +64,10 @@ private:
     bool in_screen_ = false;
     bool pointer_passed_ = false;
     bool have_report_ = false;  // a report since the last reset: the tilt eases toward it
+    // Reports since the last frame's read. A frame with none keeps the pointer as it was: reports that arrive in bunches
+    // (Bluetooth on Linux) leave some frames without one, which is not the camera losing the bar.
+    int fresh_reports_ = 0;
+    int silent_frames_ = 0;  // frames in a row without a report
     bool reported_ = false;     // a report since the last read
     int silent_reads_ = 0;      // reads in a row with none
     bool click_held_ = false;   // A down under a steady click

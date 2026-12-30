@@ -19,8 +19,15 @@
 namespace galaxy::ui {
 
 enum class ControlsRow {
+    Heading,  // a section title on the CONTROLS page; not a setting row
     InputMode,
     CoStar,  // runtime_settings co_star: the last of two or more controllers is a second player (input/co_star.h)
+    SteamTrackpadTouchCursor,
+    OrbitEnabled,
+    OrbitLookSpeed,
+    OrbitInvertYaw,
+    OrbitInvertPitch,
+    OrbitWallPull,
     Device,
     Binding,
     PointerSpeed,
@@ -50,6 +57,9 @@ enum class ControlsRow {
     Reset,
     PhonePointer,  // the phone's own motion while it is played by touch (Android; runtime_settings phone_*)
     PhoneGyroSensitivity,
+    PhoneInvertY,
+    PhoneShake,
+    PhoneShakeSensitivity,
     PhoneInvertX,
     PhoneInvertY,
     PhoneRecentre,  // a button: the gyroscope's pointer back to the middle once the menu has closed
@@ -134,6 +144,10 @@ inline std::vector<ControlsRow> phone_motion_rows(const RuntimeSettings& setting
         rows.push_back(ControlsRow::PhonePointer);
         if (settings.phone_gyro_pointer) {
             rows.push_back(ControlsRow::PhoneGyroSensitivity);
+            rows.push_back(ControlsRow::PhoneInvertY);
+        }
+    }
+    if (accelerometer) {
             rows.push_back(ControlsRow::PhoneInvertX);
             rows.push_back(ControlsRow::PhoneInvertY);
             rows.push_back(ControlsRow::PhoneRecentre);

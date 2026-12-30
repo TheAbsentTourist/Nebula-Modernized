@@ -9,6 +9,7 @@ contentType: get-started
 
 > [!TIP]
 > **[HD cutscenes & Switch (Hagi) assets](hd-cutscenes-and-switch-assets.md)**
+> How to use the HD cutscenes from your own Switch copy or Wii cutscenes you upscaled yourself, and why Switch textures don't work in Nebula yet.
 > How to use the HD textures and cutscenes from your own Switch copy in Nebula, and how to add cutscenes you upscaled yourself.
 
 You install and manage mods directly inside Nebula on the **Mods** page in **Settings**. Nebula supports:
@@ -17,6 +18,7 @@ You install and manage mods directly inside Nebula on the **Mods** page in **Set
 * **`.lumas` files:** Modpacks bundling multiple `.luma` mods in a predefined load order.
 * **Riivolution packs and loose folders:** Asset replacements structured after Wii disc layouts.
 * **Dolphin texture packs:** High-resolution replacement texture packs.
+* **Replacement cutscenes:** HD videos in a `movies` folder. See [HD cutscenes & Switch (Hagi) assets](hd-cutscenes-and-switch-assets.md).
 * **Replacement cutscenes:** HD videos in a `movies` folder.
 * **Your own Switch version:** The HD textures and cutscenes from an extracted copy of the Switch game. Select **Import folder** and choose its `romfs` folder, or see [HD cutscenes & Switch (Hagi) assets](hd-cutscenes-and-switch-assets.md) for every way to do it.
 
