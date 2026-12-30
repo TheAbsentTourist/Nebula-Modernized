@@ -485,10 +485,16 @@ enum class LastInput : std::uint8_t { None, Keyboard, Touch, Pad };
 // never in the controller one. Else the family of the controller in use (or remembered while attached), else the
 // game's own pictures (the touch controls; the controller mode before a controller is used). A real Wii Remote's own
 // pictures are the host's to choose before this.
+// Whether Auto mode should treat keyboard and mouse as the active input (menus, title prompts, icons).
+[[nodiscard]] constexpr bool auto_prefers_keyboard_input(LastInput last, std::optional<ControlScheme> pad, bool keyboard_at_hand,
+                                                           bool keyboard_mode, bool controller_mode) noexcept {
+    const bool keyboard_last = last == LastInput::Keyboard || (last == LastInput::None && keyboard_at_hand);
+    return keyboard_mode || (!controller_mode && keyboard_last);
+}
+
 [[nodiscard]] constexpr ButtonIconStyle auto_icon_style(LastInput last, std::optional<ControlScheme> pad, bool keyboard_at_hand,
                                                         bool keyboard_mode, bool controller_mode) noexcept {
-    const bool keyboard_last = last == LastInput::Keyboard || (last == LastInput::None && keyboard_at_hand);
-    if (keyboard_mode || (!controller_mode && keyboard_last)) {
+    if (auto_prefers_keyboard_input(last, pad, keyboard_at_hand, keyboard_mode, controller_mode)) {
         return ButtonIconStyle::Keyboard;
     }
     return pad.has_value() ? button_icon_style(*pad) : ButtonIconStyle::Game;

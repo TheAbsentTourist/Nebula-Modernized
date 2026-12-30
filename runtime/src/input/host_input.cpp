@@ -249,8 +249,66 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
                             static_cast<std::uint32_t>(key & 0xffffffffu)};
 }
 
-bool menu_controller_led() noexcept {
+struct AutoIconLead {
+    input::LastInput last = input::LastInput::None;
+    std::optional<input::ControlScheme> pad;
+    std::uint32_t pad_slot = 0u;
+    input::ButtonIconModel pad_model = input::ButtonIconModel::Standard;
+};
+
+// The controller remembered for Auto icons and menu prompts (button_icons uses this too).
+AutoIconLead auto_icon_lead() noexcept {
     using input::ControlScheme;
+    using input::LastInput;
+    static input::PresenceWatch s_presence;
+    static std::array<ControlScheme, input::kMaxControllers> s_attached{};
+    static std::array<std::uint32_t, input::kMaxControllers> s_attached_slot{};
+    static std::array<input::ButtonIconModel, input::kMaxControllers> s_attached_icons{};
+    static std::size_t s_attached_count = 0u;
+    static std::optional<input::DeviceKey> s_device;
+    static std::optional<ControlScheme> s_pad;
+    static std::uint32_t s_pad_slot = 0u;
+    const std::optional<input::DeviceKey> device = last_input_device();
+    const std::uint64_t now_ms = GetTickCount64();
+    if (input::presence_stale(s_presence, input::controllers_generation(), device != s_device, now_ms)) {
+        s_device = device;
+        std::array<input::ControllerInfo, input::kMaxControllers> attached{};
+        s_attached_count = connected_controllers(attached);
+        for (std::size_t i = 0; i < s_attached_count; ++i) {
+            s_attached[i] = attached[i].scheme;
+            s_attached_slot[i] = attached[i].slot;
+            s_attached_icons[i] = attached[i].icons;
+        }
+    }
+    const auto attached_scheme = [&](ControlScheme scheme) {
+        return std::find(s_attached.begin(), s_attached.begin() + s_attached_count, scheme) !=
+               s_attached.begin() + s_attached_count;
+    };
+    if (device.has_value() && input::scheme_is_gamepad(device->scheme) && attached_scheme(device->scheme)) {
+        s_pad = device->scheme;
+        s_pad_slot = device->slot;
+    } else if (s_pad.has_value() && !attached_scheme(*s_pad)) {
+        s_pad = s_attached_count != 0u ? std::optional<ControlScheme>(s_attached[0]) : std::nullopt;
+        s_pad_slot = s_attached_slot[0];
+    } else if (!s_pad.has_value() && s_attached_count != 0u) {
+        s_pad = s_attached[0];
+        s_pad_slot = s_attached_slot[0];
+    }
+    input::ButtonIconModel model = input::ButtonIconModel::Standard;
+    bool model_found = false;
+    for (std::size_t i = 0; s_pad.has_value() && i < s_attached_count; ++i) {
+        if (s_attached[i] == *s_pad && (!model_found || s_attached_slot[i] == s_pad_slot)) {
+            model = s_attached_icons[i];
+            model_found = true;
+        }
+    }
+    const LastInput last = !device.has_value()                      ? LastInput::None
+                         : device->scheme == ControlScheme::Keyboard ? LastInput::Keyboard
+                                                                     : LastInput::Pad;
+    return {last, s_pad, s_pad_slot, model};
+}
+
+bool menu_controller_led() noexcept {
     const RuntimeInputMode mode = get_runtime_settings().input_mode;
     if (mode == RuntimeInputMode::KeyboardMouse) {
         return false;
@@ -258,15 +316,33 @@ bool menu_controller_led() noexcept {
     if (mode == RuntimeInputMode::Controller || is_wii_remote_mode(mode)) {
         return true;
     }
-    const std::optional<input::DeviceKey> device = last_input_device();
-    if (!device.has_value()) {
-        return !keyboard_or_mouse_attached();
-    }
-    return input::scheme_is_gamepad(device->scheme);
+    const AutoIconLead lead = auto_icon_lead();
+    return !input::auto_prefers_keyboard_input(lead.last, lead.pad, !lead.pad.has_value(), false, false);
 }
 
 void note_keyboard_input() noexcept {
     g_last_input.store(kLastInputKeyboard, std::memory_order_relaxed);
+}
+
+void note_physical_keyboard_lead(const input::KeyboardSnapshot& sample) noexcept {
+    static std::array<bool, 256> previous_keys{};
+    static std::uint8_t previous_mouse = 0u;
+    bool edge = false;
+    for (std::size_t key = 1; key < previous_keys.size(); ++key) {
+        const bool down = sample.physical.key(static_cast<std::uint8_t>(key));
+        if (down && !previous_keys[key]) {
+            edge = true;
+        }
+        previous_keys[key] = down;
+    }
+    const std::uint8_t mouse = sample.physical.mouse;
+    if ((mouse & static_cast<std::uint8_t>(~previous_mouse)) != 0u) {
+        edge = true;
+    }
+    previous_mouse = mouse;
+    if (edge) {
+        note_keyboard_input();
+    }
 }
 
 // The style Auto shows now (button_icons sets it, the settings menu reads it).
@@ -325,64 +401,16 @@ std::array<std::uint16_t, input::kKeyIconLayoutCount> keyboard_layout_labels() n
 input::ButtonIconSpec button_icons(bool menu) noexcept {
     using input::ButtonIconStyle;
     using input::ControlScheme;
-    // The game's thread asks each frame.
-    // The pads attached: at once when a controller comes or goes or the last input's device changes, else once a second
-    // (galaxy/input/device_presence.h; the presence thread's and the worker's lists).
-    static input::PresenceWatch s_presence;
-    static std::array<ControlScheme, input::kMaxControllers> s_attached{};
-    static std::array<std::uint32_t, input::kMaxControllers> s_attached_slot{};
-    static std::array<input::ButtonIconModel, input::kMaxControllers> s_attached_icons{};
-    static std::size_t s_attached_count = 0u;
-    static std::optional<input::DeviceKey> s_device;
-    static std::optional<ControlScheme> s_pad;
-    static std::uint32_t s_pad_slot = 0u;
-    const std::optional<input::DeviceKey> device = last_input_device();
-    const std::uint64_t now_ms = GetTickCount64();
-    if (input::presence_stale(s_presence, input::controllers_generation(), device != s_device, now_ms)) {
-        s_device = device;
-        std::array<input::ControllerInfo, input::kMaxControllers> attached{};
-        s_attached_count = connected_controllers(attached);
-        for (std::size_t i = 0; i < s_attached_count; ++i) {
-            s_attached[i] = attached[i].scheme;
-            s_attached_slot[i] = attached[i].slot;
-            s_attached_icons[i] = attached[i].icons;
-        }
-    }
-    const auto attached = [](ControlScheme scheme) {
-        return std::find(s_attached.begin(), s_attached.begin() + s_attached_count, scheme) !=
-                   s_attached.begin() + s_attached_count;
-    };
-    // The pad in use while it is attached; else the family remembered while such a pad is attached, else the first
-    // pad attached, else none.
-    if (device.has_value() && input::scheme_is_gamepad(device->scheme) && attached(device->scheme)) {
-        s_pad = device->scheme;
-        s_pad_slot = device->slot;
-    } else if (s_pad.has_value() && !attached(*s_pad)) {
-        s_pad = s_attached_count != 0u ? std::optional<ControlScheme>(s_attached[0]) : std::nullopt;
-        s_pad_slot = s_attached_slot[0];
-    }
-    const std::optional<ControlScheme> pad = s_pad;
-    // That pad's own model, else that of the first of its family attached.
-    input::ButtonIconModel model = input::ButtonIconModel::Standard;
-    bool model_found = false;
-    for (std::size_t i = 0; pad.has_value() && i < s_attached_count; ++i) {
-        if (s_attached[i] == *pad && (!model_found || s_attached_slot[i] == s_pad_slot)) {
-            model = s_attached_icons[i];
-            model_found = true;
-        }
-    }
+    const AutoIconLead lead = auto_icon_lead();
+    const std::optional<ControlScheme> pad = lead.pad;
     // Auto's: a real Wii Remote's own while one is in use; the keyboard's while it is (a key or a mouse button pressed
     // since a controller's last input; with no controller attached and none used, from the start), and always in the
     // keyboard and mouse input mode, never in the controller one; else the controller's family. Moving the mouse alone
     // leaves them (a controller's player may aim with it).
-    // (input::auto_icon_style; the keyboard is at hand while no controller is remembered.)
     const RuntimeInputMode mode = get_runtime_settings().input_mode;
-    const input::LastInput last = !device.has_value()                     ? input::LastInput::None
-                                  : device->scheme == ControlScheme::Keyboard ? input::LastInput::Keyboard
-                                                                              : input::LastInput::Pad;
     const ButtonIconStyle auto_style =
         real_wiimote_in_use() ? ButtonIconStyle::Game
-                              : input::auto_icon_style(last, pad, !pad.has_value(), mode == RuntimeInputMode::KeyboardMouse,
+                              : input::auto_icon_style(lead.last, pad, !pad.has_value(), mode == RuntimeInputMode::KeyboardMouse,
                                                        mode == RuntimeInputMode::Controller);
     g_auto_icon_style.store(auto_style, std::memory_order_relaxed);
     ButtonIconStyle style = auto_style;
@@ -409,6 +437,7 @@ input::ButtonIconSpec button_icons(bool menu) noexcept {
     static bool s_menu = false;
     static HKL s_key_layout = nullptr;
     static input::ButtonIconSpec s_spec;
+    const input::ButtonIconModel model = lead.pad_model;
     const std::uint64_t generation = input::controls_config_generation();
     const HKL key_layout = g_keyboard_layout.load(std::memory_order_acquire);
     if (generation != s_generation || style != s_style || scheme != s_scheme || model != s_model || menu != s_menu ||
@@ -441,7 +470,9 @@ void publish_native_window_key_event(std::uint32_t key, std::uintptr_t message_b
     g_keyboard_events.event(token, static_cast<std::uint8_t>(key), key_position_from_win32_scan(scan, extended),
                             down, repeat, injected);
     g_window_key_injected[key].store(injected, std::memory_order_relaxed);
-    if (down && !injected) note_keyboard_input();
+    if (down && !injected && !g_pads_drop_injected_window_keys.load(std::memory_order_acquire)) {
+        note_keyboard_input();
+    }
 }
 
 void publish_native_window_input_origin(std::uint32_t key, bool injected) noexcept {
@@ -449,13 +480,17 @@ void publish_native_window_input_origin(std::uint32_t key, bool injected) noexce
         g_window_key_injected[key].store(injected, std::memory_order_relaxed);
         g_keyboard_events.legacy_origin(static_cast<std::uint8_t>(key), injected);
     }
-    if (!injected) note_keyboard_input();
+    if (!injected && !g_pads_drop_injected_window_keys.load(std::memory_order_acquire)) {
+        note_keyboard_input();
+    }
 }
 
 void publish_native_pointer_input_origin(bool button, bool injected) noexcept {
     (button ? g_pointer_button_injected : g_pointer_move_injected)
         .store(injected, std::memory_order_relaxed);
-    if (button && !injected) note_keyboard_input();
+    if (button && !injected && !g_pads_drop_injected_window_keys.load(std::memory_order_acquire)) {
+        note_keyboard_input();
+    }
 }
 
 bool native_window_key_injected(std::uint32_t key) noexcept {
@@ -1381,6 +1416,7 @@ galaxy::input::PlayerInput build_live_input(
         keyboard_levels = keyboard_sample.physical;
         if (!keyboard_sample.positions_available)
             keyboard_levels = input::project_key_positions(keyboard_levels, input::KeyPositionMap{});
+        note_physical_keyboard_lead(keyboard_sample);
     }
     if (given.given) {
         keyboard_levels = {};
