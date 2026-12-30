@@ -814,14 +814,17 @@ void gyro_does_not_turn_native_orbit_look() {
     pad.sample.scheme = ControlScheme::SwitchPro;
     pad.device_slot = 2;
     pad.imu_live = true;
-    pad.gyro_x = 0.2f;
     LiveControlsFrame frame{config};
     frame.window_focused = true;
     frame.use_pads = true;
     frame.context = PlayContext::Play;
     frame.pads = std::span(&pad, 1);
-    host.advance();
-    const LiveControlsResult result = engine.sample(frame, host);
+    LiveControlsResult result{};
+    for (int i = 0; i < 30; ++i) {
+        pad.gyro_x = 0.2f;
+        host.advance();
+        result = engine.sample(frame, host);
+    }
     check(std::fabs(result.frame_look_yaw_deg) < 0.001f && std::fabs(result.frame_look_pitch_deg) < 0.001f,
           "native orbit look keeps pad gyro off the camera");
     check(result.pointer_owner == PointerSource::Gyro && result.input.pointer_on && result.input.pointer_x > 0.05f,
@@ -852,6 +855,7 @@ void phone_gyro_aims() {
 
 int main() {
     try {
+        gyro_does_not_turn_native_orbit_look();
         gyro_shows_a_pointer_it_did_not_hide();
         resting_gyro_keeps_icons();
         gesture_pictures_by_device();
@@ -867,7 +871,6 @@ int main() {
         controller_idle_rest_fades_visually();
         file_select_stick_idle_clears_menu_inject_cursor();
         gyro_idle_hides_over_orbit_look();
-        gyro_does_not_turn_native_orbit_look();
         file_select_stick_keeps_pointer_after_pad_button();
         menu_controller_hides_pointer();
         menu_mouse_keeps_pointer();
