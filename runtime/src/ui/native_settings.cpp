@@ -10322,23 +10322,31 @@ NativeSettingsView build_native_settings_view() {
         view.locked = true;
         view.footer = NativeSettingsFooter::None;
     }
-    static bool s_logged_preview_recording_rows = false;
+    static bool s_logged_preview_recording_publish = false;
     if (!view.open) {
-        s_logged_preview_recording_rows = false;
-    } else if (!s_logged_preview_recording_rows && tab == kGeneralTab && row_runtime.debug_mode && page_tab) {
-        for (unsigned row = 0; row < page.size(); ++row) {
-            if (page[row].key.size() <= ui::kNativeSettingsPreviewRowKeyPrefix.size() ||
-                page[row].key.compare(0, ui::kNativeSettingsPreviewRowKeyPrefix.size(),
-                                      ui::kNativeSettingsPreviewRowKeyPrefix) != 0) {
+        s_logged_preview_recording_publish = false;
+    } else if (!s_logged_preview_recording_publish && tab == kGeneralTab && row_runtime.debug_mode && page_tab) {
+        unsigned preview_rows = 0u;
+        unsigned published_buttons = 0u;
+        for (const SettingsRow& settings_row : page) {
+            if (settings_row.key.size() <= ui::kNativeSettingsPreviewRowKeyPrefix.size() ||
+                settings_row.key.compare(0, ui::kNativeSettingsPreviewRowKeyPrefix.size(),
+                                         ui::kNativeSettingsPreviewRowKeyPrefix) != 0) {
                 continue;
             }
+            preview_rows++;
             NativeSettingsViewRow probe;
-            ui::native_settings_view_row_from_settings_row(probe, page[row]);
+            ui::native_settings_view_row_from_settings_row(probe, settings_row);
             const std::uint32_t flags = ui::native_settings_view_row_host_flags(probe);
-            std::cerr << "[settings] preview row: key=" << page[row].key << " flags=" << flags
-                      << " value=" << probe.value << " buttons=" << (probe.buttons ? 1 : 0) << '\n';
+            if ((flags & NEBULA_SETTINGS_ROW_BUTTONS) != 0u && probe.value.find('|') != std::string::npos) {
+                published_buttons++;
+            }
         }
-        s_logged_preview_recording_rows = true;
+        if (preview_rows != 0u) {
+            std::cerr << "[settings] preview recording publish: rows=" << preview_rows
+                      << " marshalled=" << published_buttons << " abi_row_bytes=" << sizeof(NebulaSettingsRow) << '\n';
+        }
+        s_logged_preview_recording_publish = true;
     }
     if (const unsigned popup_choices = popup_choice_count_for_view(view.status, view.status_number); popup_choices > 0u) {
         s_status_popup_choice.sync(static_cast<std::uint32_t>(view.status), popup_choices,

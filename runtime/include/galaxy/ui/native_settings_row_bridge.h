@@ -233,25 +233,4 @@ static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModResetAsk) =
 static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModColor) == NEBULA_SETTINGS_STATUS_MOD_COLOR,
               "settings status ModColor");
 
-static_assert(offsetof(NebulaSettingsRow, label) == 0u, "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, value) == sizeof(const char*), "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, flags) == 2u * sizeof(const char*), "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, slider_steps) == 2u * sizeof(const char*) + sizeof(std::uint32_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, slider_at) == offsetof(NebulaSettingsRow, slider_steps) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, mii) == offsetof(NebulaSettingsRow, slider_at) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb) == offsetof(NebulaSettingsRow, mii) + sizeof(const char*),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb_width) == offsetof(NebulaSettingsRow, thumb) + sizeof(const uint8_t*),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb_height) == offsetof(NebulaSettingsRow, thumb_width) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, button_recorded_mask) ==
-                  offsetof(NebulaSettingsRow, thumb_height) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(sizeof(NebulaSettingsRow) == (offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(std::uint16_t) + alignof(NebulaSettingsRow) - 1u) / alignof(NebulaSettingsRow) * alignof(NebulaSettingsRow),
-              "NebulaSettingsRow size");
-
 }  // namespace galaxy::ui

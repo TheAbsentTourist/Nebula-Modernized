@@ -98,6 +98,7 @@ native_test(native_nebula_title_start_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/n
 native_test(native_row_buttons_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/row_buttons_tests.cpp")
 native_test(native_settings_row_buttons_parse_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_row_buttons_parse_tests.cpp")
 target_include_directories(native_settings_row_buttons_parse_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../petari/include")
+native_test(nebula_settings_row_abi_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_settings_row_abi_tests.cpp")
 native_test(native_mods_page_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/mods_page_tests.cpp")
 # The settings menu: its rows, page buttons, answers and scroll bar, and its colours' contrast (header only).
 native_test(native_settings_layout_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_layout_tests.cpp")

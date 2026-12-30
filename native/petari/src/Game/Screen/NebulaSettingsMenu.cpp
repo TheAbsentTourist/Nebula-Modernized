@@ -49,7 +49,6 @@
 #include "Game/Screen/NebulaSettingsPalette.hpp"
 #include "Game/Screen/NebulaSettingsQuestionText.hpp"
 #include "Game/Screen/NebulaSettingsRowButtonsParse.hpp"
-#include <cstdio>
 #include <cstring>
 #include <nebula_game_api.h>
 #include <Game/Ui/Layout.hpp>
@@ -3133,27 +3132,42 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     if (!mBuilt) {
         return;
     }
-    if (pShown != nullptr && !pShown->open && rView.open) {
+    static bool loggedPreviewRows = false;
+    if (!rView.open) {
+        loggedPreviewRows = false;
+    } else if (!loggedPreviewRows) {
+        u32 previewRows = 0u;
+        u32 withButtonsFlag = 0u;
+        u32 withPipes = 0u;
         bool inPreviewSection = false;
         for (u32 i = 0; i < rView.total_rows; i++) {
             const NebulaSettingsRow& rData = rView.rows[i];
             if (rData.label == nullptr) {
                 continue;
             }
-            // Subheadings ("  PREVIEW RECORDING") carry a two-space indent.
             const char* const pLabel = rData.label[0] == ' ' && rData.label[1] == ' ' ? rData.label + 2 : rData.label;
             if ((rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0) {
                 inPreviewSection = std::strcmp(pLabel, "PREVIEW RECORDING") == 0;
                 continue;
             }
-            // Every row under the PREVIEW RECORDING heading, whatever flags or value the host sent.
             if (!inPreviewSection) {
                 continue;
             }
-            const std::size_t computedButtons =
-                hasButtons(&rData) ? NebulaSettingsRowButtonsParse::countWords(rData.value) : 0u;
-            nebula_log("settings preview row: label=%s flags=%u value=%s buttons=%u\n", rData.label, rData.flags,
-                       rData.value != nullptr ? rData.value : "(null)", static_cast< unsigned >(computedButtons));
+            previewRows++;
+            if (hasButtons(&rData)) {
+                withButtonsFlag++;
+            }
+            if (NebulaSettingsRowButtonsParse::hasPipeSeparatedWords(rData.value)) {
+                withPipes++;
+            }
+        }
+        if (previewRows != 0u) {
+            char line[96];
+            nebula_snprintf(line, sizeof(line),
+                            "settings preview rows: count=%u buttons_flag=%u piped_value=%u row_bytes=%u\n", previewRows,
+                            withButtonsFlag, withPipes, static_cast< unsigned >(sizeof(NebulaSettingsRow)));
+            nebula_log("%s", line);
+            loggedPreviewRows = true;
         }
     }
     // The page names, when they are new.

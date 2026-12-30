@@ -13,7 +13,10 @@
 struct NebulaModelRowSource; /* nebula_model.h */
 
 #ifdef __cplusplus
+#define NEBULA_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 extern "C" {
+#else
+#define NEBULA_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
 
 #if defined(_WIN32)
@@ -26,7 +29,7 @@ extern "C" {
 #define NEBULA_GAME_API __attribute__((visibility("default")))
 #endif
 
-#define NEBULA_GAME_API_VERSION 194u
+#define NEBULA_GAME_API_VERSION 195u
 
 /* The game's fixed step: nebula_game_run's loop runs this many steps a second (frame_wait paces them), whatever the
    display's rate; the host presents each or interpolates between them. */
@@ -937,6 +940,11 @@ enum {
     NEBULA_SETTINGS_INPUT_TOUCH,       /* the finger: no key or button hints */
 };
 
+/* Host (often after Windows headers) and game module (nostdlib) must share one row layout for settings_view. */
+#if defined(_MSC_VER)
+#pragma pack(push, 8)
+#endif
+
 typedef struct NebulaSettingsRow {
     const char* label;
     const char* value;
@@ -952,6 +960,34 @@ typedef struct NebulaSettingsRow {
     /* NEBULA_SETTINGS_ROW_BUTTONS: bit `i` set when button `i` has a saved preview (input script or published frames). */
     uint16_t button_recorded_mask;
 } NebulaSettingsRow;
+
+#define NEBULA_SETTINGS_ROW_ABI_TAIL_PADDING                             \
+    ((sizeof(NebulaSettingsRow) - (offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(uint16_t))) % 8u)
+
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, label) == 0u, "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, value) == sizeof(const char*), "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, flags) == 2u * sizeof(const char*), "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, slider_steps) == offsetof(NebulaSettingsRow, flags) + sizeof(uint32_t),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, slider_at) == offsetof(NebulaSettingsRow, slider_steps) + sizeof(uint16_t),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, mii) ==
+                         offsetof(NebulaSettingsRow, flags) + sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint16_t),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, thumb) == offsetof(NebulaSettingsRow, mii) + sizeof(const char*),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, thumb_width) == offsetof(NebulaSettingsRow, thumb) + sizeof(const uint8_t*),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, thumb_height) ==
+                         offsetof(NebulaSettingsRow, thumb_width) + sizeof(uint16_t),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(offsetof(NebulaSettingsRow, button_recorded_mask) ==
+                         offsetof(NebulaSettingsRow, thumb_height) + sizeof(uint16_t),
+                     "NebulaSettingsRow layout");
+NEBULA_STATIC_ASSERT(sizeof(NebulaSettingsRow) ==
+                         offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(uint16_t) +
+                             NEBULA_SETTINGS_ROW_ABI_TAIL_PADDING,
+                     "NebulaSettingsRow size");
 
 /* The finger on a touch screen as Nebula's menus take it (menu_finger): the picture from -1 to 1 each way, left and top
    -1, as the pointer's (MR::getPointerPastPos). A touch that came and went between two reads shows as a new `touch` with
@@ -1037,6 +1073,10 @@ typedef struct NebulaSettingsView {
     const char* footer_word;
     const char* progress_readout; /* percent and ETA beside a modal bar (ASCII); NULL when none */
 } NebulaSettingsView;
+
+#if defined(_MSC_VER)
+#pragma pack(pop)
+#endif
 
 /* The rows of 18 units (the page's 12-unit letters, 1.5 apart) the ABOUT window's first page keeps for a header. */
 #define NEBULA_ABOUT_HEADER_ROWS 6u
