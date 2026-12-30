@@ -15,9 +15,27 @@ namespace {
         }
     }
 
+    std::string normalizeNewlines(std::string text) {
+        std::string out;
+        out.reserve(text.size());
+        for (std::size_t i = 0; i < text.size(); i++) {
+            const char c = text[i];
+            if (c == '\r') {
+                if (i + 1 < text.size() && text[i + 1] == '\n') {
+                    i++;
+                }
+                out.push_back('\n');
+            } else {
+                out.push_back(c);
+            }
+        }
+        return out;
+    }
+
     std::string source(const char* path) {
         std::ifstream in(std::string(NATIVE_GAME_SRC) + "/" + path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return normalizeNewlines(
+            std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
     }
 
     bool holds(const std::string& text, const char* line) {
