@@ -108,6 +108,7 @@
 #include "galaxy/retro_achievements.h"
 #include "galaxy/ui/menu_keys.h"
 #include "galaxy/ui/settings_diff.h"
+#include "galaxy/ui/settings_ingame_audio_rows.h"
 #include "galaxy/ui/settings_display_page.h"
 #include "galaxy/ui/settings_advanced_page.h"
 #include "galaxy/ui/settings_system_page.h"
@@ -1198,6 +1199,8 @@ unsigned native_settings_row_count(unsigned tab) {
         return static_cast<unsigned>(
             settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps()).size());
     }
+    static_assert(kAudioTab == galaxy::ui::kInGameAudioTab, "in-game Audio tab");
+    static_assert(kAudioResetRow + 1u == galaxy::ui::kInGameAudioRowCount, "in-game Audio row count");
     return tab == 2u ? controls_row_count() : kAudioResetRow + 1u;
 }
 
@@ -1206,6 +1209,10 @@ bool native_settings_heading(unsigned tab, unsigned row) {
     tab %= kNativeSettingsTabCount;
     if (!settings_page_tab(tab)) {
         return false;
+    }
+    // Indexed Audio has no headings. settings_page(3) is the launcher audio_page() list (VOLUMES / OUTPUT / ACTIONS).
+    if (tab == kAudioTab) {
+        return galaxy::ui::ingame_audio_heading(row);
     }
     const auto page = settings_page(tab, s_settings_draft, s_runtime_draft, get_render_feature_caps());
     return row < page.size() && page[row].heading;
@@ -2170,6 +2177,7 @@ void press_settings_button(unsigned button) {
         return;
     }
     if (tab == kAudioTab) {
+        (void)button;
         if (row == kAudioResetRow) {
             // Every volume and the output as a new install has them; saved with Apply.
             s_runtime_draft.audio = RuntimeAudioSettings{};
@@ -2208,11 +2216,13 @@ SliderPlace settings_slider(unsigned tab, unsigned row, const std::vector<Settin
         place.steps = static_cast<unsigned>(std::lround((last - first) / step));
         place.at = static_cast<unsigned>(std::clamp(std::lround((value - first) / step), 0l, static_cast<long>(place.steps)));
     };
-    if (tab == 3u) {
+    if (tab == kAudioTab) {
         const RuntimeSettings& settings = s_runtime_draft;
         const float gains[] = {settings.audio.master, settings.audio.music, settings.audio.sfx, settings.audio.voice,
                                settings.audio.ambience, settings.audio.cutscene, settings.audio.wiimote_speaker};
-        if (row < std::size(gains)) along(gains[row], 0.0f, 0.05f, 2.0f);
+        if (galaxy::ui::ingame_audio_is_volume_row(row) && row < std::size(gains)) {
+            along(gains[row], 0.0f, 0.05f, 2.0f);
+        }
         return place;
     }
     if (tab != kControlsTab) return place;
@@ -10298,6 +10308,7 @@ NativeSettingsView build_native_settings_view() {
         view.status = NativeSettingsStatus::RendererRestart;
     }
     fill_screen_view(view);
+    view.scene_live = galaxy::preview_rec::running() || galaxy::preview_input_rec::running();
     return view;
 }
 
