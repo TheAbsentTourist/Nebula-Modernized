@@ -127,6 +127,7 @@ struct OrbitCameraSettings {
     bool invert_x = false;
     bool invert_y = false;
     bool collision = true;
+    bool run_pitch_settle = true;
     OrbitFollowAssist follow_assist = OrbitFollowAssist::Classic;
     bool chase_mode = true;
 

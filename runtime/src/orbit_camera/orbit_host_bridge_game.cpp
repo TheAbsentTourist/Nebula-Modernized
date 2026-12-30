@@ -42,6 +42,7 @@ OrbitHostFrame from_c(const NebulaOrbitHostFrame& frame) noexcept {
 OrbitGameLook from_c_look(const NebulaOrbitGameLook& look) noexcept {
     OrbitGameLook out{};
     out.on = look.on != 0u;
+    out.device = look.reserved[0];
     out.yaw = look.yaw;
     out.pitch = look.pitch;
     return out;

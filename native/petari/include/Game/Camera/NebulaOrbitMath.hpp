@@ -8,8 +8,12 @@
 namespace NebulaOrbit {
 
 constexpr f32 kPi = 3.14159265f;
-constexpr f32 kPitchLimit = 1.22173048f;  // 70 degrees from the local horizon
+// NebulaFreeCam tilt limits: about -22° below horizon to +78° above (ground play).
+constexpr f32 kPitchLow = -0.383972435f;
+constexpr f32 kPitchHigh = 1.36135679f;
+constexpr f32 kPitchSoft = 0.157079633f;  // 9° deceleration band at each limit
 constexpr f32 kCamStepDt = 1.0f / 60.0f;  // orbit camera updates once per 60 Hz game tick
+constexpr f32 kRunPitchSettleQuiet = 0.7f;
 
 constexpr s32 kPullGrace = 3;
 constexpr f32 kPullInRate = 0.62f;
@@ -30,9 +34,12 @@ constexpr f32 kPullSmoothTime = 0.10f;
 constexpr f32 kPitchSettleStep = 0.08f;
 constexpr f32 kBasisTwistRate = 0.28f;
 constexpr f32 kBasisTwistMaxStep = 0.12f;
-constexpr f32 kGravitySmoothTime = 0.12f;  // critically damped spherical track of camera gravity-up
-constexpr f32 kGravitySampleRate = 0.32f;  // spherical low-pass of the raw gravity sample
-constexpr f32 kGravityMaxOmega = kUpSmoothMaxStep / kCamStepDt;
+// Gravity frame track (NebulaFreeCam camera.c frame_step, keepvaibin/NebulaFreeCam, GPL-3.0-only).
+constexpr f32 kGravityStepLo = 1.6f * kPi / 180.0f;
+constexpr f32 kGravityStepHi = 3.2f * kPi / 180.0f;
+constexpr f32 kGravityEaseTau = 1.0f / 7.0f;
+constexpr f32 kGravityMaxTurnRate = 5.0f;  // radians per second cap on the eased move
+constexpr f32 kGravityFlipAngle = 150.0f * kPi / 180.0f;
 constexpr s32 kViewBlendTotal = 27;
 struct Offset {
     f32 yaw = 0.0f;
@@ -79,10 +86,8 @@ struct ViewBlend {
 
 struct GravityTracker {
     bool ready = false;
-    Vec3f up{};
-    Vec3f sample{};
-    Vec3f twist{};
-    Vec3f omega{};
+    Vec3f up{};           // this frame's raw gravity-up target from the game
+    Vec3f last_target{};  // previous frame's raw target (cam.last_up in NebulaFreeCam)
 };
 
 struct DirAndDist {
@@ -120,6 +125,10 @@ f32 adaptiveUpMaxStep(const Vec3f& from_up, const Vec3f& to_up);
 Vec3f smoothWatchPos(const Vec3f& smoothed, const Vec3f& raw, const Vec3f& up);
 Vec3f smoothWatchPosDamped(const Vec3f& smoothed, const Vec3f& raw, Vec3f* vel, const Vec3f& up);
 OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir);
+OrbitCam smoothCamUp(const OrbitCam& cam, const Vec3f& target_up, const Vec3f& ref_dir, GravityTracker* tracker);
+
+Vec3f carryVec(const Vec3f& v, const Vec3f& from_dir, const Vec3f& to_dir, const Vec3f& flip_spare);
+Vec3f stepGravityUp(const Vec3f& before, const Vec3f& target, const Vec3f& prev_target, const Vec3f& ref_dir);
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up);
 Vec3f parallelTransportDir(const Vec3f& dir, const Vec3f& from_up, const Vec3f& to_up, const Vec3f& prev_axis);
 
@@ -128,6 +137,8 @@ Vec3f eyeFromDir(const Vec3f& watch, const Vec3f& dir, f32 dist);
 bool watchTeleported(const Vec3f& prev, const Vec3f& next);
 OrbitCam snapCamToPose(const Vec3f& watch, const Vec3f& eye, const Vec3f& up);
 Vec3f turnDir(const Vec3f& dir, const Vec3f& up, f32 yaw, f32 pitch);
+[[nodiscard]] f32 applySoftPitchDelta(f32 elev, f32 delta, f32 lo, f32 hi, f32 soft);
+[[nodiscard]] f32 runPitchSettleElev(f32 elev, f32 lo, f32 quiet_seconds, f32 stick_power, f32 dt, bool enabled);
 Vec3f clampDirPitch(const Vec3f& offset, const Vec3f& up);
 Vec3f settleDirPitch(const Vec3f& dir, const Vec3f& up);
 Vec3f pictureUp(const Vec3f& dir, const Vec3f& up);
@@ -145,6 +156,8 @@ OrbitCam resetStepDir(const OrbitCam& cam, const Vec3f& target_dir, f32 step);
 bool resetDoneDir(const OrbitCam& cam, const Vec3f& target_dir);
 f32 cameraYaw(f32 look_yaw, bool invert_x);
 OrbitCam addLookDir(const OrbitCam& cam, const Vec3f& up, f32 yaw, f32 pitch, bool invert_y);
+OrbitCam applyRunPitchSettle(const OrbitCam& cam, const Vec3f& up, f32 quiet_seconds, f32 stick_power, f32 dt,
+                             bool enabled);
 
 f32 pullDistance(const Vec3f& at, const Vec3f& eye, const Vec3f& hit, f32 margin);
 f32 softenWallPull(const Vec3f& ray_dir, const Vec3f& hit_normal, f32 want, f32 clear);
