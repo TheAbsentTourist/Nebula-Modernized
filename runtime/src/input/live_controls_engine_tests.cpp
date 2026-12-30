@@ -547,6 +547,40 @@ private:
     galaxy::RuntimeSettings saved_;
 };
 
+void steam_left_trigger_crouch_not_star_bits() {
+    auto config = default_controls_config();
+    LiveControlsEngine engine;
+    Host host;
+    LivePad pad;
+    pad.sample.connected = true;
+    pad.sample.scheme = ControlScheme::Steam;
+    pad.device_slot = 0;
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 1.0f;
+    LiveControlsFrame frame{config};
+    frame.window_focused = true;
+    frame.use_pads = true;
+    frame.use_keyboard = true;
+    frame.context = PlayContext::Play;
+    frame.pads = std::span(&pad, 1);
+    host.state.polled = true;
+    host.state.right_button = true;
+    host.state.deliver_buttons = true;
+    host.advance();
+    auto result = engine.sample(frame, host);
+    check(result.input.buttons.z, "Steam left trigger maps to crouch (Z)");
+    check(!result.input.buttons.b, "Steam left trigger is not Wii B");
+    check(!result.orbit_pad_mouse_left,
+          "keyboard/mouse star-bit binding does not emulate pad mouse-left while only LT is pulled");
+    check(!result.orbit_pad_mouse_right, "LT alone does not emulate pad aim");
+
+    pad.sample.axes[static_cast<std::size_t>(PadAxis::LeftTrigger)] = 0.0f;
+    pad.sample.buttons = pad::bit(pad::kRightShoulderBit);
+    host.advance();
+    result = engine.sample(frame, host);
+    check(!result.input.buttons.z, "RB alone is not crouch");
+    check(result.orbit_pad_mouse_left, "Steam RB drives orbit pad star-bit chord");
+}
+
 void steam_trackpad_shoulder_buttons() {
     RuntimeSettingsRestore guard;
     auto config = default_controls_config();
@@ -771,6 +805,7 @@ int main() {
         families_and_keyboard(); mouse_samples(); motion_context_and_instances(); host_controls_and_device_motion();
         device_motion_aims();
         phone_gyro_aims();
+        steam_left_trigger_crouch_not_star_bits();
         steam_trackpad_shoulder_buttons();
         no_look_no_host_work();
         keyboard_menu_back_escape();
