@@ -153,7 +153,7 @@ SETTING_RUNTIME(OrbitLookScale, orbit_camera.look_scale, "orbit.look_scale", Num
 SETTING_RUNTIME(OrbitPointerGain, orbit_camera.pointer_gain, "orbit.pointer_gain", Number(0.0f, 4.0f, 0.05f), Controls, None, Now, "---", "-", "")
 SETTING_RUNTIME(OrbitInvertX, orbit_camera.invert_x, "orbit.invert_x", Bool(), Controls, OrbitInvertX, Now, "-yy", "Orbit invert yaw", "")
 SETTING_RUNTIME(OrbitInvertY, orbit_camera.invert_y, "orbit.invert_y", Bool(), Controls, OrbitInvertY, Now, "-yy", "Orbit invert pitch", "")
-SETTING_RUNTIME(OrbitCollision, orbit_camera.collision, "orbit.collision", Bool(), Controls, OrbitCollision, Now, "-yy", "Orbit wall pull", "")
+SETTING_RUNTIME(OrbitCollision, orbit_camera.collision, "orbit.collision", Bool(), Controls, OrbitCollision, Now, "-yy", "Orbit spring-arm collision", "")
 SETTING_RUNTIME(SteamTrackpadCursor, steam_controller.trackpad_touch_cursor, "steam.trackpad_touch_cursor", Bool(), Controls, SteamTrackpadCursor, Now, "-yy", "Right trackpad pointer; L1 and R1 fire Star Bits", "Steam Controller selected")
 SETTING_RUNTIME(CutsceneUpscale, modernized_cutscene.upscale, "cutscene_upscale", Named(cutscene_upscale::kCutsceneUpscaleNames), General, CutsceneUpscale, Now, "-yy", "Cutscene upscale", "")
 SETTING_RUNTIME(MovementHipDropJump, modernized_movement.hip_drop_jump, "movement.hip_drop_jump", Bool(), General, MovementHipDropJump, Now, "-yy", "Ground-pound jump boost", "")
