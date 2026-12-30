@@ -48,7 +48,7 @@
 #include "Game/Screen/NebulaSettingsLayout.hpp"
 #include "Game/Screen/NebulaSettingsPalette.hpp"
 #include "Game/Screen/NebulaSettingsQuestionText.hpp"
-#include <cstdio>
+#include "Game/Screen/NebulaSettingsRowButtonsParse.hpp"
 #include <cstring>
 #include <nebula_game_api.h>
 #include <Game/Ui/Layout.hpp>
@@ -3132,6 +3132,44 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     if (!mBuilt) {
         return;
     }
+    static bool loggedPreviewRows = false;
+    if (!rView.open) {
+        loggedPreviewRows = false;
+    } else if (!loggedPreviewRows) {
+        u32 previewRows = 0u;
+        u32 withButtonsFlag = 0u;
+        u32 withPipes = 0u;
+        bool inPreviewSection = false;
+        for (u32 i = 0; i < rView.total_rows; i++) {
+            const NebulaSettingsRow& rData = rView.rows[i];
+            if (rData.label == nullptr) {
+                continue;
+            }
+            const char* const pLabel = rData.label[0] == ' ' && rData.label[1] == ' ' ? rData.label + 2 : rData.label;
+            if ((rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0) {
+                inPreviewSection = std::strcmp(pLabel, "PREVIEW RECORDING") == 0;
+                continue;
+            }
+            if (!inPreviewSection) {
+                continue;
+            }
+            previewRows++;
+            if (hasButtons(&rData)) {
+                withButtonsFlag++;
+            }
+            if (NebulaSettingsRowButtonsParse::hasPipeSeparatedWords(rData.value)) {
+                withPipes++;
+            }
+        }
+        if (previewRows != 0u) {
+            char line[96];
+            nebula_snprintf(line, sizeof(line),
+                            "settings preview rows: count=%u buttons_flag=%u piped_value=%u row_bytes=%u\n", previewRows,
+                            withButtonsFlag, withPipes, static_cast< unsigned >(sizeof(NebulaSettingsRow)));
+            nebula_log("%s", line);
+            loggedPreviewRows = true;
+        }
+    }
     // The page names, when they are new.
     bool samePages = pShown != nullptr && pShown->page_count == rView.page_count;
     for (u32 i = 0; samePages && i < rView.page_count; i++) {
@@ -3174,20 +3212,27 @@ __attribute__((noinline)) void NebulaSettingsScreen::fillTexts(const NebulaSetti
     const bool modLists = hasModLists(rView);
     for (s32 i = 0; i < mRowsMade; i++) {
         Row& rRow = mRows[i];
-        const bool modOn = i < static_cast< s32 >(rView.total_rows) && modList(rView.rows[i]) == 1 &&
-                           (rView.rows[i].flags & NEBULA_SETTINGS_ROW_HEADING) == 0;
-        onPlace += modOn ? 1 : 0;
-        const s32 place = modOn ? onPlace : 0;
         const bool shown = i < static_cast< s32 >(rView.total_rows);
         rRow.mRoot->SetVisible(shown);
-        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
-        // now marks the row as having buttons but this slot never laid them out (e.g. a debug-only row appearing).
-        const bool hostButtons = hasButtons(&rView.rows[i]);
-        if (!shown || (samePage && rRow.mOnPlace == place && i < static_cast< s32 >(pShown->total_rows) &&
-                       isSameRow(rView.rows[i], pShown->rows[i]) && !(hostButtons && rRow.mButtonCount == 0))) {
+        if (!shown) {
             continue;
         }
         const NebulaSettingsRow& rData = rView.rows[i];
+        const bool modOn = modList(rData) == 1 && (rData.flags & NEBULA_SETTINGS_ROW_HEADING) == 0;
+        onPlace += modOn ? 1 : 0;
+        const s32 place = modOn ? onPlace : 0;
+        // A row whose data is unchanged keeps its text unless its number moved (a mod above it left the list), or the host
+        // marks it as a button row but this slot has not laid out its chips yet (e.g. a debug-only preview row appearing).
+        const bool hostButtons = hasButtons(&rData);
+        const char* const hostValue = rData.value;
+        const bool labelLaid = rRow.mLabelLine.mText.mItems != nullptr;
+        const bool sameIndexInShown = pShown != nullptr && i < static_cast< s32 >(pShown->total_rows);
+        const bool sameRowData = sameIndexInShown && isSameRow(rData, pShown->rows[i]);
+        if (NebulaSettingsRowButtonsParse::skipUnchangedRow(shown, samePage, rRow.mOnPlace == place, sameIndexInShown,
+                                                            sameRowData, hostButtons, rRow.mButtonCount, hostValue,
+                                                            labelLaid)) {
+            continue;
+        }
         const bool heading = (rData.flags & NEBULA_SETTINGS_ROW_HEADING) != 0;
         rRow.mOnPlace = place;
         // A mod's own option ("  NAME") keeps its indent.
@@ -6432,7 +6477,7 @@ void NebulaSettingsScreen::placeRowButtons(const NebulaSettingsView& rView) {
         // A key's button stays lit while it waits for the next key, wherever the pointer is.
         const bool key = NebulaRowButtons::isKey((rData.flags & NEBULA_SETTINGS_ROW_BINDING) != 0, rView.page == rView.controls_page);
         const bool waits = key && row == static_cast< s32 >(rView.selected) && rView.status == NEBULA_SETTINGS_STATUS_CAPTURE_KEY;
-        f32 x = (mRight != 0.0f ? mRight : mListRight) - cRowCardInset;
+        f32 x = NebulaRowButtons::rowButtonsAnchor(mListRight, cRowCardInset);
         for (s32 b = rRow.mButtonCount - 1; b >= 0; b--) {
             RowChip* pButton = useRowChip(i, b, rRow.mButtonsVersion, rRow.mButtons[b].mWord.mItems);
             if (pButton == nullptr) {

@@ -25,6 +25,8 @@ using galaxy::ui::SettingsRow;
 using galaxy::ui::general_page;
 using galaxy::ui::native_settings_row_button_recorded_mask;
 using galaxy::ui::native_settings_row_button_value;
+using galaxy::ui::button_row;
+using galaxy::ui::native_settings_row_is_button_row;
 using galaxy::ui::native_settings_view_row_from_settings_row;
 using galaxy::ui::native_settings_view_row_host_flags;
 using galaxy::ui::preview_recording_presence::invalidate_all;
@@ -130,6 +132,21 @@ int main() {
                      "published frames without input script do not tint");
         galaxy::g_launch_args.data = prior_data;
         fs::remove_all(temp, setup_error);
+    }
+
+    {
+        SettingsRow row = button_row("QUICK TURNAROUND", {}, [](galaxy::render::RenderConfig&, unsigned) {}, {});
+        row.key = "preview:movement.quick_turnaround";
+        row.value.clear();
+        row.buttons.clear();
+        ok &= expect(native_settings_row_is_button_row(row), "preview: key with press stays a button row");
+        // No default words are invented: an empty model value is published empty, so the log shows the real data.
+        ok &= expect(native_settings_row_button_value(row).empty(), "stripped preview row publishes its empty value as is");
+        NativeSettingsViewRow view_row;
+        native_settings_view_row_from_settings_row(view_row, row);
+        ok &= expect(view_row.buttons, "stripped model still publishes buttons on view row");
+        ok &= expect((native_settings_view_row_host_flags(view_row) & NEBULA_SETTINGS_ROW_BUTTONS) != 0u,
+                     "stripped model still publishes BUTTONS flag");
     }
 
     std::fprintf(stderr, "native_settings_row_bridge_tests: %s\n", ok ? "every case holds" : "FAILED");
