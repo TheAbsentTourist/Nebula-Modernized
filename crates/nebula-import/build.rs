@@ -33,7 +33,7 @@ fn details() {
         .find_map(|line| line.strip_prefix("project(Nebula VERSION "))
         .and_then(|rest| rest.split([' ', ')']).next())
         .expect("CMakeLists.txt: project(Nebula VERSION <version> ...)");
-    let icon = read(root.join("installer/assets/nebula.ico"));
+    let icon = read(root.join("installer/assets/app-placeholder.ico"));
     let manifest = read(root.join("crates/nebula-import/nebula-import.manifest"));
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     for (file, description, kind, manifest, target) in [

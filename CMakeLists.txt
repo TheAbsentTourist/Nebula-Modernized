@@ -214,6 +214,7 @@ add_library(galaxy_native_host STATIC
     runtime/src/hidden_start.cpp
     runtime/src/whole_lines.cpp
     runtime/src/input/host_input.cpp
+    runtime/src/input/title_start_chord.cpp
     runtime/src/input/controls_engine.cpp
     runtime/src/input/live_controls_engine.cpp
     runtime/src/input/co_star.cpp
@@ -264,6 +265,7 @@ add_library(galaxy_native_host STATIC
     runtime/src/crash_report.cpp
     runtime/src/discord_presence.cpp
     runtime/src/controller_hid.cpp
+    runtime/src/dsu_client.cpp
     runtime/src/switch2_ble_win.cpp
     runtime/src/wiimote_hid.cpp
     runtime/src/wiimote_link_win32.cpp
@@ -656,7 +658,7 @@ if(WIN32)
     enable_language(RC)
 endif()
 include(cmake/nebula_file_details.cmake)
-nebula_file_details(Nebula Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
+nebula_file_details(Nebula Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
 target_sources(Nebula PRIVATE ${galaxy_programs_dxil})
 target_include_directories(Nebula PRIVATE native/include runtime/include)
 target_compile_definitions(Nebula PRIVATE NEBULA_HOST_RENDERER=1 NEBULA_HOST_D3D12=1 _CRT_SECURE_NO_WARNINGS)
@@ -1215,7 +1217,7 @@ runtime/src/render/host_window_win32.cpp
     endif()
 
     add_executable(NebulaVk native/host/host_main.cpp runtime/src/frame_phase.cpp)
-    nebula_file_details(NebulaVk Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
+    nebula_file_details(NebulaVk Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
     target_sources(NebulaVk PRIVATE ${galaxy_programs_spirv})
     target_include_directories(NebulaVk PRIVATE native/include runtime/include)
     target_compile_definitions(NebulaVk PRIVATE NEBULA_HOST_RENDERER=1 _CRT_SECURE_NO_WARNINGS)
@@ -1381,7 +1383,7 @@ if(NEBULA_D3D11)
     endif()
 
     add_executable(NebulaD11 native/host/host_main.cpp runtime/src/frame_phase.cpp)
-    nebula_file_details(NebulaD11 Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/nebula.ico" DPI_MANIFEST)
+    nebula_file_details(NebulaD11 Nebula.exe "Nebula" ICON "${CMAKE_CURRENT_SOURCE_DIR}/installer/assets/app-placeholder.ico" DPI_MANIFEST)
     target_sources(NebulaD11 PRIVATE ${galaxy_programs_dxbc})
     target_include_directories(NebulaD11 PRIVATE native/include runtime/include)
     target_compile_definitions(NebulaD11 PRIVATE NEBULA_HOST_RENDERER=1 _CRT_SECURE_NO_WARNINGS)
