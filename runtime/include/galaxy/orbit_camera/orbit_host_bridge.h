@@ -73,4 +73,10 @@ void publish_orbit_game_look(const OrbitGameLook& look) noexcept;
            !host.host_menu_open;
 }
 
+// Native orbit zoom reads host pointer_wheel (NebulaHost::pointerWheel). While orbit owns the player, bindings must not
+// also take g_binding_wheel for the same notch (upstream 2.1.0 MouseWheelUp/Down bindings).
+[[nodiscard]] inline bool orbit_reserves_mouse_wheel(const OrbitGameBridge& bridge) noexcept {
+    return bridge.enabled && bridge.holds_player && !bridge.game_menu_active;
+}
+
 }  // namespace galaxy::orbit_camera

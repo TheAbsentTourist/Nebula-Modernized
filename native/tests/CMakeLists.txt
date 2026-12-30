@@ -92,17 +92,12 @@ native_test(native_window_coords_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/window
 # Where the air gauge stands on the picture (Game/Screen/SubMeterPlace.hpp, header only).
 native_test(native_sub_meter_place_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/sub_meter_place_tests.cpp")
 native_test(native_panel_fit_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/panel_fit_tests.cpp")
-native_test(native_file_select_pad_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/native_file_select_pad_tests.cpp")
-native_test(native_nebula_title_start_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_title_start_tests.cpp"
-    "${game_src}/Util/TextRunBuffer.cpp")
 native_test(native_row_buttons_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/row_buttons_tests.cpp")
 native_test(native_mods_page_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/mods_page_tests.cpp")
+# The measures of the picker's grid of cards (header only).
+native_test(native_card_grid_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/card_grid_tests.cpp")
 # The settings menu: its rows, page buttons, answers and scroll bar, and its colours' contrast (header only).
 native_test(native_settings_layout_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_layout_tests.cpp")
-native_test(native_settings_question_text_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/settings_question_text_tests.cpp")
-target_include_directories(native_settings_question_text_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../petari/include"
-    "${CMAKE_CURRENT_LIST_DIR}/../include")
-target_compile_definitions(native_settings_question_text_tests PRIVATE NATIVE_GAME_SRC="${game_src}")
 # The benchmark's run panel: its frame-time line and the bars of a frame's parts (header only).
 native_test(native_run_graph_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/run_graph_tests.cpp")
 # The benchmark results' summary: where its graphs and figures stand on every shape of screen, and what the graphs draw.
@@ -125,6 +120,10 @@ native_test(native_particle_substance_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/p
 native_test(native_fur_map_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/fur_map_tests.cpp" "${game_src}/Util/FurMap.cpp")
 # The full-screen blur's layers (W4, Hor+): the same zoom across as a share of the width on every screen, centred.
 native_test(native_full_screen_blur_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/full_screen_blur_tests.cpp")
+# The big bubble's material: its environment map is looked up by the normal in eye space, whichever way the camera looks.
+native_test(native_big_bubble_draw_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/big_bubble_draw_tests.cpp"
+    "${game_src}/MapObj/BigBubbleDrawer.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
+
 # The blur as it is drawn: the game's own code into a frame list, whose draws the test follows.
 native_test(native_full_screen_blur_draw_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/full_screen_blur_draw_tests.cpp"
     "${game_src}/Screen/FullScreenBlur.cpp" "${game_src}/Util/DirectDraw.cpp" "${game_src}/Render/FrameList.cpp"
@@ -386,9 +385,6 @@ target_compile_definitions(native_save_records_tests PRIVATE
     NEBULA_SAVE_V4_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/save-v4/Nebula.sav"
     NEBULA_CONSOLE_WII_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/console-saves/Wii.GameData.sav"
     NEBULA_CONSOLE_SWITCH_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/data/console-saves/Switch.GameData.sav")
-native_test(native_modernized_save_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/modernized_save_tests.cpp"
-    "${game_src}/System/GameDataPlayerStatus.cpp" "${game_src}/System/NebulaModernizedSave.cpp"
-    "${game_src}/System/GameRules.cpp")
 # The record's tilt in the game's terms: the drivers' lean through the Star Ball's own steering, and a pointer's
 # measures (P-282; the host's tilt.cpp, header only besides).
 native_test(native_star_ball_tilt_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/star_ball_tilt_tests.cpp"
@@ -405,25 +401,6 @@ native_test(native_main_camera_cut_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/main
 native_test(native_luma_table_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/luma_table_tests.cpp")
 # A mod's text read as code points by the draw and ui services (Game/System/LumaTextPoints.hpp, header only; P-374).
 native_test(native_luma_text_points_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/luma_text_points_tests.cpp")
-# Orbit camera math (Game/Camera/NebulaOrbitMath.hpp, galaxy-orbit-camera/source/orbit.lum 0.7.4).
-native_test(nebula_orbit_math_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_math_tests.cpp"
-    "${game_src}/Camera/NebulaOrbitMath.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
-native_test(nebula_orbit_follow_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_follow_tests.cpp"
-    "${game_src}/Camera/NebulaOrbitFollow.cpp" "${game_src}/Camera/NebulaOrbitMath.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
-native_test(nebula_orbit_arm_collision_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_arm_collision_tests.cpp"
-    "${game_src}/Camera/NebulaOrbitArmCollision.cpp" "${game_src}/Camera/NebulaOrbitMath.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
-native_test(nebula_orbit_look_input_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_look_input_tests.cpp"
-    "${game_src}/Camera/NebulaOrbitLookInput.cpp" "${game_src}/Camera/NebulaOrbitMath.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
-# Camera-type drift vs native-view yield (Game/Camera/NebulaOrbitCameras.hpp, header only).
-native_test(nebula_orbit_cameras_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_cameras_tests.cpp")
-native_test(nebula_orbit_zoom_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_zoom_tests.cpp"
-    "${game_src}/Camera/NebulaOrbitZoom.cpp" "${game_src}/Camera/NebulaOrbitRecenter.cpp"
-    "${game_src}/Camera/NebulaOrbitMath.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
-native_test(nebula_orbit_camera_near_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_camera_near_tests.cpp")
-target_compile_definitions(nebula_orbit_camera_near_tests PRIVATE NATIVE_GAME_SRC="${game_src}")
 
 # The actors that draw for themselves (P-194): each file defining draw() const classed, each class's row fixed
 # (tools/verify/self_draw_inventory.py), and the check's own planted faults refused.

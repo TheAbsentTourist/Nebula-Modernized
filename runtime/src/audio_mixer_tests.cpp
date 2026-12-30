@@ -761,8 +761,9 @@ void test_iir() {
     expect(high < 0.25 * 0.5, "IIR lowers the top", high);
 }
 
-// Coefficients that are not finite never reach the filter: the voice passes through and the mix stays finite (GitHub 123).
-void test_iir_bad_coefficients_pass_through() {
+// A filter whose output is not a number starts again from silence, the mix stays finite and the restart is counted (the
+// player's log says the count, GitHub 123).
+void test_iir_restart_counted() {
     Game game;
     for (std::uint32_t i = 0; i < 4096u; ++i) {
         game.put16(i * 2u, 16384);
@@ -773,69 +774,84 @@ void test_iir_bad_coefficients_pass_through() {
     AudioMixer mixer(48000u);
     game.attach(mixer);
     const std::vector<float> out = run(mixer, 2u);
-    expect(mixer.filter_restarts() == 0u, "non-finite coefficients never run", static_cast<double>(mixer.filter_restarts()));
+    expect(mixer.filter_restarts() > 0u, "a filter that gave no number is counted", static_cast<double>(mixer.filter_restarts()));
     expect(std::all_of(out.begin(), out.end(), [](float x) { return std::isfinite(x); }), "and the mix stays finite");
 }
 
-// Unstable feedback at 32 kHz is not carried into the mix (pass-through at the output rate instead), so the sum stays
-// finite and does not roar (keepvaibin/nebula #123, #93 item 3).
-void test_iir_unstable_passes_through() {
-    Game game;
-    for (std::uint32_t i = 0; i < 4096u; ++i) {
-        game.put16(i * 2u, static_cast<std::int16_t>(std::lround(20000.0 * std::sin(2.0 * kPi * 440.0 * i / 32000.0))));
+// GitHub 123: a volume that is not a number, or an absurd one, reaches an echo line or the reverb once. The sound after it
+// is a fresh mixer's: nothing of it stays in a feedback line.
+void test_poisoned_send_does_not_stay() {
+    const auto sounds = [](AudioMixer& mixer, Game& game) {
+        NebulaVoice& v = game.pcm16(1u, 0u, 4096u, NEBULA_AUDIO_BUS_EFFECT0, 16000, true);
+        v.sends[1] = {NEBULA_AUDIO_BUS_LEFT, 0.25f, 0.25f};
+        std::vector<float> all;
+        for (int f = 0; f < 10; ++f) {
+            const std::vector<float> out = run(mixer, 20u);
+            all.insert(all.end(), out.begin(), out.end());
+        }
+        v.active = 0u;
+        return all;
+    };
+    const auto setup = [](Game& game) {
+        for (std::uint32_t i = 0; i < 4096u; ++i) {
+            game.put16(i * 2u, static_cast<std::int16_t>(i % 64u < 32u ? 8000 : -8000));
+        }
+        NebulaEffectLine& e = game.effects[0];
+        e.filter = 1u;
+        e.subframes = 8u;
+        e.bus_a = NEBULA_AUDIO_BUS_EFFECT0;  // back into itself: a loop
+        e.volume_a = 1.0f;
+        e.bus_b = NEBULA_AUDIO_BUS_LEFT;
+        e.volume_b = 0.5f;
+        e.fir[7] = 0.25f;
+        e.generation = 1u;
+    };
+    for (const auto profile : {galaxy::audio::DspProfile::Authored, galaxy::audio::DspProfile::Native}) {
+        for (const float poison : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 3.0e38f}) {
+            Game game, clean;
+            setup(game);
+            setup(clean);
+            AudioMixer mixer(48000u), fresh(48000u);
+            game.attach(mixer);
+            clean.attach(fresh);
+            mixer.set_dsp({profile, galaxy::audio::SpaceChoice::Auto, false});
+            fresh.set_dsp({profile, galaxy::audio::SpaceChoice::Auto, false});
+            NebulaVoice& bad = game.pcm16(0u, 0u, 4096u, NEBULA_AUDIO_BUS_EFFECT0, 16000, true);
+            bad.sends[0] = {NEBULA_AUDIO_BUS_EFFECT0, poison, poison};
+            (void)run(mixer, 20u);
+            bad.active = 0u;
+            for (int f = 0; f < 600; ++f) {  // 30 s of silence, past every tail
+                (void)run(mixer, 20u);
+                (void)run(fresh, f == 0 ? 40u : 20u);
+            }
+            const std::vector<float> got = sounds(mixer, game);
+            const std::vector<float> want = sounds(fresh, clean);
+            double difference = 0.0, level = 0.0;
+            for (std::size_t i = 0; i < std::min(got.size(), want.size()); ++i) {
+                difference += std::isfinite(got[i]) ? std::fabs(static_cast<double>(got[i]) - want[i]) : 1.0;
+                level += std::fabs(static_cast<double>(want[i]));
+            }
+            expect(level > 1.0 && difference < 0.01 * level, "123: after a bad volume the sound is a fresh mixer's", difference / level);
+        }
     }
-    (void)game.pcm16(0u, 0u, 4096u, NEBULA_AUDIO_BUS_LEFT, 32767);
-    NebulaVoice& filtered = game.pcm16(1u, 0u, 4096u, NEBULA_AUDIO_BUS_RIGHT, 32767);
-    filtered.iir_on = 1u;
-    filtered.iir[0] = 1.0f;
-    filtered.iir[1] = 0.0f;
-    filtered.iir[2] = 1.5f;
-    filtered.iir[3] = 0.0f;
-    AudioMixer mixer(48000u);
-    game.attach(mixer);
-    const std::vector<float> out = run(mixer, 20u);
-    double dry_level = 0.0;
-    double filtered_level = 0.0;
-    for (std::size_t i = 200u; i < 600u; ++i) {
-        dry_level = std::max(dry_level, std::fabs(static_cast<double>(out[i * 2u])));
-        filtered_level = std::max(filtered_level, std::fabs(static_cast<double>(out[i * 2u + 1u])));
-    }
-    expect(std::all_of(out.begin(), out.end(), [](float x) { return std::isfinite(x); }), "unstable IIR: every sample finite");
-    expect(filtered_level < 2.0 * dry_level, "unstable IIR: nothing runs away", filtered_level / dry_level);
 }
 
-// Pausing holds the last sample through the IIR; unpausing continues with finite output (GitHub #123 after pause).
-void test_iir_pause_unpause_finite() {
+// GitHub 123: a playing voice whose rate is not a number for a moment plays on once it is one again.
+void test_voice_rate_not_a_number() {
     Game game;
     for (std::uint32_t i = 0; i < 4096u; ++i) {
-        game.put16(i * 2u, static_cast<std::int16_t>(std::lround(16000.0 * std::sin(2.0 * kPi * 700.0 * i / 32000.0))));
+        game.put16(i * 2u, 8192);
     }
-    NebulaVoice& v = game.pcm16(0u, 0u, 4096u, NEBULA_AUDIO_BUS_LEFT, 32767);
-    v.iir_on = 1u;
-    v.iir[0] = 0.4f;
-    v.iir[1] = 0.0f;
-    v.iir[2] = 0.85f;
-    v.iir[3] = 0.0f;
+    NebulaVoice& v = game.pcm16(0u, 0u, 4096u, NEBULA_AUDIO_BUS_LEFT, 32767, true);
     AudioMixer mixer(48000u);
     game.attach(mixer);
-    for (std::uint32_t s = 0; s < 40u; ++s) {
-        mixer.mix(1.0f);
-        (void)mixer.end_frame();
-    }
-    v.paused = 1u;
-    for (std::uint32_t s = 0; s < 80u; ++s) {
-        mixer.mix(1.0f);
-        (void)mixer.end_frame();
-    }
-    v.paused = 0u;
-    std::vector<float> out;
-    for (std::uint32_t s = 0; s < 40u; ++s) {
-        mixer.mix(1.0f);
-        const std::span<const float> frame = mixer.end_frame();
-        out.insert(out.end(), frame.begin(), frame.end());
-    }
-    expect(std::all_of(out.begin(), out.end(), [](float x) { return std::isfinite(x); }),
-           "IIR across pause: every sample finite");
+    (void)run(mixer, 4u);
+    v.rate = std::numeric_limits<float>::quiet_NaN();
+    (void)run(mixer, 4u);
+    v.rate = 32000.0f;
+    const std::vector<float> out = run(mixer, 8u);
+    expect(std::all_of(out.begin(), out.end(), [](float x) { return std::isfinite(x); }) && std::fabs(out[out.size() - 2u]) > 0.01f,
+           "123: a voice plays on after a rate that was not a number", out[out.size() - 2u]);
 }
 
 // AD3: a voice's IIR switched on (the underwater filter coming in), changed and switched off moves from the old filter
@@ -1793,9 +1809,9 @@ int main() {
     test_placed_surround();
     test_fir_delay();
     test_iir();
-    test_iir_bad_coefficients_pass_through();
-    test_iir_unstable_passes_through();
-    test_iir_pause_unpause_finite();
+    test_iir_restart_counted();
+    test_poisoned_send_does_not_stay();
+    test_voice_rate_not_a_number();
     test_iir_switch_fades();
     test_square();
     test_categories();

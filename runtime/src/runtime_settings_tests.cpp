@@ -187,28 +187,6 @@ int main() {
                          std::string(galaxy::show_fps_key(galaxy::ShowFps::Rate)) == "fps" &&
                          std::string(galaxy::show_fps_key(galaxy::ShowFps::RateAndTime)) == "fps_frame_time",
                      "show_fps keys");
-    write_text(settings_path, "movement.spin_circle=0\ncontrols_version=2\n");
-    galaxy::load_runtime_settings_from_file();
-    passed &= expect(!galaxy::get_runtime_settings().modernized_movement.spin_circle, "movement.spin_circle=0 loads");
-    write_text(settings_path, "movement.spin_circle=1\ncontrols_version=2\n");
-    galaxy::load_runtime_settings_from_file();
-    passed &= expect(galaxy::get_runtime_settings().modernized_movement.spin_circle, "movement.spin_circle=1 loads");
-    write_text(settings_path, "movement.star_bit_pickup_radius_percent=200\ncontrols_version=2\n");
-    galaxy::load_runtime_settings_from_file();
-    passed &= expect(galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent == 200u,
-                     "movement.star_bit_pickup_radius_percent loads");
-    write_text(settings_path, "movement.star_bit_pickup_radius_percent=20\ncontrols_version=2\n");
-    galaxy::load_runtime_settings_from_file();
-    passed &= expect(galaxy::get_runtime_settings().modernized_movement.star_bit_pickup_radius_percent == 50u,
-                     "movement.star_bit_pickup_radius_percent clamps low");
-    passed &= expect(!galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
-                         !galaxy::get_runtime_settings().modernized_save.preserve_lives,
-                     "save QoL toggles default off");
-    write_text(settings_path, "save.skip_star_save_confirm=1\nsave.preserve_lives=1\ncontrols_version=2\n");
-    galaxy::load_runtime_settings_from_file();
-    passed &= expect(galaxy::get_runtime_settings().modernized_save.skip_star_save_confirm &&
-                         galaxy::get_runtime_settings().modernized_save.preserve_lives,
-                     "save QoL toggles load from file");
     // The screenshot key: F2 for a file from before the setting, a key's name as the bindings have it, or none.
     passed &= expect(galaxy::get_runtime_settings().screenshot_key == 0x71u, "a file without screenshot_key is F2");
     const auto screenshot_key_of = [&](const char* text) {
@@ -439,24 +417,6 @@ int main() {
                          "settings this build does not know are written back");
         passed &= expect(galaxy::get_sound_settings().audio == galaxy::get_runtime_settings().audio,
                          "the sound thread's copy is the settings'");
-    }
-    {
-        galaxy::RuntimeSettings changed = galaxy::get_runtime_settings();
-        changed.orbit_camera.look_scale = 1.25f;
-        changed.modernized_movement.star_bit_pickup_radius_percent = 175u;
-        changed.access.screen_shake = 42u;
-        galaxy::set_runtime_settings(changed);
-        const galaxy::RuntimeScalarSettings scalar = galaxy::get_runtime_scalar_settings();
-        const galaxy::RuntimeSettings full = galaxy::get_runtime_settings();
-        passed &= expect(scalar.orbit_camera.look_scale == 1.25f &&
-                             scalar.modernized_movement.star_bit_pickup_radius_percent == 175u &&
-                             scalar.access.screen_shake == 42u,
-                         "scalar snapshot holds published orbit, movement and access fields");
-        passed &= expect(scalar.text_speed == full.text_speed && scalar.menu_text_size == full.menu_text_size &&
-                             scalar.show_fps == full.show_fps && scalar.orbit_camera == full.orbit_camera &&
-                             scalar.modernized_movement == full.modernized_movement && scalar.hud == full.hud &&
-                             scalar.access == full.access,
-                         "scalar snapshot matches the locked settings' scalar fields");
     }
     write_text(settings_path, "audio_master_gain=1\n");
     galaxy::load_runtime_settings_from_file();

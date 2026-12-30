@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 // The game window and input on SDL3 platforms (sdl_host.h, host_window.h and the window functions of render_api.h):
 // the SDL window and its Vulkan surface; its events (size, focus, quit, the finger and the mouse as the pointer, keys,
@@ -14,12 +15,19 @@
 #include "galaxy/host_wait.h"
 #include "galaxy/input/event_slices.h"
 #include "galaxy/input/device_motion.h"
-
 #include "galaxy/input/host_input.h"
+#include "galaxy/input/impulses.h"
+#include "galaxy/input/pen.h"
 #include "galaxy/input/key_positions.h"
+#include "galaxy/input/window_keys.h"
 #include "galaxy/input/mouse_look_hold.h"
 #include "galaxy/mod_import.h"
+#include "galaxy/one_game.h"
+#include "galaxy/menu_pads.h"
+#include "galaxy/desktop_window.h"
 #include "galaxy/native_settings_pad.h"
+#include "galaxy/rumble.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render_api.h"
 #include "galaxy/render/host_window.h"
 #include "galaxy/luma_system_platform.h"
@@ -27,6 +35,9 @@
 #include "galaxy/ui/launcher.h"
 #include <deque>
 #include "pad_hardware_sdl.h"
+#if defined(NEBULA_DISPLAY_SDL)
+#include "display_backend_sdl.h"
+#endif
 #include "sdl_host.h"
 
 #include "galaxy/render/desktop_display.h"
@@ -114,16 +125,19 @@ void ios_touch_arranging_done() noexcept;
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace galaxy::sdl {
 
-// The device that gave input last (button_icons' Auto): none (touch controls), the keyboard and mouse, or a
-// controller: kLastPad plus its scheme.
+// The device that gave input last (button_icons' Auto): none yet (or the controller that did has gone), the keyboard
+// and mouse, the touch controls, or a controller: kLastPad plus its scheme.
 constexpr std::uint32_t kLastNone = 0u;
 constexpr std::uint32_t kLastKeyboard = 1u;
-constexpr std::uint32_t kLastPad = 2u;
+constexpr std::uint32_t kLastTouch = 2u;
+constexpr std::uint32_t kLastPad = 3u;
 std::atomic<std::uint32_t> g_last_input{kLastNone};
+std::atomic<std::uint32_t> g_last_pad_slot{0u};  // the place of g_last_input's controller in the list
 // The icon model (input::ButtonIconModel) of the pad that gave input last.
 std::atomic<std::uint8_t> g_last_pad_icons{0};
 std::atomic<SDL_JoystickID> g_last_pad{0};
@@ -175,6 +189,10 @@ std::atomic<Uint32> g_wake_event{0u};
 galaxy::WakeWait g_pump_wake;
 #endif
 
+// A tap on the screen while Controller or a Wii Remote mode has nothing in hand: the touch controls asked for, applied on
+// SDL's thread at the next pump (use_touch_controls).
+std::atomic<bool> g_touch_controls_asked{false};
+
 void wake_pump() noexcept {
     if (const Uint32 type = g_wake_event.load(std::memory_order_acquire); type != 0u) {
         SDL_Event wake{};
@@ -187,10 +205,8 @@ void wake_pump() noexcept {
 std::mutex g_menu_keys_mutex;
 std::deque<std::uintptr_t> g_menu_keys;
 galaxy::input::NativeSettingsPadState g_menu_pad{};
-std::atomic<std::uint16_t> g_menu_pad_buttons_snapshot{0u};
-std::optional<galaxy::input::DeviceKey> g_capture_device;
-std::optional<galaxy::input::InputSource> g_capture_result;
-std::uint32_t g_capture_previous = 0u;
+galaxy::input::MenuPads g_menu_pads;       // the pump's thread
+galaxy::input::BindingWait g_binding_wait;  // g_input_mutex
 // Each pad's motion integrator, its last gyro sample's sensor time and its last accelerometer sample, touch surface
 // state: SDL's thread.
 std::array<galaxy::input::switch_hid::SwitchMotion, kMaxPads> g_motion{};
@@ -229,7 +245,8 @@ std::atomic<bool> g_device_accelerometer{false};
 // pointer, 4 none: the settings are open.
 std::atomic<int> g_device_motion_wanted{0};
 // The phone's choices as the last pump read them (Java's thread feeds the samples).
-std::atomic<bool> g_phone_pointer{false}, g_phone_invert{false}, g_phone_shake{true};
+std::atomic<bool> g_phone_pointer{false}, g_phone_shake{true};
+std::atomic<bool> g_phone_invert_x{false}, g_phone_invert_y{false};
 std::atomic<float> g_phone_gyro_sensitivity{1.0f};
 std::atomic<unsigned> g_phone_shake_sensitivity{3u};
 std::uint64_t g_device_samples = 0u;               // fed to the borrower since it took them
@@ -244,7 +261,6 @@ Motors g_motors_sent{};
 std::mutex g_pad_lights_mutex;
 PadLights g_pad_lights{};
 PadLights g_pad_lights_sent{};
-
 std::uint64_t g_rumble_sent_ms = 0;
 
 // A finger's travel on a pointer screen, in pixels, not yet turned into the wheel's steps. Guarded by g_input_mutex.
@@ -471,7 +487,8 @@ std::atomic<bool> g_display_arr{false};
 // game's own frames (diagnostics values, G10.5m): vote-default votes DEFAULT in place of FIXED_SOURCE, vote-always
 // switches ALWAYS in place of ONLY_IF_SEAMLESS.
 // ANativeWindow_setFrameRate (API 30) and its change-strategy form (API 31), looked up by name: below Android 11 the
-// surface casts no vote, and the activity's display mode is the request (GameActivity.applyDisplayRate).
+// surface casts no vote, and the activity's display mode is the request (GameActivity.applyDisplayRate). That mode is
+// asked on every version, so for the game's own frames on a 60/120 Hz panel it holds the 60 Hz one beside this vote.
 struct FrameRateVote {
     int32_t (*rate)(ANativeWindow*, float, int8_t) = nullptr;
     int32_t (*strategy)(ANativeWindow*, float, int8_t, int8_t) = nullptr;
@@ -623,6 +640,7 @@ int virtual_key(SDL_Scancode code) noexcept {
     case SDL_SCANCODE_SEMICOLON: return VK_OEM_1;
     case SDL_SCANCODE_APOSTROPHE: return VK_OEM_7;
     case SDL_SCANCODE_GRAVE: return VK_OEM_3;
+    case SDL_SCANCODE_NONUSBACKSLASH: return VK_OEM_102;  // the ISO key beside the left Shift
     case SDL_SCANCODE_COMMA: return VK_OEM_COMMA;
     case SDL_SCANCODE_PERIOD: return VK_OEM_PERIOD;
     case SDL_SCANCODE_SLASH: return VK_OEM_2;
@@ -650,6 +668,28 @@ int virtual_key(SDL_Scancode code) noexcept {
     case SDL_SCANCODE_RSHIFT: return VK_RSHIFT;
     case SDL_SCANCODE_RALT: return VK_RMENU;
     default: return 0;
+    }
+}
+
+// What the keymap prints on each letter and punctuation key, by virtual key (key_character): read where SDL's events are
+// pumped, its keymap being that thread's.
+std::array<std::atomic<char16_t>, 256> g_key_characters{};
+
+void read_key_characters() noexcept {
+    std::array<char16_t, 256> found{};
+    for (int code = 0; code < static_cast<int>(SDL_SCANCODE_COUNT); ++code) {
+        const auto scancode = static_cast<SDL_Scancode>(code);
+        const int key = virtual_key(scancode);
+        if (!((key >= 'A' && key <= 'Z') || (key >= 0xBA && key < 0x100))) {
+            continue;  // the digits and named keys keep their names
+        }
+        const SDL_Keycode printed = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+        if (printed > 0x20 && printed <= 0xFFFF) {
+            found[static_cast<std::size_t>(key)] = static_cast<char16_t>(printed);
+        }
+    }
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        g_key_characters[i].store(found[i], std::memory_order_relaxed);
     }
 }
 
@@ -768,7 +808,6 @@ void feed_pad_motion(std::size_t index, const float (&gyro)[3], const std::array
         tuning = galaxy::input::device_motion_tuning(scheme_of(g_gamepads[index]), tuning);
     }
 #endif
-
     sw::MotionSettings settings{};
     settings.shake = tuning.motion_shake != galaxy::input::MotionShake::Off;
     settings.shake_sensitivity = tuning.shake_sensitivity;
@@ -780,6 +819,8 @@ void feed_pad_motion(std::size_t index, const float (&gyro)[3], const std::array
                                                          settings.shake_sensitivity);
     }
 #endif
+    settings.sticks = {axis(g_gamepads[index], SDL_GAMEPAD_AXIS_LEFTX), axis(g_gamepads[index], SDL_GAMEPAD_AXIS_LEFTY),
+                       axis(g_gamepads[index], SDL_GAMEPAD_AXIS_RIGHTX), axis(g_gamepads[index], SDL_GAMEPAD_AXIS_RIGHTY)};
     const sw::SwitchMotion::Output out = g_motion[index].feed(imu, dt, now_us, settings);
     PadMotion& motion = g_input.motion[index];
     motion.imu_live = true;
@@ -1036,7 +1077,8 @@ void reset_pad_motion(std::size_t index) {
 // sensors all change during play. True: the activity has to be told (deviceMotionChanged). g_input_mutex held.
 bool choose_motion_borrower(const galaxy::RuntimeSettings& settings, bool wii_remote, bool settings_open) {
     g_phone_pointer.store(settings.phone_gyro_pointer, std::memory_order_relaxed);
-    g_phone_invert.store(settings.phone_invert_pointer_y, std::memory_order_relaxed);
+    g_phone_invert_x.store(settings.phone_invert_pointer_x, std::memory_order_relaxed);
+    g_phone_invert_y.store(settings.phone_invert_pointer_y, std::memory_order_relaxed);
     g_phone_shake.store(settings.phone_shake, std::memory_order_relaxed);
     g_phone_gyro_sensitivity.store(settings.phone_gyro_sensitivity, std::memory_order_relaxed);
     g_phone_shake_sensitivity.store(settings.phone_shake_sensitivity, std::memory_order_relaxed);
@@ -1300,6 +1342,34 @@ void pad_button_down(const SDL_GamepadButtonEvent& event) {
     }
 }
 
+// When each pad's battery is next read, and the pad it was read from (g_input_mutex held).
+std::array<std::uint64_t, kMaxPads> g_battery_due_ms{};
+std::array<SDL_JoystickID, kMaxPads> g_battery_pad{};
+static_assert(SDL_POWERSTATE_ON_BATTERY == 1 && SDL_POWERSTATE_CHARGING == 3 && SDL_POWERSTATE_CHARGED == 4);
+
+// A mouse button pressed while a keyboard row waits is that row's, and neither the menu's click nor the game's. Never with
+// g_input_mutex held: the menu asks this file for it with its own lock held.
+void take_bound_mouse(unsigned pressed) {
+    for (unsigned bit = 0u; bit < 5u; ++bit) {
+        if (((pressed >> bit) & 1u) == 0u || !galaxy::render::native_settings_capture_mouse(static_cast<galaxy::input::MouseButton>(bit))) {
+            continue;
+        }
+        const std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_input.keys.mouse = static_cast<std::uint8_t>(g_input.keys.mouse & ~(1u << bit));
+        g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse & ~(1u << bit));
+        galaxy::render::host_window::mod_mouse_button(bit, false);
+    }
+}
+
+// The controllers as the menu's step reads them, each by its place in the list of controllers.
+std::array<galaxy::input::MenuPad, kMaxPads> menu_pads_of(const InputState& state) noexcept {
+    std::array<galaxy::input::MenuPad, kMaxPads> pads{};
+    for (std::size_t i = 0; i < kMaxPads; ++i) {
+        pads[i] = {state.pads[i], static_cast<std::uint32_t>(i)};
+    }
+    return pads;
+}
+
 void sample_gamepads() {
     namespace pad = galaxy::input::pad;
     for (std::size_t i = 0; i < kMaxPads; ++i) {
@@ -1315,6 +1385,13 @@ void sample_gamepads() {
         sample.connected = true;
         sample.scheme = scheme_of(gamepad);
         g_input.pad_icons[i] = icon_model_of(gamepad);
+        if (const std::uint64_t now_ms = galaxy::steady_ms(); g_battery_pad[i] != g_input.pad_ids[i] || now_ms >= g_battery_due_ms[i]) {
+            g_battery_pad[i] = g_input.pad_ids[i];
+            g_battery_due_ms[i] = now_ms + 1000u;
+            int percent = -1;
+            const SDL_PowerState power = SDL_GetGamepadPowerInfo(gamepad, &percent);
+            g_input.pad_batteries[i] = galaxy::input::sdl_battery(static_cast<int>(power), percent);
+        }
         std::uint32_t bits = 0;
         for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b) {
             if (SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(b))) {
@@ -1331,35 +1408,18 @@ void sample_gamepads() {
         sample.axes[5] = std::max(0.0f, axis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
         if (bits != 0u || std::any_of(std::begin(sample.axes), std::end(sample.axes), [](float a) { return std::abs(a) > 0.5f; })) {
             g_last_input.store(kLastPad + static_cast<std::uint32_t>(sample.scheme), std::memory_order_relaxed);
+            g_last_pad_slot.store(static_cast<std::uint32_t>(i), std::memory_order_relaxed);
             g_last_pad_icons.store(static_cast<std::uint8_t>(g_input.pad_icons[i]), std::memory_order_relaxed);
             g_last_pad.store(g_input.pad_ids[i], std::memory_order_relaxed);
         }
         sample_pad_motion(i, gamepad);
         poll_pad_motion(i, gamepad);
         report_pad_motion(i);
-        if (g_capture_device.has_value() && g_capture_device->scheme == sample.scheme && !g_capture_result.has_value()) {
-            const std::uint32_t fresh = bits & ~g_capture_previous;
-            if (fresh != 0u) {
-                g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::Button, static_cast<std::uint8_t>(std::countr_zero(fresh))};
-            } else {
-                for (std::size_t axis_index = 0; axis_index < std::size(sample.axes); ++axis_index) {
-                    if (sample.axes[axis_index] >= 0.6f) {
-                        g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::AxisPositive, static_cast<std::uint8_t>(axis_index)};
-                        break;
-                    }
-                    if (sample.axes[axis_index] <= -0.6f) {
-                        g_capture_result = galaxy::input::InputSource{galaxy::input::SourceKind::AxisNegative, static_cast<std::uint8_t>(axis_index)};
-                        break;
-                    }
-                }
-            }
-            // The menu waits for the press: told as the Windows host tells it, it takes the input and binds it.
-            if (g_capture_result.has_value()) {
-                const std::lock_guard<std::mutex> keys(g_menu_keys_mutex);
-                g_menu_keys.push_back(galaxy::host::kBindingCaptureKey);
-            }
-        }
-        g_capture_previous = bits;
+    }
+    // A binding row that waits takes its press here; the menu is told as the Windows host tells it.
+    if (g_binding_wait.sample(g_menu_pads, menu_pads_of(g_input))) {
+        const std::lock_guard<std::mutex> keys(g_menu_keys_mutex);
+        g_menu_keys.push_back(galaxy::host::kBindingCaptureKey);
     }
 }
 
@@ -1383,6 +1443,7 @@ void open_gamepad(SDL_JoystickID id) {
 #endif
             if (slot != nullptr) {
                 // A new controller's motion starts from rest, never from the last one in this slot.
+                const std::lock_guard<std::mutex> lock(g_input_mutex);
                 g_motion[index] = {};
                 g_motion_ns[index] = 0u;
                 g_accel_valid[index] = false;
@@ -1411,6 +1472,8 @@ void open_gamepad(SDL_JoystickID id) {
             return;
         }
     }
+    std::fprintf(stderr, "[input] gamepad \"%s\" not used: %u are connected already, the most the game reads\n",
+                 SDL_GetGamepadNameForID(id), static_cast<unsigned>(kMaxPads));
 }
 
 void close_gamepad(SDL_JoystickID id) {
@@ -1420,13 +1483,25 @@ void close_gamepad(SDL_JoystickID id) {
             slot = nullptr;
         }
     }
+    // A controller left without a slot when it came takes the one freed.
+    int count = 0;
+    if (SDL_JoystickID* const ids = SDL_GetGamepads(&count)) {
+        for (int i = 0; i < count; ++i) {
+            if (ids[i] == id || SDL_GetGamepadFromID(ids[i]) != nullptr) continue;
+            open_gamepad(ids[i]);
+            break;
+        }
+        SDL_free(ids);
+    }
     if (g_last_pad.load(std::memory_order_relaxed) == id && g_last_input.load(std::memory_order_relaxed) >= kLastPad) {
         g_last_input.store(kLastNone, std::memory_order_relaxed);
     }
 }
 
 // The first finger on the picture is the pointer; x, y in window pixels. Called with g_input_mutex held.
-void finger_event(std::uint64_t id, float x, float y, bool down, bool up) {
+// `cancelled`: an up the system made (a call, a system gesture, SDL's FINGER_CANCELED): no tap, and the menu takes it as a
+// finger that moved, never as a press.
+void finger_event(std::uint64_t id, float x, float y, bool down, bool up, bool cancelled = false) {
     const std::uint64_t now = galaxy::steady_ms();
     if (down && !g_pointer_finger_valid) {
         g_pointer_finger = id;
@@ -1471,10 +1546,13 @@ void finger_event(std::uint64_t id, float x, float y, bool down, bool up) {
     g_input.finger_y = y;
     g_input.finger_ms = now;
     g_input.finger_down = !up;
+    if (up && cancelled) {
+        g_input.finger_moved = true;
+    }
     if (up) {
         g_pointer_finger_valid = false;
         finger_speed(now_us, g_input.finger_vx, g_input.finger_vy);
-        if (now - g_finger_down_ms <= kTapMs && g_finger_travel <= kTapTravel) {
+        if (!cancelled && now - g_finger_down_ms <= kTapMs && g_finger_travel <= kTapTravel) {
             ++g_input.taps;
             g_input.tap_x = x;
             g_input.tap_y = y;
@@ -1527,9 +1605,14 @@ void ios_hide_controls_for_controller() {
 }
 
 void ios_reveal_controls() {
-    if (galaxy::get_runtime_settings().input_mode == galaxy::RuntimeInputMode::Auto &&
-        !g_ios_controls_wanted.exchange(true, std::memory_order_relaxed)) {
+    const galaxy::RuntimeInputMode mode = galaxy::get_runtime_settings().input_mode;
+    if (mode == galaxy::RuntimeInputMode::Auto && !g_ios_controls_wanted.exchange(true, std::memory_order_relaxed)) {
         ios_apply_controls();
+    }
+    // Controller or a Wii Remote mode with nothing in hand: the finger asks for the touch controls (the lost-controller
+    // message says so), as on Android.
+    if ((mode == galaxy::RuntimeInputMode::Controller || galaxy::is_wii_remote_mode(mode)) && !pad_connected()) {
+        g_touch_controls_asked.store(true, std::memory_order_release);
     }
 }
 
@@ -1537,7 +1620,7 @@ void ios_reveal_controls() {
 void ios_touch_controls(std::uint32_t held, float stick_x, float stick_y) {
     std::lock_guard<std::mutex> lock(g_input_mutex);
     if ((held & ~g_input.touch_buttons) != 0u) {
-        g_last_input.store(kLastNone, std::memory_order_relaxed);
+        g_last_input.store(kLastTouch, std::memory_order_relaxed);
     }
     g_touch_pressed |= held & ~g_input.touch_buttons;
     g_input.touch_buttons = held;
@@ -1551,9 +1634,9 @@ void ios_touch_pointer(int action, std::uint64_t id, float x, float y) {
     }
     std::lock_guard<std::mutex> lock(g_input_mutex);
     if (action == 0) {
-        g_last_input.store(kLastNone, std::memory_order_relaxed);
+        g_last_input.store(kLastTouch, std::memory_order_relaxed);
     }
-    finger_event(id, x, y, action == 0, action == 2);
+    finger_event(id, x, y, action == 0, action >= 2, action == 3);
 }
 #endif
 
@@ -1790,13 +1873,22 @@ void update_os_cursor() {
         card = g_input.mouse_inside &&
                galaxy::render::screenshot::on_card(static_cast<int>(g_input.finger_x), static_cast<int>(g_input.finger_y));
     }
-    const bool hidden = desktop::os_cursor_hidden(focused, g_background.load(std::memory_order_acquire)) &&
-                        !card && !galaxy::render::native_os_arrow_cursor_visible();
-
+    const bool hidden = desktop::os_cursor_hidden(focused, g_background.load(std::memory_order_acquire)) && !card;
     if (hidden != g_cursor_hidden) {
         g_cursor_hidden = hidden;
         (void)(hidden ? SDL_HideCursor() : SDL_ShowCursor());
         std::fprintf(stderr, "[window] the system's pointer is %s\n", hidden ? "hidden" : "shown");
+    }
+}
+#endif
+
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+// The HOME button pressed once, as Android's back gesture does: the game stops at its HOME Menu (the sound's output is gone,
+// or another app took the sound). Nothing while that menu or Nebula's is open.
+void stop_at_home_menu() noexcept {
+    const std::lock_guard<std::mutex> lock(g_input_mutex);
+    if (!galaxy::render::home_menu_visible() && !galaxy::render::native_window_input_captured()) {
+        g_touch_pressed |= kTouchHome;
     }
 }
 #endif
@@ -1841,12 +1933,7 @@ bool start() noexcept {
     galaxy::ios::watch_opened_files();
     // The game's sound in the audio session as a game's (ios_host.h set_audio_session); headphones taken out press
     // the HOME button once, as Android's back gesture does, so that the game stops at its HOME Menu.
-    galaxy::ios::set_audio_session([] {
-        std::lock_guard<std::mutex> lock(g_input_mutex);
-        if (!galaxy::render::home_menu_visible() && !galaxy::render::native_window_input_captured()) {
-            g_touch_pressed |= kTouchHome;
-        }
-    });
+    galaxy::ios::set_audio_session(&stop_at_home_menu);
 #endif
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     // The host stops the game's clocks itself while the app is out of sight (in_background, from the activity);
@@ -1854,6 +1941,11 @@ bool start() noexcept {
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#if defined(NEBULA_SDL_DESKTOP)
+    // The pen's own events are read; SDL's mouse and touch copies of them would press twice.
+    SDL_SetHint(SDL_HINT_PEN_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
+#endif
 #if defined(__ANDROID__)
     // A Switch or PlayStation controller on a cable is read from its own reports by SDL's drivers (HIDAPI), motion
     // included, as on a PC; Android asks once whether Nebula may use the USB device. SDL leaves HIDAPI off on Android
@@ -1870,6 +1962,13 @@ bool start() noexcept {
         return false;
     }
     g_wake_event.store(SDL_RegisterEvents(1), std::memory_order_release);
+    read_key_characters();
+    // Events nothing here reads, each a copy of another a controller's report already sent (the joystick's own axis event wakes the
+    // pump, which then reads the pad whole): at 1000 reports a second they were most of the queue. The joystick's events stay on:
+    // SDL's gamepads are fed by them.
+    for (const Uint32 unread : {SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_UPDATE_COMPLETE, SDL_EVENT_JOYSTICK_UPDATE_COMPLETE}) {
+        SDL_SetEventEnabled(unread, false);
+    }
 #if defined(__ANDROID__)
     // Every event pushed (touch, keys and pads from the activity's threads, the wake above) ends the pump's block.
     if (!SDL_AddEventWatch([](void*, SDL_Event*) -> bool { g_pump_wake.wake(); return true; }, nullptr)) {
@@ -1984,8 +2083,12 @@ void run_requests() {
         }
     }
 #endif
-    const std::uint32_t pad = g_rumble_pad.load(std::memory_order_relaxed);
-    const std::uint32_t level = g_rumble_level.load(std::memory_order_relaxed);
+    // Off out of sight, without the focus (a phone's game keeps its own while it is in sight) and when the game stops.
+    bool in_front = !g_background.load(std::memory_order_acquire);
+    if constexpr (galaxy::kDesktopWindow) {
+        const std::lock_guard<std::mutex> lock(g_input_mutex);
+        in_front = in_front && g_input.window_focused;
+    }
     const std::uint64_t now = galaxy::steady_ms();
     Motors motors;
     for (std::size_t player = 0; player < motors.size(); ++player) {
@@ -1995,7 +2098,6 @@ void run_requests() {
     // Renewed while it lasts, so it never gaps. Each player's gamepad at its player's levels; one more players name at the
     // strongest; one let go stops.
     if (motors != g_motors_sent || (running && now - g_rumble_sent_ms >= 50u)) {
-
         for (SDL_Gamepad* gamepad : g_gamepads) {
             if (gamepad == nullptr) {
                 continue;
@@ -2003,11 +2105,9 @@ void run_requests() {
             const SDL_JoystickID id = SDL_GetGamepadID(gamepad);
             if (names_pad(motors, id) || names_pad(g_motors_sent, id)) {
                 run_motors(gamepad, motors_of(motors, id));
-
             }
         }
-        g_rumble_sent_pad = pad;
-        g_rumble_sent_level = level;
+        g_motors_sent = motors;
         g_rumble_sent_ms = now;
     }
     PadLights lights;
@@ -2026,7 +2126,7 @@ void run_requests() {
 }
 
 void pump_events(int timeout_ms) noexcept {
-    SDL_Event event;
+    SDL_Event first;
 #if defined(NEBULA_SDL_DESKTOP)
     follow_display_settings();
     update_os_cursor();
@@ -2070,6 +2170,12 @@ void pump_events(int timeout_ms) noexcept {
             (void)(wanted ? SDL_StartTextInput(g_window) : SDL_StopTextInput(g_window));
         }
     }
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+    // The touch controls a finger asked for (g_touch_controls_asked): the menu's Apply, on this thread.
+    if (g_touch_controls_asked.exchange(false, std::memory_order_acq_rel)) {
+        (void)galaxy::render::host_window::use_touch_controls();
+    }
+#endif
     // Every 10 s: this thread's CPU time and how much SDL's event wait took (a wait that polls rather than sleeps).
     static std::int64_t report_cpu = 0;
     static std::int64_t wait_cpu = 0;
@@ -2084,14 +2190,14 @@ void pump_events(int timeout_ms) noexcept {
     // what it was for; one after it ends the block at once.
     g_pump_wake.clear();
     SDL_PumpEvents();
-    bool any = SDL_PollEvent(&event);
+    bool any = SDL_PollEvent(&first);
     if (!any && timeout_ms > 0) {
         (void)g_pump_wake.wait_for(std::chrono::milliseconds(timeout_ms));
         SDL_PumpEvents();
-        any = SDL_PollEvent(&event);
+        any = SDL_PollEvent(&first);
     }
 #else
-    bool any = SDL_WaitEventTimeout(&event, timeout_ms);
+    const bool any = SDL_WaitEventTimeout(&first, timeout_ms);
 #endif
     wait_cpu += galaxy::render::vk::thread_cpu_ns() - wait_start;
     ++waits;
@@ -2120,6 +2226,7 @@ void pump_events(int timeout_ms) noexcept {
     static std::array<int, SDL_SCANCODE_COUNT> s_down_as{};
     std::vector<MenuKey> menu_keys;
     int menu_wheel = 0;
+    unsigned menu_mouse = 0u;  // the mouse buttons pressed in this pump, for a binding row
     std::vector<std::filesystem::path> dropped;
 #if !defined(__ANDROID__)
     // What the system opened Nebula with (--import; the desktop entry's %u), at the first pump: a
@@ -2129,6 +2236,23 @@ void pump_events(int timeout_ms) noexcept {
         dropped.push_back(std::move(opened));
     }
 #endif
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+    // What a second start of the game was opened with (one_game.h): looked for twice a second; the window comes forward for it.
+    {
+        static std::chrono::steady_clock::time_point s_looked{};
+        if (const auto now = std::chrono::steady_clock::now(); now - s_looked >= std::chrono::milliseconds(500)) {
+            s_looked = now;
+            if (auto asked = galaxy::one_game::asked()) {
+                for (std::filesystem::path& opened : *asked) dropped.push_back(std::move(opened));
+                if (galaxy::sdl::g_window != nullptr) {
+                    SDL_Window* const window = static_cast<SDL_Window*>(galaxy::sdl::g_window);
+                    if ((SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0u) SDL_RestoreWindow(window);
+                    SDL_RaiseWindow(window);
+                }
+            }
+        }
+    }
+#endif
 #if defined(__APPLE__) && TARGET_OS_IPHONE && defined(NEBULA_MOD_IMPORT)
     // The mods put in Nebula's folder in the Files app, at the first pump, as files dropped (ios_host.h).
     for (std::filesystem::path& put : galaxy::ios::files_folder_imports()) {
@@ -2136,10 +2260,16 @@ void pump_events(int timeout_ms) noexcept {
     }
 #endif
     bool luma_display = false;  // LumaCore's display snapshot changes (services-system 4), read after the events
-    {
-    std::lock_guard<std::mutex> lock(g_input_mutex);
-    while (any) {
+    const auto apply = [&](std::span<const SDL_Event> events) {
+    std::unique_lock<std::mutex> lock(g_input_mutex);
+    for (const SDL_Event& event : events) {
         luma_display = luma_display || galaxy::luma_system::sdl_display_event(event.type);
+#if defined(NEBULA_DISPLAY_SDL)
+        // svc.display's windows: what is theirs goes to them alone, never into the game window's input.
+        if (galaxy::sdl::display_event(event, g_window)) {
+            continue;
+        }
+#endif
         switch (event.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -2199,28 +2329,37 @@ void pump_events(int timeout_ms) noexcept {
             g_input.mouse_inside = false;
             galaxy::render::host_window::mod_mouse_over.store(false, std::memory_order_relaxed);
             break;
-        // Focus gained or lost (point 5 (b)).
+        case SDL_EVENT_KEYMAP_CHANGED:
+            read_key_characters();
+            break;
+        // Focus gained or lost (point 5 (b)). Between the game's window and a mod's display (svc.display) the game keeps it:
+        // nothing is asked again, for the question holds the presents at its own rate while it runs.
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
-            g_input.window_focused = true;
-            galaxy::render::g_display_recheck.store(true, std::memory_order_release);
+            if (!std::exchange(g_input.window_focused, true)) {
+                galaxy::render::g_display_recheck.store(true, std::memory_order_release);
+            }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             galaxy::render::g_display_recheck.store(true, std::memory_order_release);
             g_input.window_focused = false;
+            // Held and pressed alike: a key the window no longer sees come up is not given to the game after it.
             g_input.keys = {};
+            g_keys_pressed = {};
             galaxy::luma_input::text_focus_lost();
+            galaxy::render::native_settings_focus_lost();
             break;
         case SDL_EVENT_FINGER_DOWN:
         case SDL_EVENT_FINGER_MOTION:
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED:
             // Platforms whose touches reach SDL (Android's go to the activity's controls, nativePointer).
-            g_last_input.store(kLastNone, std::memory_order_relaxed);
+            g_last_input.store(kLastTouch, std::memory_order_relaxed);
             g_input.mouse_pointer = false;
             finger_event(event.tfinger.fingerID, event.tfinger.x * static_cast<float>(g_input.window_width),
                          event.tfinger.y * static_cast<float>(g_input.window_height),
                          event.type == SDL_EVENT_FINGER_DOWN,
-                         event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED);
+                         event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED,
+                         event.type == SDL_EVENT_FINGER_CANCELED);
             break;
         case SDL_EVENT_MOUSE_MOTION: {
             if (g_mouse_look_held) {
@@ -2254,9 +2393,73 @@ void pump_events(int timeout_ms) noexcept {
             g_input.mouse_inside = true;
             if (event.motion.which != SDL_TOUCH_MOUSEID) {
                 galaxy::render::host_window::mod_mouse_at(g_input.finger_x, g_input.finger_y, true);
+                // By the event's own time: a pump reads many moves at once.
+                galaxy::input::add_pointer_move(g_input.finger_x, g_input.finger_y, g_input.window_height, event.motion.timestamp / 1000u);
             }
             break;
         }
+#if defined(NEBULA_SDL_DESKTOP)
+        // On Android and iOS a pen stays a finger on the on-screen controls, as SDL gives it.
+        case SDL_EVENT_PEN_PROXIMITY_OUT:
+        case SDL_EVENT_PEN_MOTION:
+        case SDL_EVENT_PEN_DOWN:
+        case SDL_EVENT_PEN_UP:
+        case SDL_EVENT_PEN_BUTTON_DOWN:
+        case SDL_EVENT_PEN_BUTTON_UP: {
+            // A tablet's pen is the pointer: tip the left button, barrel the right (input/pen.h). SDL makes no mouse or
+            // touch events of it (the hints at start).
+            static galaxy::input::PenTracker s_pen;
+            if (g_mouse_look_held) break;
+            galaxy::input::PenChanges changes;
+            if (event.type == SDL_EVENT_PEN_PROXIMITY_OUT) {
+                changes = s_pen.leave();
+            } else {
+                SDL_PenInputFlags flags = 0;
+                float x = 0.0f, y = 0.0f;
+                if (event.type == SDL_EVENT_PEN_MOTION) {
+                    flags = event.pmotion.pen_state;
+                    x = event.pmotion.x;
+                    y = event.pmotion.y;
+                } else if (event.type == SDL_EVENT_PEN_DOWN || event.type == SDL_EVENT_PEN_UP) {
+                    flags = event.ptouch.pen_state;
+                    x = event.ptouch.x;
+                    y = event.ptouch.y;
+                } else {
+                    flags = event.pbutton.pen_state;
+                    x = event.pbutton.x;
+                    y = event.pbutton.y;
+                }
+                const float density = g_window != nullptr ? SDL_GetWindowPixelDensity(g_window) : 1.0f;
+                g_input.finger_x = x * (density > 0.0f ? density : 1.0f);
+                g_input.finger_y = y * (density > 0.0f ? density : 1.0f);
+                g_input.finger_ms = galaxy::steady_ms();
+                g_input.mouse_pointer = true;
+                g_input.mouse_inside = true;
+                galaxy::render::host_window::mod_mouse_at(g_input.finger_x, g_input.finger_y, true);
+                galaxy::input::add_pointer_move(g_input.finger_x, g_input.finger_y, g_input.window_height,
+                                                event.common.timestamp / 1000u);
+                const bool tip = event.type == SDL_EVENT_PEN_DOWN ||
+                                 (event.type != SDL_EVENT_PEN_UP && (flags & SDL_PEN_INPUT_DOWN) != 0u);
+                changes = s_pen.report(tip, (flags & SDL_PEN_INPUT_BUTTON_1) != 0u);
+            }
+            for (const galaxy::input::PenButtonChange change : changes) {
+                const unsigned bit = static_cast<unsigned>(change.button);
+                if (bit == 0u && galaxy::render::screenshot_card_click(change.down, static_cast<int>(g_input.finger_x),
+                                                                       static_cast<int>(g_input.finger_y))) {
+                    continue;
+                }
+                g_input.keys.mouse = static_cast<std::uint8_t>(
+                    change.down ? (g_input.keys.mouse | (1u << bit)) : (g_input.keys.mouse & ~(1u << bit)));
+                galaxy::render::host_window::mod_mouse_button(bit, change.down);
+                if (change.down) {
+                    menu_mouse |= 1u << bit;
+                    g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse | (1u << bit));
+                    g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
+                }
+            }
+            break;
+        }
+#endif
         case SDL_EVENT_MOUSE_WHEEL: {
             // In 120ths of a notch, positive scrolling back up the page (Windows' WHEEL_DELTA), as the game takes it. The
             // turn as the system gives it: with natural scrolling on (SDL_MOUSEWHEEL_FLIPPED) the list moves the way every
@@ -2286,6 +2489,7 @@ void pump_events(int timeout_ms) noexcept {
                 down ? (g_input.keys.mouse | (1u << bit)) : (g_input.keys.mouse & ~(1u << bit)));
             if (event.button.which != SDL_TOUCH_MOUSEID) {
                 galaxy::render::host_window::mod_mouse_button(bit, down);
+                if (down) menu_mouse |= 1u << bit;
             }
             if (down) {
                 g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse | (1u << bit));
@@ -2360,13 +2564,17 @@ void pump_events(int timeout_ms) noexcept {
                                      (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0});
             }
             break;
+        // Opening or closing a controller talks to it (a Switch or DualSense's set-up takes tenths of a second): not with the
+        // lock the game's reads wait on.
         case SDL_EVENT_GAMEPAD_ADDED:
+            lock.unlock();
             open_gamepad(event.gdevice.which);
 #if defined(__APPLE__) && TARGET_OS_IPHONE && defined(NEBULA_GPU_METAL)
             if (SDL_Gamepad* const pad = SDL_GetGamepadFromID(event.gdevice.which); pad != nullptr && !simulator_pad(pad)) {
                 ios_hide_controls_for_controller();  // a controller (GCController) connected: the on-screen controls stand aside
             }
 #endif
+            lock.lock();
             break;
         case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
             pad_sensor_event(event.gsensor);
@@ -2375,12 +2583,14 @@ void pump_events(int timeout_ms) noexcept {
             pad_button_down(event.gbutton);
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
+            lock.unlock();
             close_gamepad(event.gdevice.which);
 #if defined(__APPLE__) && TARGET_OS_IPHONE && defined(NEBULA_GPU_METAL)
             if (!pad_connected()) {
                 ios_reveal_controls();  // the last one gone: the on-screen controls come back
             }
 #endif
+            lock.lock();
             break;
 #if !defined(__ANDROID__)
         // Files dropped on the window: a save to the save import, mods to the importer, Mii files to the Mii import
@@ -2394,7 +2604,6 @@ void pump_events(int timeout_ms) noexcept {
         default:
             break;
         }
-        any = SDL_PollEvent(&event);
     }
     };
     if (any) {
@@ -2417,7 +2626,6 @@ void pump_events(int timeout_ms) noexcept {
 #endif
     {
     const std::lock_guard<std::mutex> lock(g_input_mutex);
-
 #if defined(__ANDROID__)
     device_motion_changed = choose_motion_borrower(device_settings, wii_remote, settings_open);
     drain_android_pad_sensors();
@@ -2432,44 +2640,33 @@ void pump_events(int timeout_ms) noexcept {
     if (luma_display) {
         galaxy::luma_system::sdl_window_changed(g_window);
     }
-    // Pad 0 of the connected ones drives the menu as a controller does on Windows.
+    // The controllers drive the menu, all of them as one, as on Windows; not while a binding row waits for a press.
     {
-        static bool s_menu_overlay_prior = false;
-        const bool menu_overlay_visible = galaxy::render::native_settings_overlay_visible() ||
-                                            galaxy::render::home_menu_visible() ||
-                                            galaxy::ui::launcher_visible() || galaxy::bench::running();
-        const InputState state = input_state();
-        for (const galaxy::input::PadSample& sample : state.pads) {
-            if (!sample.connected) {
-                continue;
-            }
-            // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button), as on Windows.
-            const std::uint16_t buttons = galaxy::input::settings_pad_buttons(sample.scheme, sample.buttons);
-            galaxy::sdl::g_menu_pad_buttons_snapshot.store(buttons, std::memory_order_relaxed);
-            if (menu_overlay_visible && !s_menu_overlay_prior) {
-                galaxy::input::native_settings_pad_hide_held(g_menu_pad, buttons, sample.axes[0], sample.axes[1],
-                                                             sample.axes[3]);
-            }
+        bool waiting = false;
+        {
+            const std::lock_guard<std::mutex> lock(g_input_mutex);
+            waiting = g_binding_wait.waiting();
+        }
+        // The unified buttons are the menu's, by their labels (Nintendo's A is the right face button).
+        const galaxy::input::MenuPadWord pads = g_menu_pads.word(waiting, menu_pads_of(input_state()));
+        galaxy::input::MenuPadHold hold{};
+        if (pads.connected) {
             const galaxy::input::NativeSettingsPadStep step = galaxy::input::native_settings_pad_step(
-                g_menu_pad, buttons, sample.axes[0], sample.axes[1], menu_overlay_visible,
-                galaxy::steady_ms(), galaxy::render::native_menu_unified_pointer_active());
+                g_menu_pad, pads.buttons, pads.stick_x, pads.stick_y,
+                galaxy::render::native_settings_overlay_visible() || galaxy::render::home_menu_visible() ||
+                    galaxy::ui::launcher_visible() || galaxy::bench::running(),
+                galaxy::steady_ms(), pads.right_y);
             for (std::size_t i = 0; i < step.key_count; ++i) {
-                (void)galaxy::render::native_settings_pad_key(
-                    step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
+                galaxy::render::native_settings_post_key(step.keys[i] | (((step.repeats >> i) & 1u) != 0u ? galaxy::render::kMenuKeyRepeat : 0u));
             }
-            break;
+            hold = galaxy::input::menu_pad_hold(pads, step.game_buttons, step.game_neutral);
         }
-        bool any_pad = false;
-        for (const galaxy::input::PadSample& sample : state.pads) {
-            if (sample.connected) {
-                any_pad = true;
-                break;
-            }
+        // For the game's reads; a press kept for one of them (P-075) that is the menu's is dropped.
+        const std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_input.pad_hold = hold;
+        for (std::size_t i = 0; i < kMaxPads; ++i) {
+            g_pad_pressed[i] &= ~galaxy::input::unified_from_settings_pad(g_input.pads[i].scheme, hold.buttons, 0u);
         }
-        if (!any_pad) {
-            galaxy::sdl::g_menu_pad_buttons_snapshot.store(0u, std::memory_order_relaxed);
-        }
-        s_menu_overlay_prior = menu_overlay_visible;
     }
     {
         // A tenth of the window's height is a wheel notch. The game's list scrolls it itself and takes no key from it.
@@ -2481,8 +2678,14 @@ void pump_events(int timeout_ms) noexcept {
             galaxy::render::host_window::pointer_wheel.fetch_add(steps, std::memory_order_relaxed);
         }
     }
+    take_bound_mouse(menu_mouse);
     if (menu_wheel != 0 && !galaxy::render::native_settings_wheel(menu_wheel)) {
         galaxy::render::host_window::pointer_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
+        // A notch the settings menu did not take is a binding's too (input/impulses.h), unless orbit zoom takes
+        // pointer_wheel instead.
+        if (!galaxy::orbit_camera::orbit_reserves_mouse_wheel(galaxy::orbit_camera::orbit_game_bridge())) {
+            galaxy::input::g_binding_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
+        }
         galaxy::render::host_window::mod_wheel.fetch_add(menu_wheel, std::memory_order_relaxed);
         galaxy::render::host_window::mod_mouse_seen.store(true, std::memory_order_relaxed);
     }
@@ -2490,7 +2693,6 @@ void pump_events(int timeout_ms) noexcept {
         const bool taken = key.down && galaxy::render::native_settings_handle_window_key(static_cast<std::uintptr_t>(key.key), key.repeat, static_cast<std::uint32_t>(key.key), key.shift, key.modified);
         static galaxy::input::MenuTakenKeys s_menu_keys;
         if (!s_menu_keys.keeps(static_cast<std::uint32_t>(key.key), key.repeat, taken)) {
-
             std::lock_guard<std::mutex> lock(g_input_mutex);
             set_key(key.key, key.position, key.down);
         }
@@ -2591,7 +2793,6 @@ void set_mouse_look(bool hold) noexcept {
 
 void rumble(std::size_t player, std::uint32_t pad_id, float low, float high) noexcept {
     if (player < g_motors_sent.size() && g_motors.publish(player, pad_id, low, high, galaxy::steady_us())) {
-
         wake_pump();  // a new rumble is sent at once (run_requests), not at the pump's bound
     }
 }
@@ -2607,7 +2808,6 @@ void pad_light(std::size_t player, std::uint32_t pad_id, const std::array<std::u
     }
     wake_pump();
 }
-
 
 }  // namespace galaxy::sdl
 
@@ -2640,8 +2840,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativePhon
     galaxy::sdl::PadMotion& motion = galaxy::sdl::g_input.device_motion;
     motion.imu_live = true;
     motion.has_gyro = galaxy::sdl::g_device_gyroscope.load(std::memory_order_relaxed);
-    const float up = galaxy::sdl::g_phone_invert.load(std::memory_order_relaxed) ? -out.pointer_y : out.pointer_y;
-    motion.gyro_x = std::clamp(motion.gyro_x + out.pointer_x, -4.0f, 4.0f);
+    const float right = galaxy::sdl::g_phone_invert_x.load(std::memory_order_relaxed) ? -out.pointer_x : out.pointer_x;
+    const float up = galaxy::sdl::g_phone_invert_y.load(std::memory_order_relaxed) ? -out.pointer_y : out.pointer_y;
+    motion.gyro_x = std::clamp(motion.gyro_x + right, -4.0f, 4.0f);
     motion.gyro_y = std::clamp(motion.gyro_y + up, -4.0f, 4.0f);
     motion.gravity = s_motion.gravity();
     motion.gravity_valid = s_motion.gravity_ready();
@@ -2738,7 +2939,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeTouc
     std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
     const auto held = static_cast<std::uint32_t>(buttons);
     if ((held & ~galaxy::sdl::g_input.touch_buttons) != 0u) {
-        galaxy::sdl::g_last_input.store(galaxy::sdl::kLastNone, std::memory_order_relaxed);
+        galaxy::sdl::g_last_input.store(galaxy::sdl::kLastTouch, std::memory_order_relaxed);
     }
     galaxy::sdl::g_touch_pressed |= held & ~galaxy::sdl::g_input.touch_buttons;
     galaxy::sdl::g_input.touch_buttons = held;
@@ -2747,14 +2948,14 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeTouc
 }
 
 // A finger on the picture that is not on a control (the activity's controls take every touch): action 0 down, 1 moved,
-// 2 up or cancelled; x, y in the picture's pixels.
+// 2 up, 3 cancelled; x, y in the picture's pixels.
 extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativePointer(
     JNIEnv*, jclass, jint action, jint id, jfloat x, jfloat y) {
     std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
     if (action == 0) {
-        galaxy::sdl::g_last_input.store(galaxy::sdl::kLastNone, std::memory_order_relaxed);
+        galaxy::sdl::g_last_input.store(galaxy::sdl::kLastTouch, std::memory_order_relaxed);
     }
-    galaxy::sdl::finger_event(static_cast<std::uint64_t>(id), x, y, action == 0, action == 2);
+    galaxy::sdl::finger_event(static_cast<std::uint64_t>(id), x, y, action == 0, action >= 2, action == 3);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_dev_nebula_galaxy_GameActivity_nativeTitleScreen(JNIEnv*, jclass) {
@@ -2812,9 +3013,38 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeSurf
     galaxy::render::host_window::surface_withdrawn.store(false, std::memory_order_release);
 }
 
-// The panel's fastest refresh rate at its resolution (on start and whenever the display changes).
-extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativePanelRate(JNIEnv*, jclass, jfloat hz) {
+// Another app has the phone's sound (a call, an alarm, its own music), or the game has it again (SoundFocus).
+extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeSoundSilent(JNIEnv*, jclass, jboolean silent) {
+    std::fprintf(stderr, "[sound] %s\n", silent ? "another app's: the game is silent" : "the game's");
+    galaxy::set_background_muted(silent != JNI_FALSE);
+}
+
+// The sound was taken, or the headphones are out: the game stops at its HOME Menu.
+extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeSoundStops(JNIEnv*, jclass) {
+    std::fprintf(stderr, "[sound] the output is gone or another's: the game stops at its HOME Menu\n");
+    galaxy::sdl::stop_at_home_menu();
+}
+
+// The panel's fastest refresh rate at its resolution, and its slowest that shows the game's step evenly (0: none), on start and
+// whenever the display changes.
+extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativePanelRate(JNIEnv*, jclass, jfloat hz, jfloat even_hz) {
     galaxy::sdl::g_panel_fastest_hz.store(hz > 1.0f ? hz : 0.0f, std::memory_order_relaxed);
+    galaxy::render::g_even_refresh_hz.store(even_hz > 1.0f ? even_hz : 0.0f, std::memory_order_relaxed);
+}
+
+// The display's cutouts in the window's pixels, four numbers each (left, top, right, bottom), whenever the window's insets are given anew.
+extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeCutouts(JNIEnv* env, jclass, jintArray sides) {
+    std::vector<jint> given(sides != nullptr ? static_cast<std::size_t>(env->GetArrayLength(sides)) / 4u * 4u : 0u);
+    if (!given.empty()) {
+        env->GetIntArrayRegion(sides, 0, static_cast<jsize>(given.size()), given.data());
+    }
+    std::vector<galaxy::ui::Cutout> cutouts;
+    for (std::size_t i = 0u; i < given.size(); i += 4u) {
+        const auto side = [&](std::size_t k) { return static_cast<std::uint32_t>(std::max(given[i + k], 0)); };
+        cutouts.push_back({side(0u), side(1u), side(2u), side(3u)});
+        std::fprintf(stderr, "[window] a cutout: %u %u to %u %u\n", side(0u), side(1u), side(2u), side(3u));
+    }
+    galaxy::luma_system::set_cutouts(cutouts);
 }
 
 // The touch controls as the activity drew them (TouchControlsView, G10.12), whenever they change: a sheet of premultiplied
@@ -2876,6 +3106,15 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativePlat
     } else {
         std::snprintf(other, sizeof other, "mode %d", static_cast<int>(game_mode));
     }
+    // Said when it changes: the activity reports at each display change, and an LTPO panel's rate turns are display changes.
+    static bool s_any = false;
+    static int s_said = 0;
+    const int said = static_cast<int>(game_mode) * 4 + (power_known == JNI_TRUE ? 2 : 0) + (sustained == JNI_TRUE ? 1 : 0);
+    if (s_any && said == s_said) {
+        return;
+    }
+    s_any = true;
+    s_said = said;
     std::fprintf(stderr, "[platform] game-mode: %s; sustained performance: %s\n", mode,
                  power_known != JNI_TRUE ? "not known (no PowerManager)"
                  : sustained == JNI_TRUE  ? "supported"
@@ -2897,8 +3136,8 @@ extern "C" JNIEXPORT jfloat JNICALL Java_dev_nebula_galaxy_GameActivity_nativeWa
 
 namespace galaxy::render::host_window {
 
-unsigned backbuffer_width = 0;
-unsigned backbuffer_height = 0;
+SharedDimension backbuffer_width{0u};
+SharedDimension backbuffer_height{0u};
 // Whether the window is borderless full screen: Android's and iOS's is from the start, a desktop window says so as it is
 // (follow_display_settings).
 #if defined(NEBULA_SDL_DESKTOP)
@@ -2918,7 +3157,7 @@ OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_h
 #if defined(NEBULA_SDL_DESKTOP)
     // The displays, the mode and the display the settings name: the window is made at the configured size on that display,
     // and made borderless full screen on it before it is shown (a start with the default setting is full screen, as on
-    // Windows). A hidden test window is made as before.
+    // Windows). A hidden test window is made at its asked pixels (no high pixel density: below).
     galaxy::sdl::DesktopDisplays displays;
     galaxy::sdl::desktop::Choice wanted;
     std::optional<galaxy::sdl::desktop::Placement> placement;
@@ -2968,6 +3207,15 @@ OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_h
         flags |= SDL_WINDOW_HIDDEN;
     }
 #if defined(NEBULA_SDL_DESKTOP)
+    if (hidden) {
+        // A hidden test window draws at the pixels it asks for, as on Windows, so a test's pictures have the size it names
+        // on every screen: with no high pixel density its points are its pixels (the system scales it up, unseen). Asked
+        // for in points over a density instead, a size such as 1280 at KDE's 150 % (853.33 points) came out 1279 pixels.
+        // resize_window_client divides by the window's density, then 1.
+        flags &= ~SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    }
+#endif
+#if defined(NEBULA_SDL_DESKTOP)
     const bool sized_by_settings = !hidden && placement.has_value();
 #else
     constexpr bool sized_by_settings = false;
@@ -2993,6 +3241,10 @@ OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_h
         [] { return galaxy::host::corner_buttons_foot(); },
         [](unsigned size, unsigned opacity, bool haptics) { galaxy::host::ios_touch_settings(size, opacity, haptics); },
         [] { galaxy::host::ios_touch_arranging_done(); },
+    });
+    galaxy::ios::set_touch_quick_action([] {
+        galaxy::sdl::g_touch_controls_asked.store(true, std::memory_order_release);
+        galaxy::sdl::wake_pump();
     });
     galaxy::sdl::ios_touch_input_mode_changed();
 #endif
@@ -3346,7 +3598,7 @@ void pick_files(FilePick kind, std::function<void(galaxy::PickedFiles)> done) {
          "mii;rcd;rsd;mae;miigx;ncd;nsd;cfcd;cfsd;ffcd;ffsd;charinfo;nfsd;nfcd;mnms;emnms;miic;dat;bin;txt"},
         {"All files", "*"}};
     static constexpr SDL_DialogFileFilter kMods[] = {
-        {"Mods and texture packs (luma, zip, 7z, rar, tar)", "luma;lumas;zip;7z;rar;tar;tgz;gz;txz;xz;tbz2;bz2;tzst;zst"},
+        {"Mods and texture packs (luma, zip, 7z, rar)", "luma;lumas;zip;7z;rar"},
         {"All files", "*"}};
     static constexpr SDL_DialogFileFilter kSaves[] = {
         {"Saves (zip, Nebula.sav, GameData.bin, Wii SD data.bin)", "zip;sav;bin"},
@@ -3396,7 +3648,7 @@ void save_copy(const std::filesystem::path& file, SaveKind kind, std::function<v
 void open_folder(const std::filesystem::path& folder) {
     std::error_code error;
     std::filesystem::create_directories(folder, error);
-    const std::string url = "file://" + galaxy::path_text(std::filesystem::absolute(folder, error));
+    const std::string url = galaxy::file_address(galaxy::path_text(std::filesystem::absolute(folder, error)));
     if (!SDL_OpenURL(url.c_str())) {
         std::fprintf(stderr, "[sdl] open folder failed: %s\n", SDL_GetError());
     }
@@ -3430,6 +3682,10 @@ bool dlss_files_present() {
     return false;
 }
 
+bool dlss_rr_files_present() {
+    return false;
+}
+
 bool frame_generation_files_present() {
     return false;
 }
@@ -3439,6 +3695,10 @@ bool xess_files_present() {
 }
 
 unsigned vendor_megabytes(unsigned) {
+    return 0u;
+}
+
+unsigned vendor_missing_megabytes(unsigned) {
     return 0u;
 }
 
@@ -3638,11 +3898,6 @@ void native_settings_post_keyboard_key(std::uintptr_t virtual_key) noexcept {
     galaxy::sdl::wake_pump();
 }
 
-void native_settings_pad_hide_held_buttons(const std::uint16_t buttons) noexcept {
-    const std::uint16_t held = buttons != 0u ? buttons : galaxy::sdl::g_menu_pad.previous;
-    galaxy::input::native_settings_pad_hide_held(galaxy::sdl::g_menu_pad, held);
-}
-
 }  // namespace galaxy::render
 
 namespace galaxy::host {
@@ -3657,6 +3912,7 @@ std::size_t connected_controllers(std::span<input::ControllerInfo> out) noexcept
             info.scheme = state.pads[i].scheme;
             info.slot = static_cast<std::uint8_t>(i);
             info.icons = state.pad_icons[i];
+            info.battery = state.pad_batteries[i];
             // The kind's name in the player's language (a view of a static string ended by a 0).
             info.model = galaxy::host_text(state.pads[i].scheme == input::ControlScheme::PlayStation ? "PlayStation controller"
                                            : state.pads[i].scheme == input::ControlScheme::SwitchPro  ? "Switch controller"
@@ -3678,61 +3934,25 @@ std::optional<input::DeviceKey> last_input_device() noexcept {
         return input::DeviceKey{input::ControlScheme::Keyboard, input::kKeyboardSlot};
     }
     if (last >= galaxy::sdl::kLastPad) {
-        return input::DeviceKey{static_cast<input::ControlScheme>(last - galaxy::sdl::kLastPad), 0u};
+        return input::DeviceKey{static_cast<input::ControlScheme>(last - galaxy::sdl::kLastPad),
+                                galaxy::sdl::g_last_pad_slot.load(std::memory_order_relaxed)};
     }
     return std::nullopt;
 }
 
-std::uint16_t menu_pad_buttons_snapshot() noexcept {
-    return galaxy::sdl::g_menu_pad_buttons_snapshot.load(std::memory_order_relaxed);
-}
-
-bool pads_drop_injected_window_keys() noexcept {
-    const galaxy::sdl::InputState state = galaxy::sdl::input_state();
-    for (const galaxy::input::PadSample& pad : state.pads) {
-        if (pad.connected) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool menu_controller_led() noexcept {
-    using input::ControlScheme;
-    const RuntimeInputMode mode = get_runtime_settings().input_mode;
-    if (mode == RuntimeInputMode::KeyboardMouse) {
-        return false;
-    }
-    if (mode == RuntimeInputMode::Controller || is_wii_remote_mode(mode)) {
-        return true;
-    }
-    const std::optional<input::DeviceKey> device = last_input_device();
-    if (!device.has_value()) {
-        return !keyboard_or_mouse_attached();
-    }
-    return input::scheme_is_gamepad(device->scheme);
-}
-
 void arm_controller_binding_capture(input::ControlScheme scheme, std::uint32_t slot) noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    galaxy::sdl::g_capture_result.reset();
-    galaxy::sdl::g_capture_device = input::DeviceKey{scheme, slot};
+    galaxy::sdl::g_binding_wait.arm(input::DeviceKey{scheme, slot});
 }
 
 void cancel_controller_binding_capture() noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    galaxy::sdl::g_capture_device.reset();
-    galaxy::sdl::g_capture_result.reset();
+    galaxy::sdl::g_binding_wait.cancel();
 }
 
 std::optional<input::InputSource> take_controller_binding_capture() noexcept {
     const std::lock_guard<std::mutex> lock(galaxy::sdl::g_input_mutex);
-    std::optional<input::InputSource> result = galaxy::sdl::g_capture_result;
-    if (result.has_value()) {
-        galaxy::sdl::g_capture_device.reset();
-        galaxy::sdl::g_capture_result.reset();
-    }
-    return result;
+    return galaxy::sdl::g_binding_wait.take();
 }
 
 // The style Auto shows now (button_icons sets it, the settings menu reads it).
@@ -3748,6 +3968,12 @@ void note_keyboard_input() noexcept {
 
 // SDL's virtual keys are physical places (a letter key is the letter at its place on a US keyboard), so a letter
 // place is its own key.
+char16_t key_character(input::InputSource source) noexcept {
+    // A Key binding of a letter names the layout's letter already (logical_key_of); everything else names a place.
+    if (source.kind == input::SourceKind::Key && source.code >= 'A' && source.code <= 'Z') return source.code;
+    return galaxy::sdl::g_key_characters[source.code].load(std::memory_order_relaxed);
+}
+
 bool key_opens_home(std::uintptr_t virtual_key) noexcept {
     if (virtual_key == 0u || virtual_key > 0xFFu) return false;
     const input::BindingTable keys = input::key_position_labels(
@@ -3942,15 +4168,24 @@ bool keyboard_or_mouse_attached() noexcept {
 #endif
 }
 
+bool mouse_attached() noexcept {
+#if defined(__ANDROID__)
+    return g_external_mouse.load(std::memory_order_relaxed);
+#else
+    return SDL_HasMouse();
+#endif
+}
+
 JoyConStatus joycon_status() noexcept {
     return {};
 }
 
 void set_joycon_pairing(bool) noexcept {}
 
-// The game's button icons (the Windows host's rules, native_host.cpp): the ButtonIcons setting; Auto's the keyboard's
-// after a key or mouse button (always in the keyboard and mouse input mode, never in the controller one), a
-// controller's family after its input while it stays attached, else the Wii's (touch controls).
+// The game's button icons (the Windows host's rules, host_input.cpp): the ButtonIcons setting; Auto's the keyboard's
+// after a key or mouse button, and from the start where a keyboard is at hand and nothing has given input yet (a
+// desktop, a phone or tablet with one attached), always in the keyboard and mouse input mode, never in the controller
+// one; a controller's family after its input while it stays attached; else the Wii's (touch controls).
 input::ButtonIconSpec button_icons(bool menu) noexcept {
     using input::ButtonIconStyle;
     using input::ControlScheme;
@@ -3959,14 +4194,17 @@ input::ButtonIconSpec button_icons(bool menu) noexcept {
         last >= galaxy::sdl::kLastPad ? std::optional<ControlScheme>(static_cast<ControlScheme>(last - galaxy::sdl::kLastPad))
                                       : std::nullopt;
     const RuntimeInputMode mode = get_runtime_settings().input_mode;
-    const bool keyboard = mode == RuntimeInputMode::KeyboardMouse ||
-                          (mode != RuntimeInputMode::Controller && last == galaxy::sdl::kLastKeyboard);
-    ButtonIconStyle style = ButtonIconStyle::Game;
-    if (keyboard) {
-        style = ButtonIconStyle::Keyboard;
-    } else if (pad.has_value()) {
-        style = input::button_icon_style(*pad);
-    }
+#if defined(__ANDROID__)
+    const bool keyboard_at_hand = g_external_keyboard.load(std::memory_order_relaxed);
+#else
+    const bool keyboard_at_hand = SDL_HasKeyboard();
+#endif
+    const input::LastInput kind = last == galaxy::sdl::kLastKeyboard ? input::LastInput::Keyboard
+                                  : last == galaxy::sdl::kLastTouch  ? input::LastInput::Touch
+                                  : pad.has_value()                  ? input::LastInput::Pad
+                                                                     : input::LastInput::None;
+    ButtonIconStyle style = input::auto_icon_style(kind, pad, keyboard_at_hand, mode == RuntimeInputMode::KeyboardMouse,
+                                                   mode == RuntimeInputMode::Controller);
     g_auto_icon_style.store(style, std::memory_order_relaxed);
     switch (get_runtime_settings().button_icons) {
     case ButtonIcons::Auto: break;
@@ -4052,6 +4290,12 @@ extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeTouc
     galaxy::host::g_touch_size.store(static_cast<unsigned>(size), std::memory_order_relaxed);
     galaxy::host::g_touch_opacity.store(static_cast<unsigned>(opacity), std::memory_order_relaxed);
     galaxy::host::g_touch_vibration.store(vibration != JNI_FALSE, std::memory_order_relaxed);
+}
+
+// A finger on the screen while Controller or a Wii Remote mode has nothing in hand (GameActivity.revealControls).
+extern "C" JNIEXPORT void JNICALL Java_dev_nebula_galaxy_GameActivity_nativeUseTouchControls(JNIEnv*, jclass) {
+    galaxy::sdl::g_touch_controls_asked.store(true, std::memory_order_release);
+    galaxy::sdl::wake_pump();
 }
 
 // The on-screen controls' editor has closed (saved, cancelled or the phone's Back).

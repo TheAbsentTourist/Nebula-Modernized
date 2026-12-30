@@ -45,6 +45,8 @@ struct SettingsRow {
     bool waiting = false;  // it waits for one now
     bool off = false;  // disabled (a mod option's enabled_when): dimmed, its help says why
     bool swatch = false;  // its button's word is a colour (#RRGGBB, #RRGGBBAA), shown beside it
+    bool card = false;    // a choice with a picture, laid in the picker's grid of cards (card_grid.h)
+    bool chosen = false;  // the card of the value the option has
     std::string mii;
     // A card's picture, before the row's button (a choice with value_images); `mii` is then the face drawn over it.
     std::shared_ptr<const galaxy::render::NativeSettingsPicture> thumb;      // a Mii's ID (16 hex digits) whose face is shown beside its button; "" none
@@ -52,19 +54,9 @@ struct SettingsRow {
 
 SettingsRow button_row(std::string label, std::vector<std::string> buttons,
                        std::function<void(RenderConfig&, unsigned)> press, std::string help);
-// Indented section title (not selected); prefix with two spaces for game menu layout.
-inline SettingsRow settings_subheading(std::string label) {
-    if (label.size() < 2u || label[0] != ' ' || label[1] != ' ') {
-        label.insert(label.begin(), 2u, ' ');
-    }
-    return SettingsRow{std::move(label), {}, nullptr, {}, true};
-}
-// Drops section headers and subheadings that have no setting rows under them (after other filters).
-void prune_empty_settings_headers(std::vector<SettingsRow>& rows);
-// Headless tests and hosts with no game layout yet: safe fallback before settings_list_visible_rows is reported.
-inline constexpr unsigned kNativeSettingsVisibleRowsFallback = 9u;
+inline constexpr unsigned kNativeSettingsVisibleRows = 9u;
 std::string game_language_name(std::string_view language);
-unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count, unsigned visible_rows);
+unsigned native_settings_first_row(unsigned first, unsigned selected, unsigned count);
 float step_gain(float current, int delta);
 bool display_settings_differ(const RenderConfig& a, const RenderConfig& b);
 std::string percent_text(float value);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "galaxy/input/controls_engine.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/controller_roster.h"
 #include "galaxy/host_pointer_events.h"
 #include "galaxy/input_bindings.h"
@@ -25,7 +26,6 @@ struct LivePad {
     float gyro_y = 0.0f;
     // The touch surface's finger travel this sample (its width and height 1 each) and whether the controller has one.
     bool touch_live = false;
-    bool touch_down = false;
     float touch_dx = 0.0f;
     float touch_dy = 0.0f;
     // Controller up (gravity reaction, SDL frame) when the IMU knows it.
@@ -33,9 +33,6 @@ struct LivePad {
     galaxy::input::tilt::Vec3 gravity{0.0f, 1.0f, 0.0f};
     // XInput user index or Switch worker slot (with the scheme: identity).
     std::uint32_t device_slot = galaxy::input::kKeyboardSlot;
-    // Motion from a DSU server (dsu_client.h) when this pad has no native sensors (for example Steam Input's Xbox pad).
-    bool dsu_motion = false;
-    bool dsu_gyro_pointer = false;
     // input 1.6 (mods): the sensors as the controller gives them, and the finger on its touch surface.
     bool raw_motion = false;       // gyro_rad and accel_g hold the last report's
     float gyro_rad[3] = {};        // rad/s: about right, up, toward the player
@@ -115,7 +112,6 @@ struct LiveControlsFrame {
     bool script_pointer_force = false;
     // A menu of the host is open (Settings, the HOME menu): the mods' actions read up (services-input).
     bool host_menu = false;
-    std::int32_t star_pointer_mode = -1;
     galaxy::input::PlayContext context = galaxy::input::PlayContext::Play;
     galaxy::input::tilt::Section tilt_section = galaxy::input::tilt::Section::None;
     // The host's own controls with no binding table (a phone's on-screen buttons and stick), merged with the bindings'.
@@ -130,6 +126,10 @@ struct LiveControlsFrame {
     float device_gyro_x = 0.0f;
     float device_gyro_y = 0.0f;
     bool device_finger_down = false;
+    // The mouse wheel's turn since the last sample that a binding may take (120ths of a notch, away positive), and the
+    // mouse's and pen's moves since then, for MOUSE SHAKE (input/impulses.h). None for player 2's mouse.
+    std::int32_t wheel = 0;
+    std::span<const galaxy::input::PointerMove> pointer_moves{};
 };
 struct RumbleSelection {
     std::optional<galaxy::input::DeviceKey> device;
@@ -143,20 +143,10 @@ struct LiveControlsResult {
     // A mod's first-person look holds the controls with the keyboard and mouse in use: the window holds the mouse (its
     // cursor kept inside and hidden, its counts read) until this is false again.
     bool mouse_look = false;
-    bool frame_look = false;
-    float frame_look_yaw_deg = 0.0f;
-    float frame_look_pitch_deg = 0.0f;
-    // Menu screens only: mouse, keys, or a real Wii Remote may force the Star Pointer cursor (orbit inject).
-    bool menu_pointer_cursor = true;
-    // Native orbit: pad PointerRecenter / B as mouse right / left for aim and Star Bits.
-    bool orbit_pad_mouse_right = false;
-    bool orbit_pad_mouse_left = false;
-    // Steam trackpad touch cursor: pointer on from touch in play (orbit inject).
-    bool steam_touch_pointer = false;
-    // Controller idle rest-hide visual (0..1), for the game draw while pointer_on may already be off.
-    float pointer_rest_present = 1.0f;    // A3.4: the controller in use makes the Wii Remote's gesture this part of the game teaches by its own motion
+    // A3.4: the controller in use makes the Wii Remote's gesture this part of the game teaches by its own motion
     // (pad_gestures_by_motion; a phone's own sensors with no controller in hand): the game's pictures of the gesture show.
-    bool gestures_by_motion = false;};
+    bool gestures_by_motion = false;
+};
 // A3.4: whether `pad` makes the gesture a guidance teaches by its own motion: in a tilt section (`tilting`) a tilt (its
 // motion sensors tell gravity, so its tilt steers, live_controls_engine.cpp), otherwise a shake to spin (its motion
 // sensors report and its scheme's shake is on). A pad with none spins by a button and steers by its stick: the pictures
@@ -190,13 +180,14 @@ private:
     std::uint64_t s_pointer_clock_us = 0u;
     galaxy::input::RecenterHold s_recenter{};
     galaxy::input::PointerRestHide s_rest_hide{};
-    galaxy::input::PointerRestHideVisual s_rest_hide_visual{};
     bool s_hidden_by_gyro_in_play = false;  // what hid it, while it is hidden
     galaxy::input::MouseRestHide s_mouse_rest_hide{};
     galaxy::input::tilt::Tilt s_tilt{};
     bool s_previous_shake = false;
+    galaxy::input::WheelNotches s_wheel{};
+    galaxy::input::ImpulseHold s_wheel_up{}, s_wheel_down{}, s_shake_hold{};
+    galaxy::input::ShakeDetector s_shake_detector{};
     bool s_device_input_suspended = false;
-    bool s_menu_pointer_pad_suppressed = false;
     std::uint64_t s_motion_clock_us = 0u;  // the last sample's time: a gyro's motion over it is a rate (gyro_takes_icons)
 };
 }  // namespace galaxy::host::controls

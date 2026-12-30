@@ -271,8 +271,8 @@ void test_evaluation() {
 
     const KeyList keys = referenced_keys(config.table(ControlScheme::Keyboard));
     const KeyList positions = referenced_key_positions(config.table(ControlScheme::Keyboard));
-    expect(keys.count + positions.count == 33u && positions.count == 13u,
-           "default keyboard map keeps its 33 inputs across logical keys and physical positions");
+    expect(keys.count + positions.count == 32u && positions.count == 13u,
+           "default keyboard map keeps its 32 inputs across logical keys and physical positions");
 }
 
 void test_chord_and_capture() {
@@ -850,6 +850,93 @@ void test_motion() {
            "higher sensitivity needs less motion");
 }
 
+// A controller that reports 8000 times a second, its sticks thrown from edge to edge as fast as a thumb can, the pointer
+// on a stick (issue 145). Each throw ends on the stick's stop: a knock of 3 g for a millisecond that rings out through the
+// shell, and the thumbs' push rocks it at half a g. None of it is a shake; a hand's shake on the same controller is.
+void test_stick_throws_are_no_shake() {
+    using namespace switch_hid;
+    constexpr float kPi = 3.14159265f;
+    constexpr std::uint64_t kStepUs = 125;
+    constexpr float kStep = 125e-6f;
+    struct Run {
+        int throws = 0;  // shakes started while the sticks were thrown
+        int hand = 0;    // and by a hand's shake after it, the sticks at rest
+        int held = 0;    // and by a hand's shake with a stick held at its edge
+    };
+    const auto run = [&](MotionSettings settings, std::uint64_t step_us) {
+        SwitchMotion motion{};
+        Run out{};
+        ImuSample s{};
+        const float dt = static_cast<float>(step_us) * 1e-6f;
+        std::uint64_t t = 1'000'000;
+        const auto feed = [&](float side, float stick) {
+            s.accel = {side, 1.0f, 0.0f};
+            settings.sticks = {0.0f, 0.0f, stick, 0.0f};
+            const bool started = motion.feed(s, dt, t, settings).shake_started;
+            t += step_us;
+            return started;
+        };
+        for (std::uint64_t at = 0; at < 500'000; at += step_us) (void)feed(0.0f, 0.0f);
+        // Twenty throws a quarter second apart, 12 ms from edge to edge.
+        float from = 0.0f;
+        for (int k = 0; k < 20; ++k) {
+            const float to = k % 2 == 0 ? 1.0f : -1.0f;
+            for (std::uint64_t at = 0; at < 250'000; at += step_us) {
+                const float ms = static_cast<float>(at) * 1e-3f;
+                const float moved = std::min(1.0f, ms / 12.0f);
+                float side = ms < 12.0f ? 0.5f * to : 0.0f;
+                if (ms >= 12.0f) side = -3.0f * to * std::exp(-(ms - 12.0f) / 2.0f) * std::cos(2.0f * kPi * (ms - 12.0f) / 9.0f);
+                out.throws += feed(side, from + (to - from) * moved) ? 1 : 0;
+            }
+            from = to;
+        }
+        const auto by_hand = [&](float stick) {
+            int starts = 0;
+            for (std::uint64_t at = 0; at < 500'000; at += step_us) (void)feed(0.0f, stick);
+            for (std::uint64_t at = 0; at < 300'000; at += step_us) {
+                starts += feed(2.0f * std::sin(2.0f * kPi * 6.0f * static_cast<float>(at) * 1e-6f), stick) ? 1 : 0;
+            }
+            return starts;
+        };
+        out.hand = by_hand(0.0f);
+        out.held = by_hand(1.0f);
+        return out;
+    };
+    MotionSettings settings{};
+    settings.gyro_pointer = false;
+    for (const std::uint64_t step_us : {kStepUs, std::uint64_t{1000}, std::uint64_t{4000}, std::uint64_t{5000}}) {
+        for (std::uint8_t sensitivity = 1; sensitivity <= kShakeSensitivitySteps; ++sensitivity) {
+            settings.shake_sensitivity = sensitivity;
+            const Run got = run(settings, step_us);
+            if (got.throws != 0) std::printf("  %llu us, sensitivity %u: %d\n", static_cast<unsigned long long>(step_us), sensitivity, got.throws);
+            expect(got.throws == 0, "sticks thrown with the pointer on a stick: never a shake");
+            expect(got.hand > 0 && got.held > 0, "a hand's shake still is, with the sticks at rest or one held");
+        }
+    }
+    // MOTION SHAKE off: nothing at all, the hand's shake neither.
+    settings.shake = false;
+    settings.shake_sensitivity = kShakeSensitivitySteps;
+    const Run off = run(settings, kStepUs);
+    expect(off.throws == 0 && off.hand == 0 && off.held == 0, "motion shake off: no motion is a shake");
+
+    // One sample's knock (a tap on the shell) at 8000 a second is no shake with the gyro pointer either; at 200 a second
+    // nothing changed (test_motion).
+    settings.shake = true;
+    settings.gyro_pointer = true;
+    settings.shake_sensitivity = 3;
+    SwitchMotion motion{};
+    ImuSample s{};
+    s.accel = {0.0f, 1.0f, 0.0f};
+    std::uint64_t t = 0;
+    for (int i = 0; i < 4000; ++i, t += kStepUs) (void)motion.feed(s, kStep, t, settings);
+    int started = 0;
+    for (int i = 0; i < 4000; ++i, t += kStepUs) {
+        s.accel = {i % 800 < 4 ? 2.5f : 0.0f, 1.0f, 0.0f};
+        started += motion.feed(s, kStep, t, settings).shake_started ? 1 : 0;
+    }
+    expect(started == 0, "a knock of half a millisecond is no shake");
+}
+
 void test_pointer_ownership() {
     PointerOwner owner{};
     std::uint64_t t = 1'000'000;
@@ -939,29 +1026,6 @@ double hide_time(Path&& at, double seconds, double report_s = 0.015) {
         }
     }
     return -1.0;
-}
-
-void test_rest_hide_visual() {
-    PointerRestHideVisual visual{};
-    expect(approx(visual.step(0.0f, true, true, false), 1.0f), "zero dt leaves full strength");
-    float p = 1.0f;
-    constexpr float kDt = 1.0f / 60.0f;
-    for (int i = 0; i < 8; ++i) {
-        p = visual.step(kDt, true, true, true);
-    }
-    expect(p < 1.0f && p > 0.0f, "rest-hide drives a fade-out over a few frames");
-    for (int i = 0; i < 8; ++i) {
-        p = visual.step(kDt, true, true, true);
-    }
-    expect(p == 0.0f, "fade-out settles to zero at 250ms");
-    p = visual.step(kDt, true, true, false);
-    expect(p > 0.0f, "pointer wanted again starts fade-in");
-    for (int i = 0; i < 5; ++i) {
-        p = visual.step(kDt, true, true, false);
-    }
-    expect(p == 1.0f, "fade-in reaches full strength at 100ms");
-    visual.step(0.016f, false, false, true);
-    expect(approx(visual.present, 1.0f), "inactive rest-hide snaps to full strength");
 }
 
 void test_rest_hide() {
@@ -1104,7 +1168,7 @@ void test_rest_hide_gyro() {
     const double S = kDefaultPointerHideSeconds;
     const double held = gyro_hide_time(S + 2.0, 0.0, 0.0);
     expect(held >= S - 0.05 && held <= S + 0.3, "hand-held gyro (tremor + small jerks) hides at about the default time");
-    expect(gyro_hide_time(8.0, 6.0, 8.0) < 0.0, "a slow 6 deg/s pan never hides while it lasts");
+    expect(gyro_hide_time(8.0, 3.0, 8.0) < 0.0, "a slow 3 deg/s pan never hides while it lasts");
 }
 
 std::uint8_t rb_default_strength() { return galaxy::input::rumble::kDefaultStrength; }
@@ -1299,6 +1363,54 @@ void test_tilt() {
     expect(!t.update(Section::None, &tilted, 0.0f, 0.0f, false).active && !t.neutral_valid, "leaving resets the neutral");
 }
 
+// What a phone's finger is on each of the game's screens (GitHub 141), every star pointer mode by number.
+void test_finger_on_each_screen() {
+    using Use = FingerUse;
+    constexpr Use kByMode[kStarPointerModeCount] = {
+        Use::Tap,    // 0 HOME menu
+        Use::Tap,    // 1 error window
+        Use::Tap,    // 2 pause menu
+        Use::Tap,    // 3 logo
+        Use::Tap,    // 4 title
+        Use::Hover,  // 5 file select
+        Use::Hover,  // 6 mission select
+        Use::Tap,    // 7 pause menu, galaxy map
+        Use::Tap,    // 8 yes/no
+        Use::Tap,    // 9 picture book
+        Use::Play, Use::Play, Use::Play, Use::Play, Use::Play,  // 10-14 demos
+        Use::Play,   // 15 ray surfing
+        Use::Drag,   // 16 the dome's map
+        Use::Drag,   // 17 the dome's map, finger
+        Use::Play,   // 18 launch star
+        Use::Play,   // 19 command stream
+        Use::Play, Use::Play,  // 20-21 pull star
+        Use::Play,   // 22 star bit target
+        Use::Play,   // 23 bubble
+        Use::Play,   // 24 base
+        Use::Play,   // 25 game, the Star Ball among it
+    };
+    bool table = true;
+    for (std::uint32_t mode = 0; mode < kStarPointerModeCount; ++mode) {
+        const auto signed_mode = static_cast<std::int32_t>(mode);
+        table = table && finger_use(false, signed_mode) == kByMode[mode] && finger_use(true, signed_mode) == Use::NebulaMenu;
+    }
+    expect(table, "a finger's use on every screen");
+    expect(finger_use(false, -1) == Use::Play && finger_use(false, 1000) == Use::Play, "no mode: the finger plays");
+    expect(finger_places_pointer(Use::Play, true, 0, 1500) && finger_places_pointer(Use::Hover, true, 0, 1500) &&
+               finger_places_pointer(Use::Drag, true, 0, 1500),
+           "the finger is the pointer in play, on File Select and on the dome's map");
+    expect(!finger_places_pointer(Use::Tap, true, 0, 1500) && !finger_places_pointer(Use::NebulaMenu, true, 0, 1500),
+           "a swipe hovers nothing on other menus");
+    expect(finger_places_pointer(Use::Play, true, 60000, 1500), "a finger held still keeps its pointer");
+    expect(finger_places_pointer(Use::Play, false, 1500, 1500) && !finger_places_pointer(Use::Play, false, 1501, 1500),
+           "a lifted finger's pointer stays for the hold");
+    expect(finger_holds_a(Use::Drag, true, true), "a finger dragged on the dome's map grabs it");
+    expect(!finger_holds_a(Use::Drag, true, false) && !finger_holds_a(Use::Drag, false, true),
+           "a finger that rests or has lifted grabs nothing");
+    expect(!finger_holds_a(Use::Play, true, true) && !finger_holds_a(Use::Hover, true, true),
+           "a drag elsewhere presses nothing");
+}
+
 void test_recenter_hold() {
     RecenterHold hold{};
     auto out = hold.update(true);
@@ -1314,28 +1426,6 @@ void test_recenter_hold() {
     expect(out.pressed && out.pinned, "tap recenters");
     out = hold.update(false);
     expect(out.released, "tap releases on the next report");
-}
-
-void test_menu_star_pointer_cursor() {
-    using galaxy::input::PointerSource;
-    expect(menu_star_pointer_screen(true, PlayContext::Play), "host settings are a menu star-pointer screen");
-    expect(menu_star_pointer_screen(false, PlayContext::Menu), "pause and file select are menu star-pointer screens");
-    expect(!menu_star_pointer_screen(false, PlayContext::Play), "gameplay is not a menu star-pointer screen");
-    expect(menu_star_pointer_cursor_visible(PointerSource::Mouse, false), "mouse shows the menu pointer");
-    expect(menu_star_pointer_cursor_visible(PointerSource::Keys, false), "keyboard pointer keys show the menu pointer");
-    expect(!menu_star_pointer_cursor_visible(PointerSource::Stick, false), "controller stick hides the menu pointer");
-    expect(menu_star_pointer_cursor_visible(PointerSource::Stick, false, kStarPointerModeFileSelect),
-           "file select shows the stick-owned Star Pointer");
-    expect(!menu_star_pointer_cursor_visible(PointerSource::Stick, false, 2),
-           "pause menu still hides the stick-owned menu pointer");
-    expect(!menu_star_pointer_cursor_visible(PointerSource::Touch, false),
-           "controller touchpad hides the menu pointer");
-    expect(!menu_star_pointer_cursor_visible(PointerSource::Gyro, false), "controller gyro hides the menu pointer");
-    expect(menu_star_pointer_cursor_visible(PointerSource::Gyro, true), "real Wii Remote gyro shows the menu pointer");
-    expect(star_pointer_mode_suppresses_drawn_pointer(kStarPointerModeTitle),
-           "title mode is pointer-hidden in the game");
-    expect(!star_pointer_mode_suppresses_drawn_pointer(kStarPointerModeFileSelect),
-           "file select draws the menu pointer");
 }
 
 void test_jump_back() {
@@ -1512,7 +1602,7 @@ void test_defaults_and_migration() {
                "a changed version-3 crouch binding stays");
         expect(v3.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds &&
                    v3.tune(ControlScheme::SwitchPro).pointer_hide_radius == kDefaultPointerHideRadius,
-               "version-3 still-pointer timing moves to the current defaults");
+               "version-3 still-pointer timing moves to 4 s / 0.12");
         expect(v3.tune(ControlScheme::Xbox).pointer_hide_seconds == 7.0f &&
                    v3.tune(ControlScheme::Xbox).pointer_hide_radius == kDefaultPointerHideRadius,
                "a changed hide time stays");
@@ -1531,7 +1621,7 @@ void test_defaults_and_migration() {
         expect(migrate_legacy_controls(v4, 4u) > 0u, "version-4 defaults migrate");
         expect(v4.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds &&
                    v4.tune(ControlScheme::SwitchPro).rumble == rb_default_strength(),
-               "version-4 still pointer and vibration move to the current defaults and 50%");
+               "version-4 still pointer and vibration move to 4 s and 50%");
         expect(v4.tune(ControlScheme::Xbox).rumble == 30u && v4.tune(ControlScheme::SwitchPro2).pointer_hide_seconds == 9.0f,
                "changed version-4 values stay");
         expect(v4 == [&] {
@@ -1539,19 +1629,6 @@ void test_defaults_and_migration() {
             (void)migrate_legacy_controls(again, kControlsVersion);
             return again;
         }(), "a current file does not migrate");
-    }
-    // A version-8 file: the 5 s still-pointer default moves to 1 s. A value the player chose stays.
-    {
-        ControlsConfig v8 = default_controls_config();
-        for (std::size_t i = 0; i < kControlSchemeCount; ++i) {
-            if (!scheme_is_gamepad(static_cast<ControlScheme>(i))) continue;
-            v8.tuning[i].pointer_hide_seconds = kVersion8PointerHideSeconds;
-        }
-        v8.tune(ControlScheme::Xbox).pointer_hide_seconds = 3.0f;
-        expect(migrate_legacy_controls(v8, 8u) > 0u, "version-8 pointer hide defaults migrate");
-        expect(v8.tune(ControlScheme::SwitchPro).pointer_hide_seconds == kDefaultPointerHideSeconds,
-               "version-8 still-pointer timing moves to 1 s");
-        expect(v8.tune(ControlScheme::Xbox).pointer_hide_seconds == 3.0f, "a changed hide time stays");
     }
     // A version-2 file: its defaults move. The gyro switch the player turned off stays off.
     ControlsConfig v2{};
@@ -1571,32 +1648,6 @@ void test_defaults_and_migration() {
     expect(v2.table(ControlScheme::SwitchPro)[GameInput::Shake][0] == InputSource{SourceKind::Button, pad::kNorthBit} &&
                v2.table(ControlScheme::SwitchPro)[GameInput::Shake][1].empty(),
            "a changed version-2 binding stays");
-    // Version 9 keyboard: unset JumpBack picks up Escape for menu back.
-    {
-        ControlsConfig v9 = default_controls_config();
-        v9.table(ControlScheme::Keyboard)[GameInput::JumpBack] = {};
-        expect(migrate_legacy_controls(v9, 9u) > 0u, "version-9 keyboard picks up Escape for JumpBack");
-        expect(only(v9.table(ControlScheme::Keyboard)[GameInput::JumpBack],
-                    {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
-               "version-9 migration sets JumpBack to Escape");
-    }
-    // Version 8 with JumpBack explicitly unset and B on LShift only (common live ini).
-    {
-        ControlsConfig v8 = default_controls_config();
-        v8.table(ControlScheme::Keyboard)[GameInput::JumpBack] = {};
-        v8.table(ControlScheme::Keyboard)[GameInput::B] = {};
-        v8.table(ControlScheme::Keyboard)[GameInput::B][0] =
-            InputSource{SourceKind::Key, static_cast<std::uint8_t>(VK_LSHIFT)};
-        expect(migrate_legacy_controls(v8, 8u) > 0u, "version-8 None JumpBack migrates to Escape");
-        expect(only(v8.table(ControlScheme::Keyboard)[GameInput::JumpBack],
-                    {SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)}),
-               "version-8 migration sets JumpBack to Escape");
-        const ButtonIconSpec menu = button_icon_spec(ButtonIconStyle::Keyboard,
-                                                     v8.table(ControlScheme::Keyboard), true);
-        expect(menu.glyphs[static_cast<std::size_t>(ButtonIcon::B)] == ButtonGlyph::Key &&
-                   menu.places[static_cast<std::size_t>(ButtonIcon::B)] == *key_icon(InputSource{SourceKind::Key, VK_ESCAPE}),
-               "menu B icon is Esc when B stays on LShift");
-    }
 }
 
 std::string bindings_text(ControlScheme scheme, GameInput target) {
@@ -1631,54 +1682,17 @@ void test_playstation_and_steam_schemes() {
            "PlayStation defaults");
     expect(bindings_text(ControlScheme::Steam, GameInput::A) == "A" &&
                bindings_text(ControlScheme::Steam, GameInput::JumpBack) == "B" &&
-               bindings_text(ControlScheme::Steam, GameInput::B) == "RB" &&
+               bindings_text(ControlScheme::Steam, GameInput::B) == "LB" &&
                bindings_text(ControlScheme::Steam, GameInput::Z) == "LT" &&
                bindings_text(ControlScheme::Steam, GameInput::Shake) == "X, Y, RT" &&
-               bindings_text(ControlScheme::Steam, GameInput::PointerRecenter) == "LB" &&
-               bindings_text(ControlScheme::Steam, GameInput::Home) == "Steam" &&
-               bindings_text(ControlScheme::Steam, GameInput::DpadUp) == "DpadUp",
+               bindings_text(ControlScheme::Steam, GameInput::PointerRecenter) == "RB" &&
+               bindings_text(ControlScheme::Steam, GameInput::Home) == "Steam",
            "Steam defaults");
-    expect(legacy_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation) &&
-               version2_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation) &&
-               version3_binding_table(ControlScheme::PlayStation) == default_binding_table(ControlScheme::PlayStation),
-           "PlayStation has no older defaults to migrate");
-    const BindingTable steam_v7_defaults = version3_binding_table(ControlScheme::Steam);
-    expect(legacy_binding_table(ControlScheme::Steam) == steam_v7_defaults &&
-               default_binding_table(ControlScheme::Steam) != steam_v7_defaults &&
-               bindings_text(ControlScheme::Steam, GameInput::DpadUp) != bindings_text(ControlScheme::PlayStation,
-                                                                                        GameInput::DpadUp),
-           "Steam version-7 defaults differ from version 8");
-    {
-        ControlsConfig steam_v7 = default_controls_config();
-        steam_v7.table(ControlScheme::Steam) = steam_v7_defaults;
-        const unsigned migrated = migrate_legacy_controls(steam_v7, 7u);
-        expect(migrated != 0u && steam_v7.table(ControlScheme::Steam) == default_binding_table(ControlScheme::Steam),
-               "controls version 7 Steam defaults migrate to version 8");
-    }
-    {
-        PadSample steam_sample{};
-        steam_sample.connected = true;
-        steam_sample.scheme = ControlScheme::Steam;
-        steam_sample.axes[static_cast<std::size_t>(PadAxis::RightX)] = -0.8f;
-        const LogicalInput steam_gyro_on = evaluate_pad_bindings(default_binding_table(ControlScheme::Steam),
-                                                                 steam_sample, 0.4f, 0u, true);
-        expect(!steam_gyro_on.held(GameInput::DpadLeft), "Steam: the right stick does not snap the D-pad with gyro on");
-    }
-    {
-        PadSample ps{};
-        ps.connected = true;
-        ps.scheme = ControlScheme::PlayStation;
-        ps.buttons = pad::bit(pad::kDpadUpBit);
-        ps.axes[static_cast<std::size_t>(PadAxis::RightX)] = -0.9f;
-        const BindingTable ps_table = default_binding_table(ControlScheme::PlayStation);
-        expect(evaluate_pad_bindings(ps_table, ps, 0.4f, 0u, true).held(GameInput::DpadLeft),
-               "PlayStation: the stick still feeds D-pad with gyro on");
-        ps.axes[2] = ps.axes[3] = 0.0f;
-        const LogicalInput buttons_only = evaluate_pad_bindings(ps_table, ps, 0.4f, 0u, true);
-        expect(buttons_only.held(GameInput::DpadUp) && !buttons_only.held(GameInput::DpadLeft),
-               "PlayStation: D-pad buttons stay when the stick is omitted from binding evaluation");
-    }
     for (ControlScheme scheme : {ControlScheme::PlayStation, ControlScheme::Steam}) {
+        expect(legacy_binding_table(scheme) == default_binding_table(scheme) &&
+                   version2_binding_table(scheme) == default_binding_table(scheme) &&
+                   version3_binding_table(scheme) == default_binding_table(scheme),
+               "new schemes have no older defaults to migrate");
         const SchemeTuning tuning = default_scheme_tuning(scheme);
         expect(tuning.gyro_pointer && tuning.motion_shake == MotionShake::Remote && tuning.vibration &&
                    tuning.pointer_hide_seconds == kDefaultPointerHideSeconds,
@@ -1803,15 +1817,20 @@ struct MenuPlay {
     std::uint64_t ms = 1000u;
     std::optional<InputSource> bound;
     std::vector<std::uint8_t> keys;
+    bool taken_at_once = false;  // the menu runs on a thread of its own and takes the press before the menu's step
 
     void sample(std::span<const MenuPad> now) {
         ms += 16u;
         (void)wait.sample(pads, now);
+        if (taken_at_once) {
+            if (const auto source = wait.take()) {
+                bound = source;
+            }
+        }
         const MenuPadWord word = pads.word(wait.waiting(), now);
         if (word.connected) {
             const NativeSettingsPadStep step =
-                native_settings_pad_step(menu, word.buttons, word.stick_x, word.stick_y, true, ms, false, false,
-                                         word.right_y);
+                native_settings_pad_step(menu, word.buttons, word.stick_x, word.stick_y, true, ms, word.right_y);
             keys.insert(keys.end(), step.keys.begin(), step.keys.begin() + static_cast<std::ptrdiff_t>(step.key_count));
         }
         // The menu takes the press when it runs its queue, after the sample that brought it.
@@ -1852,6 +1871,22 @@ void test_menu_pads() {
         expect(play.keys.empty(), "the press that was bound moves nothing in the menu, held or let go");
         play.sample(pressed);
         expect(!play.keys.empty(), "its next press is the menu's again");
+    }
+    // #117: the same where the menu took the press, and ended the wait, before the step that keeps it from the menu.
+    for (const unsigned button : {unsigned{pad::kWestBit}, unsigned{pad::kSouthBit}, unsigned{pad::kEastBit}, unsigned{pad::kDpadDownBit}}) {
+        MenuPlay play;
+        play.taken_at_once = true;
+        const std::array idle{pad_of(0)}, pressed{pad_of(0, button)};
+        play.sample(idle);
+        play.wait.arm({ControlScheme::Xbox, 0u});
+        play.sample(idle);
+        play.sample(pressed);
+        expect(play.bound == InputSource{SourceKind::Button, static_cast<std::uint8_t>(button)}, "the press taken at once is bound");
+        play.sample(pressed);
+        play.sample(idle);
+        expect(play.keys.empty(), "X taken at once is bound and does not clear the row");
+        play.sample(pressed);
+        expect(!play.keys.empty(), "and its next press is the menu's");
     }
     {
         // Two controllers: what one holds is no press of the other, and only the row's own controller is asked.
@@ -2090,9 +2125,11 @@ void test_keyboard_icons() {
     expect(key(VK_BROWSER_BACK) == kKeyIconOther && key(0xFF) == kKeyIconOther, "a key without its own: the unnamed key");
     expect(key_icon(InputSource{SourceKind::Mouse, 0u}) == kKeyIconMouseLeft &&
                key_icon(InputSource{SourceKind::Mouse, 4u}) == kKeyIconMouseLeft + 4u &&
-               !key_icon(InputSource{SourceKind::Mouse, 5u}).has_value() &&
+               key_icon(InputSource{SourceKind::Mouse, 5u}) == kKeyIconOther &&
+               key_icon(InputSource{SourceKind::Mouse, 6u}) == kKeyIconOther &&
+               !key_icon(InputSource{SourceKind::Mouse, 7u}).has_value() &&
                !key_icon(InputSource{SourceKind::Button, 0u}).has_value(),
-           "mouse buttons; nothing else");
+           "mouse buttons, the wheel as the unnamed key; nothing else");
 
     const BindingTable keyboard = default_binding_table(ControlScheme::Keyboard);
     using Glyph = std::pair<ButtonGlyph, unsigned>;
@@ -2127,11 +2164,7 @@ void test_keyboard_icons() {
            "a spin on named keys alone: the Wii's own picture");
     const ButtonIconSpec menu = button_icon_spec(ButtonIconStyle::Keyboard, keyboard, true);
     expect(icon(menu, ButtonIcon::A) == Glyph{ButtonGlyph::Key, kKeyIconMouseLeft}, "in menus A is the left click");
-    expect(icon(menu, ButtonIcon::B) == Glyph{ButtonGlyph::Key, *key(VK_ESCAPE)},
-           "in menus B is Escape (JumpBack), not Shift");
-    expect(keyboard[GameInput::JumpBack][0] == InputSource{SourceKind::Key, static_cast<std::uint8_t>(VK_ESCAPE)} &&
-               keyboard[GameInput::JumpBack][1].empty(),
-           "keyboard JumpBack defaults to Escape");
+    expect(icon(menu, ButtonIcon::B) == Glyph{ButtonGlyph::Key, kKeyIconMouseLeft + 1u}, "and B the right click");
 
     BindingTable keys_only = keyboard;
     keys_only[GameInput::A] = {};
@@ -2158,6 +2191,38 @@ void test_keyboard_icons() {
     keys_only[GameInput::JumpBack][0] = InputSource{SourceKind::Key, VK_BACK};
     expect(icon(button_icon_spec(ButtonIconStyle::Keyboard, keys_only, true), ButtonIcon::B) == Glyph{ButtonGlyph::Key, 78u},
            "in menus B is the back key's first (JumpBack)");
+}
+
+// The wheel as a binding and MOUSE SHAKE in the settings file: written, read back, and a file without them as before.
+void test_wheel_and_mouse_shake() {
+    ControlsConfig config = default_controls_config();
+    const std::string before = format_controls_settings(config);
+    expect(before.find("mouse_shake") == std::string::npos && before.find("MouseWheel") == std::string::npos,
+           "the defaults write neither");
+    config.table(ControlScheme::Keyboard)[GameInput::A][0] = {SourceKind::Mouse, static_cast<std::uint8_t>(MouseButton::WheelUp)};
+    config.table(ControlScheme::Keyboard)[GameInput::B][0] = {SourceKind::Mouse, static_cast<std::uint8_t>(MouseButton::WheelDown)};
+    config.tune(ControlScheme::Keyboard).mouse_shake = 3u;
+    const std::string written = format_controls_settings(config);
+    expect(written.find("MouseWheelUp") != std::string::npos && written.find("MouseWheelDown") != std::string::npos &&
+               written.find("tune.keyboard.mouse_shake=high") != std::string::npos,
+           "both wheel directions and the shake are written by name");
+    ControlsConfig read = default_controls_config();
+    std::istringstream lines(written);
+    for (std::string line; std::getline(lines, line);) {
+        const std::size_t equals = line.find('=');
+        if (equals != std::string::npos) (void)apply_controls_setting(read, line.substr(0, equals), line.substr(equals + 1u));
+    }
+    expect(format_controls_settings(read) == written && read.tune(ControlScheme::Keyboard).mouse_shake == 3u, "and read back");
+    ControlsConfig pad = default_controls_config();
+    (void)apply_controls_setting(pad, "tune.xbox.mouse_shake", "high");
+    expect(format_controls_settings(pad) == before, "a controller has no mouse shake");
+    BindingTable table = read.table(ControlScheme::Keyboard);
+    table[GameInput::A] = {};
+    table[GameInput::A][0] = {SourceKind::Mouse, static_cast<std::uint8_t>(MouseButton::WheelUp)};
+    const ButtonIconSpec spec = button_icon_spec(ButtonIconStyle::Keyboard, table, false, ButtonIconModel::Standard);
+    const auto a = static_cast<std::size_t>(ButtonIcon::A);
+    expect(spec.places[a] == kKeyIconOther && std::string(spec.other[a].data()) == "WHL UP",
+           "a button on the wheel alone shows the wheel's name");
 }
 
 void test_shared_bindings() {
@@ -2437,18 +2502,30 @@ void test_device_motion() {
     // The phone's motion rows, by what it has and what is on.
     {
         galaxy::RuntimeSettings phone;
-        expect(!phone.phone_gyro_pointer && phone.phone_shake && phone.phone_shake_sensitivity == 3u,
-               "by default the phone's pointer does not move by itself, and shaking spins as before");
+        expect(!phone.phone_gyro_pointer && phone.phone_tilt && phone.phone_shake && phone.phone_shake_sensitivity == 3u,
+               "by default the phone's pointer does not move by itself, and tilting steers and shaking spins as before");
         const auto rows_of = [&phone](bool gyroscope, bool accelerometer) {
             return galaxy::ui::phone_motion_rows(phone, gyroscope, accelerometer);
         };
-        expect(rows_of(true, true) == std::vector<ControlsRow>{ControlsRow::PhonePointer, ControlsRow::PhoneShake,
-                                                              ControlsRow::PhoneShakeSensitivity},
-               "pointer off: its switch and the shake's rows");
-        expect(rows_of(false, true).size() == 2u && rows_of(false, false).empty(), "rows only for sensors the device has");
+        expect(rows_of(true, true) == std::vector<ControlsRow>{ControlsRow::PhonePointer, ControlsRow::PhoneTilt,
+                                                              ControlsRow::PhoneShake, ControlsRow::PhoneShakeSensitivity},
+               "pointer off: its switch, the tilt's row and the shake's");
+        expect(rows_of(false, true).size() == 3u && rows_of(false, false).empty(), "rows only for sensors the device has");
         expect(galaxy::ui::change_phone_motion(ControlsRow::PhonePointer, phone, 1) && phone.phone_gyro_pointer &&
                    has(rows_of(true, true), ControlsRow::PhoneGyroSensitivity) && has(rows_of(true, true), ControlsRow::PhoneInvertY),
                "pointer on: its sensitivity and invert");
+        expect(rows_of(true, true) == std::vector<ControlsRow>{ControlsRow::PhonePointer, ControlsRow::PhoneGyroSensitivity,
+                                                              ControlsRow::PhoneInvertX, ControlsRow::PhoneInvertY,
+                                                              ControlsRow::PhoneRecentre, ControlsRow::PhoneTilt,
+                                                              ControlsRow::PhoneShake, ControlsRow::PhoneShakeSensitivity},
+               "pointer on: left/right, up/down and Recenter (GitHub 149)");
+        expect(!phone.phone_invert_pointer_x && galaxy::ui::change_phone_motion(ControlsRow::PhoneInvertX, phone, 1) &&
+                   phone.phone_invert_pointer_x && !phone.phone_invert_pointer_y,
+               "left/right is off at first and inverts by itself");
+        expect(!galaxy::ui::change_phone_motion(ControlsRow::PhoneRecentre, phone, 1), "Recenter changes no setting");
+        expect(galaxy::ui::change_phone_motion(ControlsRow::PhoneTilt, phone, 1) && !phone.phone_tilt && phone.phone_shake,
+               "tilt steering goes to the stick and leaves the shake");
+        expect(galaxy::ui::change_phone_motion(ControlsRow::PhoneTilt, phone, -1) && phone.phone_tilt, "and back to motion");
         (void)galaxy::ui::change_phone_motion(ControlsRow::PhoneShake, phone, 1);
         expect(!phone.phone_shake && phone.phone_gyro_pointer && !has(rows_of(true, true), ControlsRow::PhoneShakeSensitivity),
                "shake off leaves the aim");
@@ -2539,15 +2616,15 @@ int main(int argc, char** argv) {
     time_joycon_reports();
     test_switch2_decoding();
     test_motion();
+    test_stick_throws_are_no_shake();
     test_pointer_ownership();
     test_stick_pointer();
-    test_menu_star_pointer_cursor();
     test_jump_back();
     test_covered_mode_hold();
-    test_rest_hide_visual();
     test_rest_hide();
     test_mouse_rest_hide();
     test_rest_hide_gyro();
+    test_finger_on_each_screen();
     test_recenter_hold();
     test_rumble_encoding();
     test_rumble_gate();
@@ -2557,6 +2634,7 @@ int main(int argc, char** argv) {
     test_menu_pads();
     test_button_icons();
     test_keyboard_icons();
+    test_wheel_and_mouse_shake();
     test_shared_bindings();
     test_touch_tuning();
     test_device_motion();

@@ -19,15 +19,8 @@
 namespace galaxy::ui {
 
 enum class ControlsRow {
-    Heading,  // a section title on the CONTROLS page; not a setting row
     InputMode,
     CoStar,  // runtime_settings co_star: the last of two or more controllers is a second player (input/co_star.h)
-    SteamTrackpadTouchCursor,
-    OrbitEnabled,
-    OrbitLookSpeed,
-    OrbitInvertYaw,
-    OrbitInvertPitch,
-    OrbitWallPull,
     Device,
     Binding,
     PointerSpeed,
@@ -57,9 +50,13 @@ enum class ControlsRow {
     Reset,
     PhonePointer,  // the phone's own motion while it is played by touch (Android; runtime_settings phone_*)
     PhoneGyroSensitivity,
+    PhoneInvertX,
     PhoneInvertY,
+    PhoneRecentre,  // a button: the gyroscope's pointer back to the middle once the menu has closed
+    PhoneTilt,  // what steers the Star Ball and the ray: the device's tilt or the on-screen stick
     PhoneShake,
     PhoneShakeSensitivity,
+    MouseShake,  // the keyboard and mouse's: a shake of the mouse or pen spins (input/impulses.h)
 };
 
 // What the controller being set up has: its family's sensors, less what this one lacks.
@@ -103,6 +100,7 @@ inline std::vector<ControlsRow> controls_tail_rows(input::ControlScheme scheme, 
                                                    const ControlsSensors& given) {
     const ControlsSensors have = with_device_motion(scheme, given);
     std::vector<ControlsRow> rows{ControlsRow::PointerSpeed, ControlsRow::InvertPointerY};
+    if (!input::scheme_is_gamepad(scheme)) rows.push_back(ControlsRow::MouseShake);
     if (input::scheme_is_gamepad(scheme)) {
         rows.push_back(ControlsRow::StickDeadzone);
         rows.push_back(ControlsRow::StickOuter);
@@ -136,10 +134,13 @@ inline std::vector<ControlsRow> phone_motion_rows(const RuntimeSettings& setting
         rows.push_back(ControlsRow::PhonePointer);
         if (settings.phone_gyro_pointer) {
             rows.push_back(ControlsRow::PhoneGyroSensitivity);
+            rows.push_back(ControlsRow::PhoneInvertX);
             rows.push_back(ControlsRow::PhoneInvertY);
+            rows.push_back(ControlsRow::PhoneRecentre);
         }
     }
     if (accelerometer) {
+        rows.push_back(ControlsRow::PhoneTilt);
         rows.push_back(ControlsRow::PhoneShake);
         if (settings.phone_shake) rows.push_back(ControlsRow::PhoneShakeSensitivity);
     }
@@ -156,7 +157,9 @@ inline bool change_phone_motion(ControlsRow row, RuntimeSettings& settings, int 
         settings.phone_gyro_sensitivity = std::clamp((from + static_cast<float>(delta)) * 0.1f, 0.2f, 5.0f);
         return true;
     }
+    case ControlsRow::PhoneInvertX: settings.phone_invert_pointer_x = !settings.phone_invert_pointer_x; return true;
     case ControlsRow::PhoneInvertY: settings.phone_invert_pointer_y = !settings.phone_invert_pointer_y; return true;
+    case ControlsRow::PhoneTilt: settings.phone_tilt = !settings.phone_tilt; return true;
     case ControlsRow::PhoneShake: settings.phone_shake = !settings.phone_shake; return true;
     case ControlsRow::PhoneShakeSensitivity:
         settings.phone_shake_sensitivity = static_cast<unsigned>(std::clamp(
@@ -198,6 +201,7 @@ inline bool change_tuning(ControlsRow row, input::SchemeTuning& tuning, const Co
     switch (row) {
     case ControlsRow::PointerSpeed: tuning.pointer_speed = step_float(tuning.pointer_speed, 0.2f, 0.2f, 6.0f); return true;
     case ControlsRow::InvertPointerY: tuning.invert_pointer_y = !tuning.invert_pointer_y; return true;
+    case ControlsRow::MouseShake: tuning.mouse_shake = static_cast<std::uint8_t>(step(tuning.mouse_shake, 4u)); return true;
     case ControlsRow::StickDeadzone: tuning.stick_deadzone = step_float(tuning.stick_deadzone, 0.02f, 0.0f, 0.5f); return true;
     case ControlsRow::StickOuter: tuning.stick_outer = step_float(tuning.stick_outer, 0.02f, 0.5f, 1.0f); return true;
     case ControlsRow::StickCurve: tuning.stick_curve = step_float(tuning.stick_curve, 0.1f, 1.0f, 3.0f); return true;

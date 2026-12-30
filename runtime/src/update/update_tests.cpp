@@ -7,7 +7,6 @@
 // installed, a replayed older manifest refused, a corrupt download refused). Usage: galaxy_update_tests [key.xml]
 // (installer/release-public-key.xml: the built-in key must be its modulus).
 #include "update_internal.h"
-#include "galaxy/nebula_update_source.h"
 #include "galaxy/render/host_window.h"
 #include "galaxy/test_files.h"
 #include "galaxy/test_wait.h"
@@ -206,12 +205,6 @@ bool platform_install(const std::filesystem::path& package, std::string&) {
 void galaxy::render::host_window::open_native_settings(unsigned) {}
 
 int main(int argc, char** argv) {
-    check(std::string_view(galaxy::update::modernized::releases_api_url()).find("TheAbsentTourist/Nebula-Modernized") !=
-              std::string_view::npos,
-          "update check lists fork releases, not upstream");
-    check(std::string_view(galaxy::update::modernized::releases_api_url()).find("keepvaibin") == std::string_view::npos,
-          "update check URL is not upstream Nebula");
-    check(compare_versions("2.0.2", "2.0.1") > 0 && compare_versions("2.0.1", "2.0.2") < 0, "fork release tags compare as 2.0.x");
     // Versions and channels (Updater.CompareVersions' order).
     check(compare_versions("2.0.10", "2.0.9") > 0 && compare_versions("2.1.0", "2.1.0-beta.9") > 0 &&
               compare_versions("2.1.0-beta.10", "2.1.0-beta.9") > 0 && compare_versions("2.0.1", "2.0.1") == 0 &&

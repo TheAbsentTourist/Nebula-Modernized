@@ -74,26 +74,8 @@ inline constexpr float kPointerVisibleLimit = 1.02f;
 inline constexpr float kPointerHideFilterSeconds = 0.1f;
 inline constexpr float kDefaultPointerHideRadius = 0.12f;
 
-// One second: hide an idle controller pointer quickly while tremor stays inside the radius.
-inline constexpr float kDefaultPointerHideSeconds = 1.0f;
-// Idle rest-hide visual: alpha and scale follow `present` (0..1). Fades out over kPointerRestFadeOutSeconds once
-// rest-hide turns the pointer off; fades in over kPointerRestFadeInSeconds when it shows again.
-inline constexpr float kPointerRestFadeOutSeconds = 0.25f;
-inline constexpr float kPointerRestFadeInSeconds = 0.1f;
-
-struct PointerRestHideVisual {
-    float present = 1.0f;
-    // `pointer_wanted`: the pointer would be on without rest-hide (see live_controls_engine). `rest_hidden`: after
-    // PointerRestHide::update. When `active` is false (not a controller with rest-hide enabled), present snaps to 1.
-    float step(float dt_seconds, bool active, bool pointer_wanted, bool rest_hidden) noexcept;
-
-private:
-    float fade_start_ = 1.0f;
-    float fade_target_ = 1.0f;
-    float fade_elapsed_ = 0.0f;
-    float fade_duration_ = 0.0f;
-};
-
+// Five seconds, as in the game's Switch release: long enough that a pause to look never loses the pointer.
+inline constexpr float kDefaultPointerHideSeconds = 5.0f;
 struct PointerRestHide {
     bool hidden = false;
     bool anchored = false;
@@ -110,7 +92,7 @@ struct PointerRestHide {
 
 // Keyboard and mouse, in play: the mouse-owned pointer hides after kMouseHideSeconds without a
 // mouse move or a held mouse button, and shows again with either. Any other owner resets it.
-inline constexpr float kMouseHideSeconds = 5.0f;
+inline constexpr float kMouseHideSeconds = kDefaultPointerHideSeconds;
 
 struct MouseRestHide {
     std::uint64_t since_us = 0;
@@ -142,12 +124,24 @@ struct RecenterHold {
 // bubble, 24 base, 25 game. Menus are the modes of screens with a Back action
 // (0-9, 16, 17); everything else, and an unreadable mode, is play.
 inline constexpr std::uint32_t kStarPointerModeCount = 26;
-inline constexpr std::int32_t kStarPointerModeTitle = 4;
-inline constexpr std::int32_t kStarPointerModeFileSelect = 5;
-
-// Matches StarPointerOnOffController::cModeSetups mIsShown1P (Title and Boot hide the in-game pointer).
-[[nodiscard]] constexpr bool star_pointer_mode_suppresses_drawn_pointer(std::int32_t mode) noexcept {
-    return mode == kStarPointerModeTitle || mode == 3;
+// What a finger on a phone's picture is, by the screen the game is on (`mode` as above; `nebula_menu`: a Nebula menu
+// takes the screen):
+// - Play: the pointer is wherever the finger is (every mode that is no menu; a mode out of range too).
+// - Tap: the pointer goes where a tap was made and presses A there; a swipe hovers nothing.
+// - Hover: File Select and mission select. The pointer is wherever the finger is, and a tap still chooses.
+// - Drag: the dome's galaxy map. As Hover, and a finger that moves holds A, which grabs the map and turns it.
+// - NebulaMenu: the finger is Nebula's menu's mouse.
+enum class FingerUse : std::uint8_t { Play, Tap, Hover, Drag, NebulaMenu };
+[[nodiscard]] FingerUse finger_use(bool nebula_menu, std::int32_t mode) noexcept;
+// Whether the finger puts the pointer where it is this read: while it is down, however long it has held still, and
+// `hold_ms` after its last event (`age_ms` ago).
+[[nodiscard]] constexpr bool finger_places_pointer(FingerUse use, bool down, std::uint64_t age_ms,
+                                                   std::uint64_t hold_ms) noexcept {
+    return (use == FingerUse::Play || use == FingerUse::Hover || use == FingerUse::Drag) && (down || age_ms <= hold_ms);
+}
+// Whether the finger holds A: one that is down and has moved past the touch slop, on the dome's map.
+[[nodiscard]] constexpr bool finger_holds_a(FingerUse use, bool down, bool moved) noexcept {
+    return use == FingerUse::Drag && down && moved;
 }
 // A first-person look (LumaCore input 1.4 look_mode): each pointer source's motion as a view's turn, in radians, yaw
 // right and pitch up positive. A pointer unit is the pointer's (2: the picture's width).
@@ -182,35 +176,6 @@ struct LookTurn {
 
 enum class PlayContext : std::uint8_t { Menu, Play };
 [[nodiscard]] PlayContext play_context_from_star_pointer_mode(std::uint32_t mode) noexcept;
-
-// Settings and in-game menus (HOME, pause, file select, game-drawn Settings): the Star Pointer hand is for a mouse,
-// keyboard pointer keys, or a real Wii Remote. Controller stick, gyro (DSU), and touchpad sources hide it.
-[[nodiscard]] constexpr bool menu_star_pointer_screen(bool host_menu, PlayContext context) noexcept {
-    return host_menu || context == PlayContext::Menu;
-}
-// File select (star_pointer_mode 5) uses the Star Pointer on a controller's right stick like a Wii Remote.
-[[nodiscard]] constexpr bool menu_star_pointer_file_select(std::int32_t star_pointer_mode) noexcept {
-    return star_pointer_mode == kStarPointerModeFileSelect;
-}
-
-[[nodiscard]] constexpr bool menu_star_pointer_cursor_visible(PointerSource owner, bool real_wiimote,
-                                                                std::int32_t star_pointer_mode = -1) noexcept {
-    if (menu_star_pointer_file_select(star_pointer_mode) && owner == PointerSource::Stick) {
-        return true;
-    }
-    switch (owner) {
-    case PointerSource::Mouse:
-    case PointerSource::Keys:
-        return true;
-    case PointerSource::Gyro:
-        return real_wiimote;
-    case PointerSource::Stick:
-    case PointerSource::Touch:
-    case PointerSource::None:
-        return false;
-    }
-    return false;
-}
 
 // The pointer mode the controls follow (-1 none). While a closed wipe covers the screen (NEBULA_CONTEXT_SCREEN_COVERED)
 // the game's changes are held at the mode last seen uncovered: a scene ending under a wipe passes through modes nobody

@@ -116,65 +116,6 @@ enum class ShowFps : std::uint8_t { Off = 0, Rate = 1, RateAndTime = 2 };
 // Android: whether the device's sensors move a controller that has no gyroscope. Auto: only one built into the device.
 enum class DeviceMotionUse : std::uint8_t { Auto = 0, On = 1, Off = 2 };
 
-enum class OrbitFollowAssist : std::uint8_t { Off = 0, Subtle = 1, Classic = 2 };
-
-inline constexpr const char* kOrbitFollowAssistNames[] = {"off", "subtle", "classic"};
-
-struct OrbitCameraSettings {
-    bool enabled = true;
-    float look_scale = 0.4f;
-    float pointer_gain = 0.5f;
-    bool invert_x = false;
-    bool invert_y = false;
-    bool collision = true;
-    bool run_pitch_settle = true;
-    OrbitFollowAssist follow_assist = OrbitFollowAssist::Classic;
-    bool chase_mode = true;
-    bool zoom = true;
-    bool zoom_fov = true;
-    std::uint8_t zoom_preset = 1;  // 0 close, 1 normal, 2 far
-    bool eased_recenter = true;
-    bool fixed_takeover = true;
-
-    friend bool operator==(const OrbitCameraSettings&, const OrbitCameraSettings&) = default;
-};
-
-struct SteamControllerSettings {
-    // Right trackpad touch shows the Star Pointer in play; lifting hides it. L1 and R1 fire Star Bits (no L1 aim).
-    bool trackpad_touch_cursor = true;
-
-    friend bool operator==(const SteamControllerSettings&, const SteamControllerSettings&) = default;
-};
-
-enum class CutsceneUpscale : std::uint8_t { Off = 0, Shader = 1, Local = 2 };
-
-struct ModernizedCutsceneSettings {
-    CutsceneUpscale upscale = CutsceneUpscale::Off;
-
-    friend bool operator==(const ModernizedCutsceneSettings&, const ModernizedCutsceneSettings&) = default;
-};
-
-struct ModernizedSaveSettings {
-    bool skip_star_save_confirm = false;
-    bool preserve_lives = false;
-
-    friend bool operator==(const ModernizedSaveSettings&, const ModernizedSaveSettings&) = default;
-};
-
-struct ModernizedMovementSettings {
-    bool hip_drop_jump = true;
-    bool quick_turnaround = true;
-    bool coyote_time = true;
-    bool jump_buffer = true;
-    bool faster_hip_drop = true;
-    bool snappier_movement = true;
-    bool spin_circle = true;
-    // Star pointer pickup radius for star bits, percent of vanilla (100 = default Galaxy).
-    unsigned star_bit_pickup_radius_percent = 150u;
-
-    friend bool operator==(const ModernizedMovementSettings&, const ModernizedMovementSettings&) = default;
-};
-
 // How wide the corner displays (stars, coins, lives, the meters) and the menus' corner buttons spread on a picture wider
 // than 16:9: to its edges, or as far as a 16:9 or 21:9 picture's.
 enum class HudShape : std::uint8_t { Match = 0, Wide16x9 = 1, Wide21x9 = 2 };
@@ -232,10 +173,12 @@ struct RuntimeSettings {
     bool co_star = false;
     // Android: while the controller has no gyroscope of its own, the device's sensors move it (input/device_motion.h).
     DeviceMotionUse device_motion = DeviceMotionUse::Auto;
-    // Android, playing by touch: the device's sensors point, and shaking it spins.
+    // Android, playing by touch: the device's sensors point, tilting it steers (the Star Ball, the ray), and shaking it spins.
     bool phone_gyro_pointer = false;
     float phone_gyro_sensitivity = 1.0f;  // as SchemeTuning::gyro_sensitivity
+    bool phone_invert_pointer_x = false;
     bool phone_invert_pointer_y = false;
+    bool phone_tilt = true;  // false: the on-screen stick steers
     bool phone_shake = true;
     unsigned phone_shake_sensitivity = 3u;  // 1 (strong shake) .. 5 (light)
     // The menus' text and everything around it, in percent; 0: as large as the screen's size calls for.
@@ -244,13 +187,6 @@ struct RuntimeSettings {
     FocusLoss focus_loss = FocusLoss::KeepRunning;
     // The frame counter (runtime_settings.ini: show_fps=off|fps|fps_frame_time).
     ShowFps show_fps = ShowFps::Off;
-    OrbitCameraSettings orbit_camera{};
-    SteamControllerSettings steam_controller{};
-    ModernizedMovementSettings modernized_movement{};
-    ModernizedSaveSettings modernized_save{};
-    ModernizedCutsceneSettings modernized_cutscene{};
-    // User-facing diagnostics (runtime_settings.ini debug_mode); not launch_args().dev_mode.
-    bool debug_mode = false;
     // The key that takes a screenshot on a computer, a virtual-key code (F2), 0: none (runtime_settings.ini: screenshot_key,
     // a key's name as the bindings have it, or none).
     std::uint8_t screenshot_key = 0x71u;
@@ -371,20 +307,6 @@ struct RuntimeInputModeState {
 }
 
 [[nodiscard]] RuntimeSettings get_runtime_settings();
-// Scalar runtime settings the game reads through the host option service: no mutex and no heap on the read path.
-struct RuntimeScalarSettings {
-    unsigned text_speed = 1u;
-    unsigned menu_text_size = 0u;
-    ShowFps show_fps = ShowFps::Off;
-    OrbitCameraSettings orbit_camera{};
-    ModernizedMovementSettings modernized_movement{};
-    ModernizedSaveSettings modernized_save{};
-    HudSettings hud{};
-    AccessSettings access{};
-
-    friend bool operator==(const RuntimeScalarSettings&, const RuntimeScalarSettings&) = default;
-};
-[[nodiscard]] RuntimeScalarSettings get_runtime_scalar_settings() noexcept;
 // What the sound's thread takes of them each frame: never waits for a lock or the heap.
 struct SoundSettings {
     RuntimeAudioSettings audio;

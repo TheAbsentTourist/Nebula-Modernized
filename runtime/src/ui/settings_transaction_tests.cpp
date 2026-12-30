@@ -257,6 +257,7 @@ bool scheme_has(const Descriptor& setting, std::size_t of) {
     for (const ControlsRow row : controls_tail_rows(scheme, pointing, lent)) {
         const char* const name = row == ControlsRow::PointerSpeed       ? "PointerSpeed"
                                  : row == ControlsRow::InvertPointerY    ? "InvertPointerY"
+                                 : row == ControlsRow::MouseShake        ? "MouseShake"
                                  : row == ControlsRow::StickDeadzone     ? "StickDeadzone"
                                  : row == ControlsRow::StickOuter        ? "StickOuter"
                                  : row == ControlsRow::StickCurve        ? "StickCurve"
@@ -1205,6 +1206,7 @@ void pages() {
         // The phone's motion rows, with every one of them on the page.
         for (const ControlsRow row : phone_motion_rows(
                  [] { galaxy::RuntimeSettings on; on.phone_gyro_pointer = true; return on; }(), true, true)) {
+            if (row == ControlsRow::PhoneRecentre) continue;  // a button: it changes no setting
             unsigned moved = 0u;
             for (const int delta : {1, -1}) {
                 SettingsValues start;

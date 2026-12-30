@@ -102,7 +102,8 @@ public:
     s32 areaBits();
     void drawSightInto(GameTexture* const* pTargets, u32 slot) const;
 
-    static const u32 cViews = 4;
+    // svc.viewport's views (0 to 3), then svc.display's displays (4 to 6).
+    static const u32 cViews = 7;
 
     LensFlareRing* mRing;
     LensFlareGlow* mGlow;
@@ -117,19 +118,10 @@ public:
     GameTexture* mWithKey;  // the frame with it
     GameTexture* mViewSightTargets[cViews][2];  // each view's sight
     s32 mViewSightObj[cViews];
-    s32 mAreaOverride;  // when non-negative, checkArea uses this instead of LensFlareArea (-1 = normal)
-    f32 mDrawScale;  // multiplies ring/glow/line model scale (1 = Observatory default)
 };
 
 namespace MR {
     void addBrightObj(BrightObjBase* pBrightObj);
-    void removeBrightObj(BrightObjBase* pBrightObj);
-    // When non-negative, LensFlareDirector::checkArea uses this mask instead of a LensFlareArea (file select AstroCore).
-    void setLensFlareAreaOverride(s32 areaMask);
-    void clearLensFlareAreaOverride();
-    // Scales lens-flare model draw size without changing Observatory gameplay when left at 1.
-    void setLensFlareDrawScale(f32 scale);
-    void clearLensFlareDrawScale();
     // After the scene, while its depth stands: the sight pass of the flare (LensFlareDirector::drawSight).
     void drawLensFlareSight();
     // A view's flare over its picture (LumaViewport drawView).

@@ -108,6 +108,10 @@ A real Wii Remote takes priority on its first button press and yields control wh
 
 Moving the mouse moves the pointer whenever the cursor is inside the game viewport, even if another window has focus. Keyboard keys and mouse buttons still require window focus. The mouse pointer never auto-hides.
 
+### Pen and tablet
+
+A tablet's pen moves the pointer as the mouse does, on Windows, Linux and macOS, with no tablet settings in Nebula. Touching the tablet with the tip is the left mouse button (<kbd>A</kbd>), and the barrel button is the right mouse button (<kbd>B</kbd>). Hovering moves the pointer without pressing anything, and lifting the pen out of range lets both buttons go. The pen also works in the Settings menu. On Linux the pen needs a window system that reports tablet tools (Wayland, or X11 with XInput 2).
+
 ### Right stick
 
 Tilting the right stick moves the pointer slowly near the center and up to `pointer_speed` at full deflection. The pointer stops at the edges of the viewport.
@@ -121,7 +125,7 @@ Switch, PlayStation, and Steam controllers aim using their built-in gyroscope:
 
 On Android, **CONTROLS** > **Use device motion with controller** (Auto by default: on for a controller built into the device, as Android 10 and later report it, off for a USB or Bluetooth one and for one whose ids an outer controller shares; `auto`, `1` or `0` as `device_motion_with_controller` in `runtime_settings.ini`) aims, tilts and shakes with the phone's or handheld's own sensors while the controller has no gyroscope. A controller's own gyroscope always wins. In co-star mode the device's motion is player 1's.
 
-Playing by touch on Android, **CONTROLS** also has **Gyro pointer** (off by default): tilting the device aims the Star Pointer while tapping and dragging go on working, with its own sensitivity, **Invert pointer up/down**, and a round button next to HOME that brings the pointer back to the middle. **Motion shake** (on) turns shake-to-spin off or on, with its sensitivity. The keys are `phone_gyro_pointer`, `phone_gyro_sensitivity`, `phone_invert_pointer_y`, `phone_shake` and `phone_shake_sensitivity`.
+Playing by touch on Android, **CONTROLS** also has **Gyro pointer** (off by default): tilting the device aims the Star Pointer while tapping and dragging go on working, with its own sensitivity, **Invert pointer left/right**, **Invert pointer up/down**, **Recenter pointer**, and a round button next to HOME that brings the pointer back to the middle. **Arrange** on-screen controls can move that button, and once you have moved it, it stays on screen in play whether the gyro pointer is on or not. **Tilt steering** chooses how you steer the Star Ball and the ray: **Motion** (the default) uses the tilt of the device, and **Stick** uses the on-screen stick. **Motion shake** (on) turns shake-to-spin off or on, with its sensitivity. The keys are `phone_gyro_pointer`, `phone_gyro_sensitivity`, `phone_invert_pointer_x`, `phone_invert_pointer_y`, `phone_tilt` (`1` for Motion, `0` for Stick), `phone_shake` and `phone_shake_sensitivity`.
 
 The device's own sensors aim by its screen, for touch and for a controller alike: tilt it to the right, its right edge away from you, and the pointer goes right; raise its top edge toward you and the pointer goes up. This is the same however you hold the device.
 
@@ -156,6 +160,8 @@ Like the Nintendo Switch release, a controller pointer that stays within `pointe
 ### Shake
 
 On Switch, PlayStation, and Steam controllers, a sharp jolt or quick wrist flick registers as a Wii Remote shake. Each shake lasts 60 milliseconds with a 280-millisecond cooldown.
+
+With a mouse or pen, set **CONTROLS** > **Mouse shake** to **Low**, **Medium** or **High** (off by default), then move the pointer quickly to one side and straight back to spin. One shake gives one spin, however long you keep shaking; pause briefly before the next. Sweeping in one direction, circling and slow aiming do not spin. Mouse shake does nothing in menus or while a mod's first-person look holds the controls.
 
 ### Tilt
 
@@ -278,7 +284,7 @@ Generic HID controllers map inputs by button index. Because layouts vary across 
 
 ## Changing controls
 
-Open the in-game Settings menu by pressing <kbd>F1</kbd>, **View+Menu** (Xbox/Steam), **Share+Options** (PlayStation), or **Minus+Plus** (Switch), then go to **CONTROLS**. The external **Nebula Settings** app offers the same options on its **Controls** tab.
+Open the in-game Settings menu by pressing <kbd>F1</kbd>, **View+Menu** (Xbox/Steam), **Share+Options** (PlayStation), or **Minus+Plus** (Switch), then go to **CONTROLS**. You can also pause the game and select **SETTINGS**. All of Nebula's settings are in this menu, and there is no separate settings app.
 
 | Row / action | Keyboard | Controller |
 |---|---|---|
@@ -295,6 +301,7 @@ The **EDIT** row lists **Keyboard and mouse** alongside every currently connecte
 
 * Each Wii input accepts up to four bindings. Adding a fifth replaces the fourth.
 * Stick and pointer direction rows accept stick axes and buttons. Mouse buttons can only be bound to button rows.
+* To bind the mouse wheel, start adding an input on a row and turn the wheel up or down. A notch holds the binding for 50 milliseconds, and further notches lengthen the hold. While a mod's first-person look (such as a free camera) holds the controls, the wheel belongs to that mod and presses no binding. On Nebula-Modernized, while the native orbit camera owns Mario (General orbit options on), the wheel zooms the orbit camera and does not fire **MouseWheelUp** / **MouseWheelDown** bindings.
 * A stick direction bound to a button triggers at 50% tilt and releases below 35%.
 * A right-stick direction bound to both a pointer row and another row acts as the pointer while gyro is off and as the other row while gyro is active.
 * Controller-only inputs can only be bound while a controller is connected.
@@ -329,7 +336,7 @@ When Nebula loads an older `controls_version`, it migrates entries that still ma
 | Device | Valid names |
 |---|---|
 | Keyboard | Key names such as `Space`, `LShift`, `W`, `Num1`, `F5`, `Equals`, or `VK2E` for a raw virtual-key code |
-| Mouse | `MouseLeft`, `MouseRight`, `MouseMiddle`, `Mouse4`, `Mouse5` |
+| Mouse | `MouseLeft`, `MouseRight`, `MouseMiddle`, `Mouse4`, `Mouse5`, `MouseWheelUp`, `MouseWheelDown` |
 | Xbox | `A`, `B`, `X`, `Y`, `LB`, `RB`, `LT`, `RT`, `LS`, `RS`, `Menu`, `View`, `DpadUp`, `DpadDown`, `DpadLeft`, `DpadRight` |
 | Switch | `A`, `B`, `X`, `Y`, `L`, `R`, `ZL`, `ZR`, `LS`, `RS`, `Plus`, `Minus`, `Home`, `Capture`, `GL`, `GR`, `C`, `DpadUp`, `DpadDown`, `DpadLeft`, `DpadRight` |
 | PlayStation | `Cross`, `Circle`, `Square`, `Triangle`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Options`, `Share`, `Create`, `PS`, `Touchpad`, `LeftPaddle`, `RightPaddle`, `Mute`, `LeftFn`, `RightFn`, `DpadUp`, `DpadDown`, `DpadLeft`, `DpadRight` |
@@ -344,6 +351,7 @@ When Nebula loads an older `controls_version`, it migrates entries that still ma
 | `gyro_pointer` | Gyro controllers | `0` or `1` | `1` |
 | `gyro_sensitivity` | Gyro controllers | `0.2` to `5.0` (at `1`, 40 degrees spans one screen width) | `1` |
 | `invert_pointer_y` | All schemes | `0` or `1` | `0` |
+| `mouse_shake` | Keyboard and mouse | `off`, `low` (a wide, fast shake), `medium`, or `high` (a small, gentle shake) | `off` |
 | `motion` | Gyro controllers | `off`, `remote`, or `nunchuk` (target Wii controller for motion) | `remote` |
 | `pointer_deadzone` | Controllers | `0` to `0.9` of full tilt from center | Xbox: `0.27`; generic controllers: `0.15`; others: `0.12` |
 | `pointer_hide_radius` | Controllers | `0` to `0.5` pointer units (`2` equals one screen width) | `0.12` |
@@ -363,11 +371,13 @@ When Nebula loads an older `controls_version`, it migrates entries that still ma
 
 ## Screenshots
 
-On Windows, Linux and macOS, press <kbd>F2</kbd> to save a screenshot (on a Mac keyboard you may need <kbd>Fn</kbd>+<kbd>F2</kbd>). It works in play, in menus, while paused and over the Settings menu, and a short **Screenshot saved** line appears at the top of the screen. The line is never part of the picture.
+On Windows, Linux and macOS, press <kbd>F2</kbd> to save a screenshot (on a Mac keyboard you may need <kbd>Fn</kbd>+<kbd>F2</kbd>). It works in play, in menus, while paused and over the Settings menu. A **Screenshot Saved** card with the file's name then rises in the bottom right corner; click it to open the folder. The card is never part of a picture, and it does not appear while a mod hides the whole HUD.
+
+To use another key, open **Settings** > **GENERAL**, choose **Screenshot key** and press the new key. <kbd>Backspace</kbd> on that row leaves screenshots without a key. **Screenshots folder** below it opens the folder with your pictures. The key is saved as `screenshot_key` in `runtime_settings.ini`.
 
 The picture is a PNG at the size of the game's window (the whole screen when full screen), or at the **Internal resolution** where that is larger; its HUD and menus are drawn at that size too. It is always in standard colour (SDR), even with HDR on, and has no black bars. It is saved as `screenshots/nebula-YYYYMMDD-HHMMSS.png` in Nebula's data folder (`%LOCALAPPDATA%\Nebula` on Windows, `~/.local/share/Nebula` on Linux, `~/Library/Application Support/Nebula` on macOS, or the `data` folder of a portable copy).
 
-<kbd>F2</kbd> takes no screenshot while you are choosing a key for a control, while a benchmark runs, or if you have bound <kbd>F2</kbd> to a control or a mod you have turned on uses it: it then does what you bound it to.
+The screenshot key takes no screenshot while you are choosing a key for a control, while a benchmark runs, or if you have bound the same key to a control or a mod you have turned on uses it: it then does what you bound it to.
 
 ## Settings menu
 
@@ -393,7 +403,7 @@ You can also navigate Settings with a mouse or Wii Remote; hovering selects the 
 * Click a setting's arrows (or anywhere on the row) to step values; holding repeats.
 * Drag slider handles or click along the track to adjust volume, sharpening, and numeric control sliders.
 * Hold **A** or the left mouse button and drag to scroll long lists.
-* Scroll the mouse wheel to move the selection.
+* Scroll the mouse wheel to scroll the page. While a keyboard row waits for an input, the wheel is the input chosen.
 
 ### Applying changes
 
@@ -408,7 +418,7 @@ All edits—including audio mix and text speed—remain staged until you select 
 
 ### Pages
 
-The Settings menu contains eight pages: **DISPLAY** (with the HUD's shape, size and margin and the controller battery sign), **GRAPHICS**, **CONTROLS**, **AUDIO**, **GENERAL** (text speed, button icons, language, Discord integration, and Miis), **MODS**, **SYSTEM**, and **ACCESSIBILITY**. Texture packs, texture dumping, and the movies folder are located under **GRAPHICS**. A ninth page, **ADVANCED** (any galaxy and star, the Grand Stars), is a testing tool: it appears only when Nebula is started with `--mod-dev`, never in a normal release.
+The Settings menu contains eight pages: **DISPLAY** (with the HUD's shape, size and margin and the controller battery sign), **GRAPHICS**, **CONTROLS**, **AUDIO**, **GENERAL** (text speed, button icons, the FPS display, the screenshot key and folder, language, Discord integration, and Miis), **MODS**, **SYSTEM**, and **ACCESSIBILITY**. Texture packs, texture dumping, and the movies folder are located under **GRAPHICS**. A ninth page, **ADVANCED** (any galaxy and star, the Grand Stars), is a testing tool: it appears only when Nebula is started with `--mod-dev`, never in a normal release.
 
 ### The ACCESSIBILITY page
 
@@ -438,7 +448,11 @@ To enable, disable, or reorder a mod:
 * **Pointer:** Hold **A** or the left mouse button on a mod, drag it to the insertion line, and release.
 * **Keyboard or controller:** Press **A** (or <kbd>Space</kbd>) to pick up the mod, move it with the D-pad or stick (left disables, right enables, up/down reorders), and press **A** again to drop it.
 
-Action buttons below the lists let you import a file or folder, open the selected mod's options, open the `mods` folder, and rescan the folder. Selecting **Apply** prompts you to restart Nebula so the updated mod load order takes effect. To uninstall a mod permanently, use the external **Nebula Settings** application.
+Action buttons below the lists let you import a file or folder, open the selected mod's options, open the `mods` folder, and rescan the folder. Selecting **Apply** prompts you to restart Nebula so the updated mod load order takes effect. To uninstall a mod, select it on the **MODS** page and choose **REMOVE**. You can also close Nebula and delete the mod from the `mods` folder yourself. Nebula keeps which mods are on, their order and their options in `mods.ini`, next to `config.ini`.
+
+A mod's **Details** page shows what the mod is, and its **Settings** page holds its options, keys and texture categories. A change on the Settings page takes effect when you select **Apply** (<kbd>Enter</kbd>, or the confirm button shown at the bottom). **Back** asks whether to apply or discard changes that were not applied.
+
+An option whose choices have pictures opens a grid of cards. Move in it with the D-pad, stick or arrow keys, and by a screenful with LB and RB (<kbd>Page Up</kbd>, <kbd>Page Down</kbd>). Select a card with **A**, <kbd>Space</kbd>, a click or a tap.
 
 ## HOME Menu
 

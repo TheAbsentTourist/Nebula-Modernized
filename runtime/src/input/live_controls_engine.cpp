@@ -177,7 +177,7 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     auto& snapshot = result.input;
     const auto& config = frame.config;
     const auto& keyboard_table = config.table(galaxy::input::ControlScheme::Keyboard);
-    const auto& keyboard_levels = frame.keyboard_levels;
+    auto keyboard_levels = frame.keyboard_levels;
     const auto& script = frame.script;
     const auto live_pads = frame.pads;
     const bool use_pads = frame.use_pads && (frame.window_focused || frame.allow_background_device_input);
@@ -194,6 +194,38 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
     const bool steam_touch_cursor =
         galaxy::get_runtime_settings().steam_controller.trackpad_touch_cursor;
+    const galaxy::luma_input::LookChoice look_choice_early = galaxy::luma_input::look_choice();
+    const bool look_holding_early = look_choice_early.on && window_focused && !frame.host_menu &&
+                                    play_context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
+    // Orbit zoom reads pointer_wheel each frame; wheel bindings must not see the same notches (see orbit_host_bridge.h).
+    const bool orbit_wheel = orbit_bridge.enabled && orbit_bridge.holds_player && !orbit_bridge.game_menu_active &&
+                             window_focused && !frame.host_menu && play_context == galaxy::input::PlayContext::Play &&
+                             !galaxy::luma_input::text_open();
+    const std::uint64_t impulse_now_us = host.now_us();
+    const bool wheel_impulses = use_keyboard && window_focused && !frame.host_menu && !look_holding_early && !orbit_wheel &&
+                                !galaxy::luma_input::text_open();
+    if (wheel_impulses) {
+        const int notch = s_wheel.add(frame.wheel, impulse_now_us);
+        if (notch > 0) s_wheel_up.press(impulse_now_us);
+        if (notch < 0) s_wheel_down.press(impulse_now_us);
+        const auto bit = [](galaxy::input::MouseButton button) { return 1u << static_cast<unsigned>(button); };
+        if (s_wheel_up.held(impulse_now_us)) keyboard_levels.mouse |= bit(galaxy::input::MouseButton::WheelUp);
+        if (s_wheel_down.held(impulse_now_us)) keyboard_levels.mouse |= bit(galaxy::input::MouseButton::WheelDown);
+    } else {
+        s_wheel.reset();
+        s_wheel_up.release();
+        s_wheel_down.release();
+    }
+    const std::uint8_t mouse_shake = config.tune(galaxy::input::ControlScheme::Keyboard).mouse_shake;
+    if (mouse_shake != 0u && wheel_impulses && allow_absolute_pointer && play_context == galaxy::input::PlayContext::Play &&
+        !(drop_injected && host.injected(false))) {
+        for (const galaxy::input::PointerMove& move : frame.pointer_moves) {
+            if (s_shake_detector.add(move, mouse_shake)) s_shake_hold.press(impulse_now_us);
+        }
+    } else {
+        s_shake_detector.reset();
+        s_shake_hold.release();
+    }
     if (s_pad_history.capacity() < live_pads.size()) s_pad_history.reserve(live_pads.size());
     for (auto& history : s_pad_history) history.seen = false;
     // Each scheme's bindings turn its physical inputs into game targets. Pad
@@ -919,8 +951,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     apply_tilt(snapshot, s_tilt, tilt_section, tilt_up, stick_x, stick_y, recenter.pressed);
 
     const bool device_shake = !discard_accumulated_motion && frame.device_shake;
-    const bool shake_pressed =
-        script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake;
+    const bool shake_pressed = script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake ||
+                               s_shake_hold.held(impulse_now_us);
     if (shake_pressed && !s_previous_shake) {
         // The buffered log (P-288): a shake is a player's action, never a flush of the error stream inside the sample.
         std::clog << "[input-shake] frame=" << current_frame << " source="
