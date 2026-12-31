@@ -677,6 +677,13 @@ bool reconcile_display_state(HWND window) {
     return true;
 }
 
+// Declared before open_game_window; the look-hold helpers below use the same state.
+static std::atomic<bool> s_mouse_look_closing{false};
+static void register_mouse_clip_atexit() noexcept {
+    static const bool registered = std::atexit([] { (void)ClipCursor(nullptr); }) == 0;
+    (void)registered;
+}
+
 OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_height) {
     OpenedWindow opened;
     register_mouse_clip_atexit();
@@ -855,12 +862,7 @@ static void raw_mouse_detach(HWND hwnd) noexcept {
 // both only while held, so a game with no look registers no raw input (M-069). `front_lost`: the message says another
 // window takes the front, which GetForegroundWindow may not show yet.
 static galaxy::input::MouseLookHold s_mouse_look;
-static std::atomic<bool> s_mouse_look_closing{false};
 static ULONGLONG s_mouse_look_checked = 0;  // GetTickCount64 of the last check from WM_INPUT
-static void register_mouse_clip_atexit() noexcept {
-    static const bool registered = std::atexit([] { (void)ClipCursor(nullptr); }) == 0;
-    (void)registered;
-}
 static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, bool was_held) noexcept {
     using Act = galaxy::input::MouseLookHold::Act;
     if (act == Act::Release) {
