@@ -1083,7 +1083,6 @@ namespace luma {
                 if (!mainHeld()) {
                     return;
                 }
-                sMainApplied = false;  // the game's camera works on its own watch point too
                 // Native orbit holds the displayed view itself (not a mod's main_eye): restoring the game's saved
                 // view here put the interpolator's matrix and near plane into CameraContext for most of the step while
                 // NebulaOrbitCamera::afterCalcPose and draw.view later published orbit eye and arm near_z. Shadow
@@ -1091,6 +1090,7 @@ namespace luma {
                 if (sNativeMain) {
                     return;
                 }
+                sMainApplied = false;  // the game's camera works on its own watch point too
                 CameraContext* const pContext = cameraContext();
                 if (pContext == nullptr || pContext != sGameContext) {
                     return;

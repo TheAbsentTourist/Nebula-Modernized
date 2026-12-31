@@ -441,6 +441,8 @@ void GameScene::calcAnim() {
     if (luma::draw::view::mainWatchPos() != nullptr && MR::isExistMirrorCamera()) {
         MR::getMirrorCamera()->movement();  // the mirror from the main camera as set again (M-056)
     }
+    // draw.view again so calcViewAndEntry (silhouette, shadow projmap poses) sees the same eye as the draw pass.
+    luma::draw::view::mainCamera();
     SceneFunction::executeCalcViewAndEntryList();
     luma::draw::inst::frame();  // the mods' overrides onto this frame's materials and draw poses (one load with none)
 }
@@ -670,6 +672,9 @@ void GameScene::drawView() const {
 }
 
 void GameScene::drawScene() const {
+    // Publish native orbit / main_eye into CameraContext before sceneBegin snapshots the camera for the frame
+    // list and shadow or silhouette draws load the view (same eye as calcViewAndEntry baked into poses).
+    luma::draw::view::mainCamera();
     f32 sceneCamera[4][4];
     MotionSignal::sceneCamera(sceneCamera);
     if (luma::display::current() < 0) {

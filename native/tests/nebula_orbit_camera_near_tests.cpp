@@ -69,6 +69,12 @@ int main() {
            "interpolator does not publish while native orbit holds main");
     expect(holds(game_scene, "luma::draw::view::mainCamera();\n    if (isPlayMovie())"),
            "calcAnim applies main camera before executeCalcAnimList");
+    expect(holds(game_scene, "luma::draw::view::mainCamera();\n    SceneFunction::executeCalcViewAndEntryList();"),
+           "calcAnim applies main camera before calcViewAndEntry (silhouette poses)");
+    expect(holds(game_scene, "luma::draw::view::mainCamera();\n    f32 sceneCamera[4][4];"),
+           "drawScene applies main camera before sceneBegin snapshots the camera");
+    expect(holds(draw_view, "if (sNativeMain) {\n                    return;\n                }\n                sMainApplied = false;"),
+           "native orbit skips mainCameraBeforeGame view restore and mainApplied clear");
     expect(holds(mario_shadow, "const Vec3f eye = MR::getCamPos();") &&
                holds(mario_shadow, "SilhouetteRim::bringNearer(matrix, &eye.x"),
            "silhouette view uses the scene camera eye at calc time");
