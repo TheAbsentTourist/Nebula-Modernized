@@ -704,7 +704,9 @@ void set_key(int vk, int position, bool down) {
     galaxy::input::apply_key_event(g_input.keys, vk, position, down);
     if (down) {
         galaxy::input::apply_key_event(g_keys_pressed, vk, position, true);
-        g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
+        if (!galaxy::host::pads_drop_injected_window_keys()) {
+            g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
+        }
     }
 }
 
@@ -2492,7 +2494,7 @@ void pump_events(int timeout_ms) noexcept {
                 galaxy::render::host_window::mod_mouse_button(bit, down);
                 if (down) menu_mouse |= 1u << bit;
             }
-            if (down) {
+            if (down && !galaxy::host::pads_drop_injected_window_keys()) {
                 g_keys_pressed.mouse = static_cast<std::uint8_t>(g_keys_pressed.mouse | (1u << bit));
                 g_last_input.store(kLastKeyboard, std::memory_order_relaxed);
             }
