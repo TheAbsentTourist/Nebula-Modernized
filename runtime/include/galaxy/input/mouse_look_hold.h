@@ -58,6 +58,7 @@ struct MouseLookWindow {
     bool foreground = false;  // the window is the system's foreground window
     bool minimized = false;
     bool moving = false;      // the player is moving or sizing the window, or its system menu is open
+    bool closing = false;     // the player asked to leave: the hold must end and not return this session
 };
 
 // The mouse hold of a desktop window, decided on the window's own thread from its own messages (M-061): held only
@@ -72,6 +73,9 @@ public:
         Release,  // give the mouse back now
     };
     Act update(const MouseLookWindow& window) noexcept {
+        if (window.closing) {
+            return end();
+        }
         if (window.wanted && window.foreground && !window.minimized && !window.moving) {
             held_ = true;
             return Act::Hold;
@@ -116,6 +120,18 @@ public:
         return mode_;
     }
     [[nodiscard]] Mode mode() const noexcept { return mode_; }
+    template <class Relative, class Grab>
+    void release(Relative&& relative, Grab&& grab) {
+        if (mode_ == Mode::None) {
+            return;
+        }
+        if (mode_ == Mode::Relative) {
+            (void)relative(false);
+        } else {
+            grab(false);
+        }
+        mode_ = Mode::None;
+    }
 
 private:
     Mode mode_ = Mode::None;

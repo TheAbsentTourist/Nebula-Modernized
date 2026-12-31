@@ -53,6 +53,11 @@ void given_back_by_the_window_alone() {
 
     check(hold.end() == Act::Release && !hold.held(), "the window goes away: given back");
     check(hold.end() == Act::None, "nothing held after it");
+
+    (void)hold.update(front(true));
+    MouseLookWindow closing = front(true);
+    closing.closing = true;
+    check(hold.update(closing) == Act::Release && !hold.held(), "the window asked to close: given back");
 }
 // An SDL window where relative mode is refused (M-062): held by a grab instead of not at all, and relative mode asked
 // once per hold, not again at every pump.
@@ -75,6 +80,19 @@ void sdl_grab_where_relative_is_refused() {
     check(given.update(true, relative, grab) == SdlMouseLookHold::Mode::Relative, "relative mode where it is given");
     (void)given.update(false, relative, grab);
     check(relative_off == 1 && grabs == 1, "relative mode turned off, no grab");
+
+    SdlMouseLookHold shutdown;
+    int shutdown_relative_off = 0;
+    const auto shutdown_relative = [&](bool on) {
+        if (!on) {
+            ++shutdown_relative_off;
+        }
+        return true;
+    };
+    (void)shutdown.update(true, shutdown_relative, grab);
+    shutdown.release(shutdown_relative, grab);
+    check(shutdown.mode() == SdlMouseLookHold::Mode::None && shutdown_relative_off == 1,
+          "shutdown release drops relative mode");
 }
 // Three reads in one frame (a world rate of 3): the frame's look is their sum, not the last; the next frame starts
 // from none even before its read; a read that does not hold adds nothing (M-060).

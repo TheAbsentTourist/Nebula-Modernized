@@ -679,6 +679,8 @@ bool reconcile_display_state(HWND window) {
 
 OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_height) {
     OpenedWindow opened;
+    register_mouse_clip_atexit();
+    s_mouse_look_closing.store(false, std::memory_order_release);
     quit_request.store(false, std::memory_order_release);
     const bool hidden_window = hidden_window_mode_enabled();
     // The configured monitor and display mode. Hidden test windows stay windowed.
@@ -853,7 +855,12 @@ static void raw_mouse_detach(HWND hwnd) noexcept {
 // both only while held, so a game with no look registers no raw input (M-069). `front_lost`: the message says another
 // window takes the front, which GetForegroundWindow may not show yet.
 static galaxy::input::MouseLookHold s_mouse_look;
+static std::atomic<bool> s_mouse_look_closing{false};
 static ULONGLONG s_mouse_look_checked = 0;  // GetTickCount64 of the last check from WM_INPUT
+static void register_mouse_clip_atexit() noexcept {
+    static const bool registered = std::atexit([] { (void)ClipCursor(nullptr); }) == 0;
+    (void)registered;
+}
 static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, bool was_held) noexcept {
     using Act = galaxy::input::MouseLookHold::Act;
     if (act == Act::Release) {
@@ -875,13 +882,27 @@ static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, boo
     RECT now{};
     if (!GetClipCursor(&now) || !EqualRect(&now, &box)) (void)ClipCursor(&box);
 }
+static void release_mouse_look_hold(HWND hwnd) noexcept {
+    s_mouse_look_closing.store(true, std::memory_order_release);
+    galaxy::host::want_native_mouse_look(false);
+    galaxy::host::set_native_mouse_look_window(0u);
+    act_mouse_look(hwnd, s_mouse_look.end(), true);
+    raw_mouse_detach(hwnd);
+}
 static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
+    if (s_mouse_look_closing.load(std::memory_order_acquire)) {
+        if (s_mouse_look.held()) {
+            act_mouse_look(hwnd, s_mouse_look.end(), true);
+        }
+        return;
+    }
     galaxy::input::MouseLookWindow window;
     window.wanted = galaxy::host::native_mouse_look_wanted();
     window.foreground = !front_lost && GetForegroundWindow() == hwnd;
     window.minimized = IsIconic(hwnd) != FALSE;
     window.moving = host_window::move_size_active.load(std::memory_order_acquire) ||
                     s_system_menu_active.load(std::memory_order_acquire);
+    window.closing = s_mouse_look_closing.load(std::memory_order_acquire);
     const bool was_held = s_mouse_look.held();
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
 }
@@ -1483,7 +1504,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         save_native_settings_now();
         host_window::quit_request.store(true, std::memory_order_release);
         wake_main_thread();
-        raw_mouse_detach(hwnd);
+        release_mouse_look_hold(hwnd);
         invalidate_pointer_focus_once();
         clear_pointer_buttons();
         host_window::pointer_hwnd.store(0u, std::memory_order_release);
@@ -1497,9 +1518,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         host_window::quit_request.store(true, std::memory_order_release);
         wake_main_thread();
         // A look's hold ends with the window, whatever the game's thread does next.
-        galaxy::host::set_native_mouse_look_window(0u);
-        act_mouse_look(hwnd, s_mouse_look.end(), true);
-        raw_mouse_detach(hwnd);
+        release_mouse_look_hold(hwnd);
         invalidate_pointer_focus_once();
         clear_pointer_buttons();
         host_window::pointer_hwnd.store(0u, std::memory_order_release);
