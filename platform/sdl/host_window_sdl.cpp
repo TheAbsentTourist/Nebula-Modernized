@@ -1921,6 +1921,30 @@ void update_window_size() {
 
 }  // namespace
 
+// Relative mode, grab and cursor hide: given back at quit and window teardown, not left for SDL_Quit alone.
+void release_mouse_look_hold() noexcept {
+    g_mouse_look_wanted.store(false, std::memory_order_release);
+    const auto relative = [](bool on) {
+        return g_window != nullptr && SDL_SetWindowRelativeMouseMode(g_window, on);
+    };
+    const auto grab = [](bool on) {
+        if (g_window == nullptr) {
+            return;
+        }
+        if (on) {
+            (void)SDL_SetWindowMouseGrab(g_window, true);
+            (void)SDL_HideCursor();
+            look_warp_to_middle();
+        } else {
+            (void)SDL_SetWindowMouseGrab(g_window, false);
+            (void)SDL_ShowCursor();
+            g_look_warp_pending = false;
+        }
+    };
+    g_mouse_look.release(relative, grab);
+    g_mouse_look_held = false;
+}
+
 bool start() noexcept {
     g_sdl_thread = std::this_thread::get_id();
 #if defined(__ANDROID__)
@@ -2142,7 +2166,8 @@ void pump_events(int timeout_ms) noexcept {
             const std::lock_guard<std::mutex> lock(g_input_mutex);
             focused = g_input.window_focused;
         }
-        const bool hold = g_mouse_look_wanted.load(std::memory_order_acquire) && focused;
+        const bool hold = g_mouse_look_wanted.load(std::memory_order_acquire) && focused &&
+                          !galaxy::render::host_window::quit_request.load(std::memory_order_acquire);
         const bool was_held = g_mouse_look_held;
         const auto mode = g_mouse_look.update(
             hold, [](bool on) { return SDL_SetWindowRelativeMouseMode(g_window, on); },
@@ -2276,6 +2301,7 @@ void pump_events(int timeout_ms) noexcept {
         switch (event.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            release_mouse_look_hold();
             galaxy::render::host_window::quit_request.store(true, std::memory_order_release);
             break;
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
@@ -3272,6 +3298,7 @@ OpenedWindow open_game_window(WindowOwner& owner, int window_width, int window_h
 }
 
 void close_game_window(WindowOwner& owner) noexcept {
+    galaxy::sdl::release_mouse_look_hold();
 #if defined(NEBULA_SDL_DESKTOP)
     if (galaxy::sdl::g_cursor_hidden) {
         (void)SDL_ShowCursor();

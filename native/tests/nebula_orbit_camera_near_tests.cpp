@@ -47,8 +47,13 @@ int main() {
     const std::string orbit = source("Camera/NebulaOrbitCamera.cpp");
     const std::string director = source("Camera/CameraDirector.cpp");
     const std::string draw_view = source("System/LumaDrawView.cpp");
+    const std::string interpolator = source("Camera/CameraViewInterpolator.cpp");
+    const std::string game_scene = source("Scene/GameScene.cpp");
+    const std::string mario_shadow = source("Player/MarioActorShadow.cpp");
 
-    expect(!orbit.empty() && !director.empty() && !draw_view.empty(), "orbit camera sources are read");
+    expect(!orbit.empty() && !director.empty() && !draw_view.empty() && !interpolator.empty() && !game_scene.empty() &&
+               !mario_shadow.empty(),
+           "orbit camera sources are read");
     expect(holds(orbit, "nativeSetMainEye(eye, sCam.watch, pic, fov, settings.collision ? arm.near_z : 0.0f)"),
            "orbit play view passes arm near plane into main_eye");
     expect(holds(orbit, "applyBlendedView(stepped.pose, fov, settings.collision ? arm.near_z : 0.0f)"),
@@ -58,6 +63,15 @@ int main() {
     expect(holds(director, "mShaker->movement();\n    checkStartCondition();") &&
                holds(director, "mRotChecker->update();\n    NebulaOrbitCamera::afterCalcPose(this);"),
            "orbit camera publishes after the game's view matrix and shaker run");
+    expect(holds(draw_view, "if (sNativeMain) {\n                    return;\n                }"),
+           "native orbit skips mainCameraBeforeGame view restore");
+    expect(holds(interpolator, "if (!luma::draw::view::nativeHoldsMain()) {\n        MR::setCameraViewMtx(inv);\n        MR::setFovy(mFovy);\n    }"),
+           "interpolator does not publish while native orbit holds main");
+    expect(holds(game_scene, "luma::draw::view::mainCamera();\n    if (isPlayMovie())"),
+           "calcAnim applies main camera before executeCalcAnimList");
+    expect(holds(mario_shadow, "const Vec3f eye = MR::getCamPos();") &&
+               holds(mario_shadow, "SilhouetteRim::bringNearer(matrix, &eye.x"),
+           "silhouette view uses the scene camera eye at calc time");
 
     if (s_failures != 0) {
         std::printf("nebula_orbit_camera_near_tests: %d failure(s)\n", s_failures);
