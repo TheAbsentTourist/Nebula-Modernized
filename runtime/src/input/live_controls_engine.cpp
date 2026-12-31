@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/input/live_controls_engine.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/input/stick_shape.h"
 #include "galaxy/input/mod_actions.h"
 #include "galaxy/preview_recorder_run.h"
@@ -177,20 +178,54 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     auto& snapshot = result.input;
     const auto& config = frame.config;
     const auto& keyboard_table = config.table(galaxy::input::ControlScheme::Keyboard);
-    const auto& keyboard_levels = frame.keyboard_levels;
+    const bool window_focused = frame.window_focused, use_keyboard = frame.use_keyboard;
+    // A mod's first-person look (input 1.4 look_mode) and whether it holds the controls: in play, the window in front, no
+    // host menu, no text being typed.
+    const galaxy::luma_input::LookChoice look_choice = galaxy::luma_input::look_choice();
+    const bool look_holding = look_choice.on && window_focused && !frame.host_menu &&
+                              frame.context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
+    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
+    const bool orbit_wheel = galaxy::orbit_camera::orbit_reserves_mouse_wheel(orbit_bridge);
+    // The inputs of a moment (input/impulses.h). A wheel notch holds its button for the bindings; while a mod's look
+    // holds the controls the wheel is that mod's alone (its camera's zoom), so no binding takes it as well. Native orbit
+    // look reserves the wheel for zoom the same way. A shake of the mouse or pen spins in play only.
+    const std::uint64_t impulse_now_us = host.now_us();
+    const bool impulses = use_keyboard && window_focused && !frame.host_menu && !look_holding && !orbit_wheel &&
+                          !galaxy::luma_input::text_open();
+    auto keyboard_levels = frame.keyboard_levels;
+    if (impulses) {
+        const int notch = s_wheel.add(frame.wheel, impulse_now_us);
+        if (notch > 0) s_wheel_up.press(impulse_now_us);
+        if (notch < 0) s_wheel_down.press(impulse_now_us);
+        const auto bit = [](galaxy::input::MouseButton button) { return 1u << static_cast<unsigned>(button); };
+        if (s_wheel_up.held(impulse_now_us)) keyboard_levels.mouse |= bit(galaxy::input::MouseButton::WheelUp);
+        if (s_wheel_down.held(impulse_now_us)) keyboard_levels.mouse |= bit(galaxy::input::MouseButton::WheelDown);
+    } else {
+        s_wheel.reset();
+        s_wheel_up.release();
+        s_wheel_down.release();
+    }
+    const std::uint8_t mouse_shake = config.tune(galaxy::input::ControlScheme::Keyboard).mouse_shake;
+    if (mouse_shake != 0u && impulses && frame.allow_absolute_pointer &&
+        frame.context == galaxy::input::PlayContext::Play && !(frame.drop_injected && host.injected(false))) {
+        for (const galaxy::input::PointerMove& move : frame.pointer_moves) {
+            if (s_shake_detector.add(move, mouse_shake)) s_shake_hold.press(impulse_now_us);
+        }
+    } else {
+        s_shake_detector.reset();
+        s_shake_hold.release();
+    }
     const auto& script = frame.script;
     const auto live_pads = frame.pads;
     const bool use_pads = frame.use_pads && (frame.window_focused || frame.allow_background_device_input);
-    const bool use_keyboard = frame.use_keyboard;
     // The first consuming read after suspension includes motion accumulated while input was inactive.
     const bool discard_accumulated_motion = use_pads && s_device_input_suspended;
     s_device_input_suspended = !use_pads;
-    const bool window_focused = frame.window_focused, allow_absolute_pointer = frame.allow_absolute_pointer;
+    const bool allow_absolute_pointer = frame.allow_absolute_pointer;
     const bool drop_injected = frame.drop_injected;
     const auto current_frame = frame.game_frame;
     const auto play_context = frame.context;
     const auto tilt_section = frame.tilt_section;
-    const galaxy::orbit_camera::OrbitGameBridge orbit_bridge = galaxy::orbit_camera::orbit_game_bridge();
     const bool orbit_stick_look = orbit_bridge.enabled && orbit_bridge.look_on;
     const bool steam_touch_cursor =
         galaxy::get_runtime_settings().steam_controller.trackpad_touch_cursor;
@@ -602,11 +637,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
     // holds the controls (in play, the window in front, no host menu, no text being typed), pointer sensors turn the
     // view instead of the star pointer and the pointer stays at the picture's middle. Native orbit look only routes
     // stick, keys and mouse into look_turn; gyro and pad touch stay on the pointer below.
-    const galaxy::luma_input::LookChoice look_choice = galaxy::luma_input::look_choice();
     // No look, no host work (M-069): the host's look motion is asked only while a mod's look is on.
     const LookSample look_sample = look_choice.on ? host.look() : LookSample{};
-    const bool look_holding = look_choice.on && window_focused && !frame.host_menu &&
-                              play_context == galaxy::input::PlayContext::Play && !galaxy::luma_input::text_open();
     // Native orbit look reuses the look bridge but keeps gyro and pad touch on the star pointer.
     const bool route_pointer_sensors_to_look = look_choice.mod;
     if (look_choice.on) {
@@ -920,7 +952,8 @@ LiveControlsResult LiveControlsEngine::sample(const LiveControlsFrame& frame, Li
 
     const bool device_shake = !discard_accumulated_motion && frame.device_shake;
     const bool shake_pressed =
-        script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake;
+        script.shake || held(GameInput::Shake) || motion_shake_remote || device_shake ||
+        s_shake_hold.held(impulse_now_us);
     if (shake_pressed && !s_previous_shake) {
         // The buffered log (P-288): a shake is a player's action, never a flush of the error stream inside the sample.
         std::clog << "[input-shake] frame=" << current_frame << " source="

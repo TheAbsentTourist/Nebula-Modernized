@@ -32,6 +32,8 @@ constexpr int kInvalidBeforeOff = 10;
 // Frames without any report before the pointer goes off: reports that stopped (flat batteries, out of range) before the
 // link is declared lost. A quarter second at 60 frames a second; Bluetooth's bunched reports leave gaps of 8 at most.
 constexpr int kSilentFramesBeforeOff = 15;
+// A steady click: how far the pointer may move with A down (of half the screen) before the press is a drag.
+constexpr float kClickSteady = 0.05f;
 
 float clamped(float value, float limit) {
     return std::clamp(value, -limit, limit);
@@ -56,6 +58,9 @@ void Motion::reset() {
     have_report_ = false;
     fresh_reports_ = 0;
     silent_frames_ = 0;
+    reported_ = false;
+    silent_reads_ = 0;
+    click_held_ = click_dragged_ = false;
     valid_samples_ = invalid_samples_ = 0;
 }
 
@@ -86,6 +91,7 @@ void Motion::add(const PlayerInput& report) {
     add_presses(pressed_, report.buttons);
     have_report_ = true;
     ++fresh_reports_;
+    reported_ = true;
 
     if (!report.pointer_on) {
         valid_samples_ = 0;
@@ -171,7 +177,7 @@ bool Motion::update(Hand& hand, const std::array<float, 3>& gravity, float limit
            hand.cooldown_frames < kPulseEvery;
 }
 
-PlayerInput Motion::read(tilt::Section section, MotionFrame& frame) {
+PlayerInput Motion::read(tilt::Section section, MotionFrame& frame, bool steady_click) {
     const std::lock_guard<std::mutex> lock(lock_);
     frame.spin_presses = update(main_, newest_.gravity, kMainLimit) ? 1u : 0u;
     frame.sub_spin_presses = update(sub_, newest_.nunchuk_gravity, kSubLimit) ? 1u : 0u;
@@ -190,6 +196,16 @@ PlayerInput Motion::read(tilt::Section section, MotionFrame& frame) {
         valid_samples_ = 0;
     }
     fresh_reports_ = 0;
+    // A read with no report since the last one (reports come unevenly over Bluetooth, and two game steps may follow at
+    // once) leaves the pointer as it was; only a remote silent for longer loses it.
+    if (reported_) {
+        in_screen_ = pointer_passed_;
+        silent_reads_ = 0;
+    } else if (++silent_reads_ > kInvalidBeforeOff) {
+        in_screen_ = false;
+    }
+    reported_ = false;
+    pointer_passed_ = false;
     PlayerInput out = newest_;
     add_presses(out.buttons, pressed_);
     pressed_ = {};
@@ -201,6 +217,21 @@ PlayerInput Motion::read(tilt::Section section, MotionFrame& frame) {
     out.roll_x = roll_x_;
     out.roll_y = roll_y_;
     out.distance = distance_;
+    const bool down = out.buttons.a && steady_click && out.pointer_on;
+    if (down && !click_held_) {
+        click_dragged_ = false;
+        click_x_ = out.pointer_x;
+        click_y_ = out.pointer_y;
+    }
+    if (down && std::hypot(out.pointer_x - click_x_, out.pointer_y - click_y_) > kClickSteady) {
+        click_dragged_ = true;
+    }
+    // Held, and at the read that lets go.
+    if ((down || click_held_) && steady_click && !click_dragged_) {
+        out.pointer_x = click_x_;
+        out.pointer_y = click_y_;
+    }
+    click_held_ = down;
     return out;
 }
 

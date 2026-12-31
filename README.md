@@ -14,7 +14,7 @@
 [Issues](https://github.com/TheAbsentTourist/Nebula-Modernized/issues)
 
 If you want the unmodified, accurate port or official prebuilt releases, use
-[keepvaibin/nebula](https://github.com/keepvaibin/nebula) ([nebula.keepvaibin.com](https://nebula.keepvaibin.com/)).
+[keepvaibin/nebula](https://github.com/keepvaibin/nebula).
 
 This fork is **not affiliated with main Nebula** ([keepvaibin/nebula](https://github.com/keepvaibin/nebula)) and is not affiliated with or endorsed by keepvaibin, laihco, SMGCommunity, or Nintendo.
 
@@ -84,6 +84,7 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
   Mali-G57 and Mali-G720) are experimental, and the game can stop during the opening there (issues 82 and 83).
 - Not tested: AMD graphics cards, the Steam Deck, Windows 7, Intel Macs, ray tracing on Intel Arc, and HDR,
   controllers, gyro and sound by hand on a Linux desktop.
+
 ## Install
 
 - Run `Nebula-Setup.exe`, choose your game and select **Install**. Start Nebula from the Start menu.
@@ -96,13 +97,12 @@ See [Installing Nebula](docs/using-nebula/installing-nebula.md) for details.
 ## Settings
 
 Press **F1** on a keyboard, **View + Menu** on an Xbox controller or **Minus + Plus** on a Switch controller to open
-the settings in the game.
+the settings in the game. On Windows, **F2** saves a screenshot to the `screenshots` folder beside your saves; **Settings > GENERAL > Screenshot key** changes the key.
 
 ## Saves
 
 Each release of the game keeps its save as `<code>/Nebula.sav` in the saves folder (`RMGE` North America, `RMGP`
-Europe, `RMGJ` Japan). The saves folder is `%LOCALAPPDATA%\Nebula\saves`.Europe, `RMGJ` Japan, `RMGK` Korea). On Windows the saves folder is `%LOCALAPPDATA%\Nebula\saves`; on Linux,
-`~/.local/share/Nebula/saves`.
+Europe, `RMGJ` Japan, `RMGK` Korea). On Windows the saves folder is `%LOCALAPPDATA%\Nebula\saves`.
 To import or export saves, open **Settings > GENERAL > SAVES**. **Import saves** reads a `.zip` exported by Nebula, a
 `Nebula.sav`, a `GameData.bin` from Dolphin, a Wii or the Nintendo Switch release, or a Wii SD card save
 (`data.bin`). Choose **Replace** to confirm; Nebula moves the save it replaces to a dated backup folder beside the
@@ -221,15 +221,10 @@ Report problems with this fork on the
 `keepvaibin/nebula`. If the game closes unexpectedly, attach the crash report from `%LOCALAPPDATA%\Nebula\crashes`.
 
 ## License
+
 Nebula-Modernized and upstream Nebula are licensed under the GNU General Public License v3.0 only
 ([LICENSE](LICENSE)). Third-party code and its licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-If Nebula closes unexpectedly,
-attach the crash report: [where it is on each system](docs/using-nebula/error-codes.md#about-error-codes).
-Nebula is Copyright (C) 2026 keepvaibin and licensed under the GNU General Public License v3.0 only
-([LICENSE](LICENSE)). It is open source, closed contribution: forks must keep the attribution [NOTICE](NOTICE) asks
-for, and pull requests are not accepted at this time ([CONTRIBUTING.md](CONTRIBUTING.md)). Third-party code and its
-licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 This fork builds on [Nebula](https://github.com/keepvaibin/nebula) (keepvaibin), the Petari decompilation
 (SMGCommunity), Aurora, Dusklight, SMAA, AMD FidelityFX, NVIDIA Streamline and the `nod` disc library.
 

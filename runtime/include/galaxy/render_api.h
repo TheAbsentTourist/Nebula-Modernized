@@ -3,9 +3,7 @@
 // The renderer API the host calls (D3D12 or Vulkan behind one RenderCore): window, the game's records and
 // presentation, the game's scene and light reports, and the native settings overlay.
 
-#include "galaxy/render/cursor_visibility.h"
 #include "galaxy/render/render_config.h"
-#include "galaxy/render/video_memory_snapshot.h"
 #include "galaxy/render/pointer_response.h"
 #include "galaxy/controller_roster.h"
 #include "galaxy/host_pointer_events.h"
@@ -20,9 +18,8 @@
 #include <span>
 #include <vector>
 
-#include <nebula_settings_inspector.h>
-
 struct NebulaFrameList;
+struct NebulaOutputPicture;
 
 namespace galaxy::render {
 
@@ -48,6 +45,8 @@ struct HostPointerState {
     std::uint32_t debug_flags = 0;
     std::uint32_t debug_error = 0;
     std::uintptr_t debug_window = 0;
+    float fraction_x = 0.0f;  // a pen's place past the whole pixel (host_pointer_events.h)
+    float fraction_y = 0.0f;
 };
 
 struct HostClientExtent {
@@ -139,6 +138,11 @@ void count_every_draw(bool on) noexcept;
 [[nodiscard]] TextureStore& textures() noexcept;
 // The list the next render_frame hands over.
 void attach_frame_list(NebulaFrameList* list) noexcept;
+// svc.display (galaxy/render/display_outputs.h): `list` is output `output`'s picture, after the step's own; it is released,
+// shown or not. Simulation thread; never waits for the render thread.
+void submit_display(std::uint32_t output, const NebulaOutputPicture& picture, NebulaFrameList* list);
+// Any thread: an output's surface is there or has to go (Manager::set_wake).
+void wake_displays() noexcept;
 // Simulation thread: how the game's bloom goes through the renderer (NEBULA_OPTION_BLOOM: 0 not at all, 1 its scene
 // kept, 2 drawn by it; galaxy/render/game_bloom.h).
 [[nodiscard]] unsigned bloom_route() noexcept;
@@ -194,13 +198,8 @@ struct DisplayPresentStats {
 };
 
 [[nodiscard]] bool native_settings_overlay_visible() noexcept;
-// Game-drawn Settings or the HOME Menu: Star Pointer path (gyro, DSU, right stick, touch), not the host overlay cursor.
 [[nodiscard]] bool native_menu_unified_pointer_active() noexcept;
-// Boot / host-drawn settings only: show the OS arrow cursor until the game DLL draws the settings menu.
-[[nodiscard]] bool native_os_arrow_cursor_visible() noexcept;
-// Pure policy for native_os_arrow_cursor_visible (unit tested).
-// Windows: refresh the OS cursor when the native settings overlay opens or closes (keyboard open without WM_SETCURSOR).
-void refresh_native_settings_os_cursor() noexcept;
+void native_settings_pad_list_wheel(float wheel_120ths) noexcept;
 // Nebula's screens with small text (the settings menu, the achievement board) ask for the 2D layer at the window's
 // resolution while they show, whatever the HUD's (the game module's sharp_2d).
 // The renderer's start, step by step ("[boot] renderer ..." lines: milliseconds since the step before).
@@ -212,14 +211,9 @@ void request_sharp_2d(bool on) noexcept;
 // The scale the 2D layer was last drawn at (the scene target in use as the scene ended: the output scene target, else the render scene target),
 // in lines; 0 before the first scene ends. Any thread.
 [[nodiscard]] unsigned layer_2d_lines() noexcept;
-// Whole settings-list rows the game last laid out (NebulaSettingsScreen::arrange); 0 before the first report.
-void note_settings_list_visible_rows(unsigned rows) noexcept;
-[[nodiscard]] unsigned settings_list_visible_rows() noexcept;
 // The mouse wheel's turn since the last call, in 120ths of a notch, positive away from the player (host_window's
 // pointer_wheel: the settings menu takes the wheel itself while it shows). Any thread.
 [[nodiscard]] std::int32_t take_pointer_wheel() noexcept;
-// Right-stick settings scroll: updates the list offset the game reads from pointer_wheel and keeps the selected row in the visible window.
-void native_settings_pad_list_wheel(float wheel_120ths) noexcept;
 
 // The native game's HOME Menu with its choices, taking the keyboard and controllers while open: return
 // to the game, reset, or leave it, the last two after "are you sure?". The game opens it
@@ -308,6 +302,8 @@ struct NativeSettingsViewRow {
     bool changed = false;     // the player changed it and has not applied it
     bool off = false;         // disabled: dimmed
     bool swatch = false;      // its button's word is a colour, shown beside it
+    bool card = false;        // a choice with a picture, laid in a grid of cards
+    bool chosen = false;      // the card of the value the option has
     std::string mii;          // a Mii's ID whose face is shown beside its button; "" none
     std::shared_ptr<const struct NativeSettingsPicture> thumb;  // a card's picture (NativeSettingsPicture)
     unsigned slider_steps = 0u;  // a setting along a range: its steps, and the one it is at
@@ -378,12 +374,9 @@ enum class NativeSettingsStatus : unsigned {
     ModResetAsk,         // reset a mod's settings to their defaults? status_text the mod (yes: Apply, no: Close)
     ModColor,            // a mod's colour picker: status_text the option's name and value, long_text the pick's state
                          // (native/include/nebula_color_wheel.h); keep: Apply, put back: Close
+    RetroPhone,          // sign in to RetroAchievements with a phone: long_text what to do, the picture the QR code
+                         // (back: Close)
 };
-
-[[nodiscard]] inline constexpr bool native_settings_status_shows_inspector(const NativeSettingsStatus status) noexcept {
-    return nebula_settings_status_shows_inspector(static_cast<unsigned>(status)) != 0;
-}
-
 // A picture the menu shows (a mod's icon or one of its pictures): RGBA8 rows, tightly packed, straight alpha.
 struct NativeSettingsPicture {
     unsigned width = 0u;
@@ -414,7 +407,6 @@ enum class NativeSettingsFooter : unsigned {
 };
 inline constexpr std::size_t kNativeSettingsCrumbsMax = 3u;
 struct NativeSettingsView {
-    bool scene_live = false;  // the game scene updates under the menu (preview recording, debug input recording, live pause)
     bool open = false;
     unsigned page = 0u;
     std::vector<std::string> pages;
@@ -427,8 +419,6 @@ struct NativeSettingsView {
     bool help_as_is = false;  // the help is already in the played language (a mod's refusal): not translated
     NativeSettingsStatus status = NativeSettingsStatus::Help;
     int status_number = 0;
-    int progress = 0;  // 0..10000 for modal progress bars (first-boot import/upscale); 0 when none
-    std::string progress_readout;  // percent and ETA for modal bars and preparing (ASCII)
     std::string status_text;
     std::string long_text;
     std::shared_ptr<const NativeSettingsPicture> picture;
@@ -442,6 +432,9 @@ struct NativeSettingsView {
     std::vector<std::string> crumbs;
     bool crumb_last_name = false;
     bool crumb_name_middle = false;  // the name is the one before the last
+    bool scene_live = false;         // the game scene updates under the menu (preview recording, debug input recording)
+    int progress = 0;                // 0..10000 for modal progress bars (first-boot import/upscale); 0 when none
+    std::string progress_readout;    // percent and ETA for modal bars and preparing (ASCII)
     NativeSettingsFooter footer = NativeSettingsFooter::Page;
     std::string footer_word;  // Done's or Back's word (a host word); empty: Apply's or Back's own
 };
@@ -457,16 +450,12 @@ void save_mod_option_writes();
 // closes a menu that asks nothing; one that asks is hidden as it stands, nothing answered, until
 // native_settings_reopen_held at the game's first 3D scene opens it again (asked at each scene frame: the first one no
 // host extension holds, galaxy::extensions::holds_menus).
-enum class NativeSettingsInput : unsigned { Open = 1, Close, SelectPage, SelectRow, Change, Apply, Revert, Press, MoveMod, SetValue, CloseUnseen, Pick };
+enum class NativeSettingsInput : unsigned { Open = 1, Close, SelectPage, SelectRow, Change, Apply, Revert, Press, MoveMod, SetValue, CloseUnseen, Pick, Grid };
 void native_settings_input(NativeSettingsInput input, int arg);
-// Hides currently held controller buttons from the settings overlay step (Options-from-file-select fix).
-void native_settings_pad_hide_held_buttons(std::uint16_t buttons) noexcept;
-// Close the overlay when nothing still needs Escape routed through recorder abort logic (preview recording ended, etc.).
-void request_native_settings_close();
 void native_settings_reopen_held();
-// After an in-game settings preview recording session (reset back to title first), reopen General with fresh inspector media.
-void schedule_native_settings_reopen(unsigned page, std::string_view preview_setting_key, std::string_view preview_state);
 void poll_native_settings_reopen() noexcept;
+void request_native_settings_close();
+void schedule_native_settings_reopen(unsigned page, std::string_view preview_setting_key, std::string_view preview_state);
 
 // GPU time by pass (the settings overlay's SYSTEM page): off at every start; while it is on, the renderer writes a timestamp at
 // each pass boundary of every frame and reads them back a frame later; while it is off it records and reads nothing. A pass's
@@ -484,16 +473,20 @@ void set_gpu_timing(bool on) noexcept;
 // the device cannot say). The render thread: the renderer keeps its last reading unguarded.
 [[nodiscard]] bool video_memory(std::uint64_t& usage, std::uint64_t& budget) noexcept;
 
-// The render thread's last video memory reading; false before the renderer starts or when unknown.
-[[nodiscard]] VideoMemorySnapshot cached_video_memory() noexcept;// What the renderer runs now, whatever the settings ask (the benchmark's result says both). The render thread: the scene
+// What the renderer runs now, whatever the settings ask (the benchmark's result says both). The render thread: the scene
 // targets' samples a pixel; what cleans the traced light's noise: "ray reconstruction", "metalfx denoised", "built-in" (the
 // tracer's own filters), or "none" where nothing is traced; and the temporal upscaler (RenderConfig::upscaler's numbering, 0
 // none).
 [[nodiscard]] unsigned running_scene_samples() noexcept;
 [[nodiscard]] const char* running_denoiser() noexcept;
 [[nodiscard]] unsigned running_temporal_upscaler() noexcept;
+
 // The frames the game has shown (display copies) and how the presents met them.
 [[nodiscard]] std::uint64_t pictures_made() noexcept;
 [[nodiscard]] DisplayPresentStats display_present_stats() noexcept;
+
+// How many settings rows the game menu shows at once (from the game's layout); 0 until reported.
+void note_settings_list_visible_rows(unsigned rows) noexcept;
+[[nodiscard]] unsigned settings_list_visible_rows() noexcept;
 
 }  // namespace galaxy::render

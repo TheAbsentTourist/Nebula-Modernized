@@ -2090,7 +2090,7 @@ void test_keyboard_icons() {
     expect(key(VK_BROWSER_BACK) == kKeyIconOther && key(0xFF) == kKeyIconOther, "a key without its own: the unnamed key");
     expect(key_icon(InputSource{SourceKind::Mouse, 0u}) == kKeyIconMouseLeft &&
                key_icon(InputSource{SourceKind::Mouse, 4u}) == kKeyIconMouseLeft + 4u &&
-               !key_icon(InputSource{SourceKind::Mouse, 5u}).has_value() &&
+               !key_icon(InputSource{SourceKind::Mouse, kMouseButtonCount}).has_value() &&
                !key_icon(InputSource{SourceKind::Button, 0u}).has_value(),
            "mouse buttons; nothing else");
 
@@ -2437,15 +2437,15 @@ void test_device_motion() {
     // The phone's motion rows, by what it has and what is on.
     {
         galaxy::RuntimeSettings phone;
-        expect(!phone.phone_gyro_pointer && phone.phone_shake && phone.phone_shake_sensitivity == 3u,
-               "by default the phone's pointer does not move by itself, and shaking spins as before");
+        expect(!phone.phone_gyro_pointer && phone.phone_tilt && phone.phone_shake && phone.phone_shake_sensitivity == 3u,
+               "by default the phone's pointer does not move by itself, and tilting steers and shaking spins as before");
         const auto rows_of = [&phone](bool gyroscope, bool accelerometer) {
             return galaxy::ui::phone_motion_rows(phone, gyroscope, accelerometer);
         };
-        expect(rows_of(true, true) == std::vector<ControlsRow>{ControlsRow::PhonePointer, ControlsRow::PhoneShake,
-                                                              ControlsRow::PhoneShakeSensitivity},
-               "pointer off: its switch and the shake's rows");
-        expect(rows_of(false, true).size() == 2u && rows_of(false, false).empty(), "rows only for sensors the device has");
+        expect(rows_of(true, true) == std::vector<ControlsRow>{ControlsRow::PhonePointer, ControlsRow::PhoneTilt,
+                                                              ControlsRow::PhoneShake, ControlsRow::PhoneShakeSensitivity},
+               "pointer off: its switch, the tilt's row and the shake's");
+        expect(rows_of(false, true).size() == 3u && rows_of(false, false).empty(), "rows only for sensors the device has");
         expect(galaxy::ui::change_phone_motion(ControlsRow::PhonePointer, phone, 1) && phone.phone_gyro_pointer &&
                    has(rows_of(true, true), ControlsRow::PhoneGyroSensitivity) && has(rows_of(true, true), ControlsRow::PhoneInvertY),
                "pointer on: its sensitivity and invert");

@@ -147,23 +147,10 @@ if [ ! -f "$icon_src" ]; then
     echo "package-linux.sh: missing icon placeholder: installer/assets/app-placeholder.png" >&2
     exit 1
 fi
-cp "$icon_src" "$support/dev.nebula.galaxy.png"# What install.sh downloads the ray tracing denoiser by; there is one for x64.
+cp "$icon_src" "$support/dev.nebula.galaxy.png"
+# What install.sh downloads the ray tracing denoiser by; there is one for x64.
 [ "$arch" != x64 ] || python3 -I "$repo/tools/nrd_plugin/pack.py" list linux64 > "$support/denoiser"
-# The icon: the largest picture in installer/assets/nebula.ico (each is a PNG or a BMP; the PNG is taken).
-python3 - "$repo/installer/assets/nebula.ico" "$support/dev.nebula.galaxy.png" <<'EOF'
-import struct, sys
-data = open(sys.argv[1], "rb").read()
-count = struct.unpack_from("<H", data, 4)[0]
-best = None
-for i in range(count):
-    w, h, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
-    png = data[offset:offset + size]
-    if png[:8] == b"\x89PNG\r\n\x1a\n" and (best is None or (w or 256) > best[0]):
-        best = (w or 256, png)
-if best is None:
-    sys.exit("nebula.ico has no PNG picture")
-open(sys.argv[2], "wb").write(best[1])
-EOFcat > "$pkg/README.txt" <<EOF
+cat > "$pkg/README.txt" <<EOF
 START HERE: open a terminal in this folder and run   ./install.sh
 
 Nebula $version for Linux ($arch)
@@ -210,6 +197,7 @@ if [ -n "$appimagetool" ]; then
     cp -R "$files" "$appdir"
     cp "$here/linux/AppRun" "$appdir/AppRun"
     chmod 755 "$appdir/AppRun"
+    cp "$here/../recomplauncher.json" "$appdir/recomplauncher.json"  # RecompLauncher reads it from the image's root
     sed -e 's#^Exec=nebula-launch#Exec=nebula#' -e '/^#/d' "$support/dev.nebula.galaxy.desktop" > "$appdir/dev.nebula.galaxy.desktop"
     cp "$support/dev.nebula.galaxy.png" "$appdir/dev.nebula.galaxy.png"
     ln -s dev.nebula.galaxy.png "$appdir/.DirIcon"

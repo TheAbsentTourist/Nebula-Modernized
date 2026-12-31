@@ -250,8 +250,7 @@ endif()
 target_include_directories(smg_game_common BEFORE INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/math/include"
     "${petari}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include")
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 set(version_ids RMGJ01=0 RMGE01=1 RMGP01=2 RMGK01=3)
 string(REGEX MATCH "${NEBULA_GAME_VERSION}=([0-9])" _ "${version_ids}")
@@ -315,7 +314,7 @@ target_compile_definitions(smg_game_common INTERFACE $<$<PLATFORM_ID:Linux,Andro
 # defines those too, so the system's never answers (Android's sincosf made a device's game steps differ from the
 # PC's). The exact ones (sqrt, floor, ceil, trunc, round, fmod) stay the compiler's: single instructions, the same
 # everywhere. cmake/check_module_imports.cmake, at each module's link, fails on any math function taken from the system.
-set(game_math sin cos tan asin acos atan atan2 pow exp)
+set(game_math sin cos tan asin acos atan atan2 pow)
 set(game_math_flags "")
 foreach(name IN LISTS game_math)
     list(APPEND game_math_flags -fno-builtin-${name} -fno-builtin-${name}f)
@@ -584,7 +583,7 @@ add_executable(nebula_native_host host/host_main.cpp ../runtime/src/orbit_camera
     $<$<PLATFORM_ID:Darwin,iOS>:../runtime/src/render/mtl/mod_shader_compile_mtl.cpp>
     $<$<NOT:$<PLATFORM_ID:Windows,Darwin,iOS>>:../runtime/src/render/vk/mod_shader_present_vk.cpp>)
 target_include_directories(nebula_native_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include" "${petari}/include")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include")
 target_compile_features(nebula_native_host PRIVATE cxx_std_20)
 # TLS (BoringSSL) and gzip answers for the net services (luma_net.cpp, net 1.3).
 include("${CMAKE_CURRENT_LIST_DIR}/../third_party/boringssl.cmake")

@@ -9,14 +9,17 @@
 #include "galaxy/stats.h"
 #include "galaxy/vendor_download.h"
 #include "galaxy/render/host_window_win32.h"
+#include "galaxy/render/display_windows_win32.h"
+#include "galaxy/render/window_fullscreen.h"
 #include "galaxy/render/xess_library.h"
 #include "galaxy/windows_paths.h"
 #include "galaxy/windows_power.h"
 #include "galaxy/path_text.h"
 #include "galaxy/controller_hid.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/input/mouse_look_hold.h"
+#include "galaxy/input/pen.h"
 #include "galaxy/input/raw_mouse_win32.h"
-#include "galaxy/orbit_camera/orbit_host_bridge.h"
 
 #include "galaxy/render/display_modes.h"
 #include "galaxy/render/galaxy_select.h"
@@ -28,6 +31,7 @@
 #include "galaxy/render/screenshot.h"
 #include "galaxy/render/streamline_bridge.h"
 #include "galaxy/render/texture_pack.h"
+#include "galaxy/orbit_camera/orbit_host_bridge.h"
 #include "galaxy/render_api.h"
 #include "galaxy/mii_import.h"
 #include "galaxy/mod_import.h"
@@ -37,7 +41,6 @@
 #include "galaxy/game_paths.h"
 #include "galaxy/host_text.h"
 #include "galaxy/native_settings_pad.h"
-#include "galaxy/input/host_input.h"
 #include "galaxy/platform_time.h"
 #include "galaxy/runtime_settings.h"
 #include "galaxy/ui/home_menu_model.h"
@@ -230,6 +233,10 @@ std::atomic<bool> s_pointer_right_button{false};
 std::atomic<bool> s_pointer_focus_valid{false};
 galaxy::host::HostPointerEventRing s_pointer_transitions;
 bool s_tracking_mouse_leave = false;
+// The pen's buttons and its last place in the window's pixels (the window's thread alone); near: it is in range, and the
+// pointer is its own, not the cursor poll's (input/pen.h).
+galaxy::input::PenTracker s_pen;
+POINT s_pen_pixel{};
 std::atomic<bool> s_system_menu_active{false};
 // The display driver's monitors and modes, read at start and on WM_DISPLAYCHANGE: enumerating them can take tens of
 // milliseconds, which opening the settings menu (under the lock the render thread takes) must not wait on.
@@ -274,18 +281,7 @@ void maybe_hide_os_cursor() {
     const bool focused =
         s_pointer_focused.load(std::memory_order_relaxed) ||
         (hwnd != nullptr && GetForegroundWindow() == hwnd);
-    if (!focused) {
-        return;
-    }
-    if (galaxy::render::native_os_arrow_cursor_visible()) {
-        // A first-person look can still clip the cursor until the game thread clears it; the menu needs the pointer free.
-        if (!galaxy::host::native_mouse_look_wanted()) {
-            (void)ClipCursor(nullptr);
-        }
-        SetCursor(LoadCursorA(nullptr, IDC_ARROW));
-        return;
-    }
-    {
+    if (focused) {
         const galaxy::host::HostPointerCoordinates at = s_pointer_snapshot.snapshot().coordinates;
         const bool hand = at.inside_client && screenshot::on_card(at.client_x, at.client_y);
         SetCursor(hand ? LoadCursorA(nullptr, IDC_HAND) : nullptr);
@@ -294,9 +290,6 @@ void maybe_hide_os_cursor() {
         if (s_hand.exchange(hand, std::memory_order_relaxed) != hand && hwnd != nullptr &&
             GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
             (void)PostMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
-        }
-        if (!hand) {
-            SetCursor(nullptr);
         }
     }
 }
@@ -380,7 +373,7 @@ bool seed_pointer_from_client(
         galaxy::host::select_host_pointer_cursor_poll_authority(
             kCursorPollMode, remote_session, false);
     POINT cursor{};
-    if (poll_authority.poll_enabled &&
+    if (poll_authority.poll_enabled && !galaxy::display::cursor_on_display() &&
         poll_authority.authoritative && GetCursorPos(&cursor) &&
         ScreenToClient(hwnd, &cursor) && cursor.x >= 0 && cursor.y >= 0 &&
         cursor.x < width && cursor.y < height) {
@@ -416,9 +409,9 @@ bool seed_pointer_from_client(
     return true;
 }
 
-AcquiredHostPointerCoordinates update_pointer_absolute(
-    HWND hwnd,
-    LPARAM lp) {
+// The pointer at `x`, `y` in the window's pixels (a pen's with its fraction); `track_leave` asks for WM_MOUSELEAVE, which
+// is the mouse's alone.
+AcquiredHostPointerCoordinates publish_pointer_at(HWND hwnd, float x, float y, bool track_leave) {
     galaxy::host::HostPointerCoordinates coordinates{};
     RECT client{};
     if (!GetClientRect(hwnd, &client)) {
@@ -430,11 +423,14 @@ AcquiredHostPointerCoordinates update_pointer_absolute(
         return {};
     }
 
-    const int raw_x = signed_lparam_x(lp);
-    const int raw_y = signed_lparam_y(lp);
+    const int raw_x = static_cast<int>(std::floor(x));
+    const int raw_y = static_cast<int>(std::floor(y));
+    const float fraction_x = x - static_cast<float>(raw_x);
+    const float fraction_y = y - static_cast<float>(raw_y);
     const bool inside =
         raw_x >= 0 && raw_y >= 0 && raw_x < width && raw_y < height;
-    galaxy::render::host_window::mod_mouse_at(static_cast<float>(raw_x), static_cast<float>(raw_y), inside);
+    galaxy::render::host_window::mod_mouse_at(x, y, inside);
+    if (inside) galaxy::input::add_pointer_move(x, y, height);
     coordinates = {
         true,
         inside,
@@ -442,6 +438,8 @@ AcquiredHostPointerCoordinates update_pointer_absolute(
         raw_y,
         width,
         height,
+        fraction_x,
+        fraction_y,
     };
     const std::uint64_t now_ms = static_cast<std::uint64_t>(GetTickCount64());
     // The time the message was queued, not dispatched.
@@ -459,10 +457,12 @@ AcquiredHostPointerCoordinates update_pointer_absolute(
                     width,
                     height,
                     pointer_now_ms,
+                    fraction_x,
+                    fraction_y,
                 });
         });
 
-    if (inside && !s_tracking_mouse_leave) {
+    if (track_leave && inside && !s_tracking_mouse_leave) {
         TRACKMOUSEEVENT tme{};
         tme.cbSize = sizeof(tme);
         tme.dwFlags = TME_LEAVE;
@@ -472,9 +472,11 @@ AcquiredHostPointerCoordinates update_pointer_absolute(
     return {coordinates, pointer_now_ms};
 }
 
-void update_pointer_button(HWND hwnd, LPARAM lp, bool left, bool down) {
-    const AcquiredHostPointerCoordinates publication =
-        update_pointer_absolute(hwnd, lp);
+AcquiredHostPointerCoordinates update_pointer_absolute(HWND hwnd, LPARAM lp) {
+    return publish_pointer_at(hwnd, static_cast<float>(signed_lparam_x(lp)), static_cast<float>(signed_lparam_y(lp)), true);
+}
+
+void record_pointer_button(const AcquiredHostPointerCoordinates& publication, bool left, bool down) {
     galaxy::render::host_window::mod_mouse_button(left ? 0u : 1u, down);
     if (left) {
         s_pointer_left_button.store(down, std::memory_order_relaxed);
@@ -489,11 +491,66 @@ void update_pointer_button(HWND hwnd, LPARAM lp, bool left, bool down) {
         publication.absolute_acquired_ms);
 }
 
+void update_pointer_button(HWND hwnd, LPARAM lp, bool left, bool down) {
+    record_pointer_button(update_pointer_absolute(hwnd, lp), left, down);
+}
+
 // The input message being handled came from SendInput, not a device.
 bool input_message_injected() noexcept {
     INPUT_MESSAGE_SOURCE source{};
     return ::galaxy::win::current_input_message_source(&source) && source.originId == IMO_INJECTED;
 }
+
+// A button the pen pressed or let go, as the mouse's own messages take it: a screenshot's card, a binding row waiting,
+// then the pointer's A and B.
+void pen_button(const AcquiredHostPointerCoordinates& at, galaxy::input::PenButtonChange change) {
+    const bool left = change.button == galaxy::input::MouseButton::Left;
+    if (left && screenshot_card_click(change.down, at.coordinates.client_x, at.coordinates.client_y)) return;
+    if (change.down && native_settings_capture_mouse(change.button)) return;
+    if (change.down) galaxy::host::publish_native_pointer_input_origin(true, input_message_injected());
+    record_pointer_button(at, left, change.down);
+}
+
+// The pen is out of range, or the window lost it: both buttons up, and the cursor poll is the mouse's again.
+void release_pen() {
+    const AcquiredHostPointerCoordinates at{cached_pointer_coordinates(true), static_cast<std::uint64_t>(GetTickCount64())};
+    for (const galaxy::input::PenButtonChange change : s_pen.leave()) pen_button(at, change);
+    galaxy::input::g_pen_place.store(galaxy::input::kNoPen, std::memory_order_release);
+}
+
+// A WM_POINTER message of a pen: its place (with the fraction its tablet gives), tip and barrel button. True: taken, so
+// Windows makes no mouse message, press-and-hold ring or flick of it. False: not a pen (touch and the mouse stay as
+// Windows gives them).
+bool handle_pen(HWND hwnd, UINT msg, WPARAM wp) {
+    const UINT32 id = LOWORD(wp);
+    POINTER_INPUT_TYPE type = PT_POINTER;
+    if (!::galaxy::win::pointer_type(id, &type) || type != PT_PEN) return false;
+    if (msg == WM_POINTERLEAVE || msg == WM_POINTERCAPTURECHANGED) {
+        release_pen();
+        return true;
+    }
+    POINTER_PEN_INFO info{};
+    if (!::galaxy::win::pointer_pen_info(id, &info)) return false;
+    const POINTER_INFO& pointer = info.pointerInfo;
+    POINT origin{};
+    if (!ClientToScreen(hwnd, &origin)) return true;
+    RECT device{}, display{};
+    if (!::galaxy::win::pointer_device_rects(pointer.sourceDevice, &device, &display)) device = display = {};
+    const float x = galaxy::input::windows_pen_axis(pointer.ptHimetricLocation.x, device.left, device.right, display.left,
+                                                    display.right, pointer.ptPixelLocation.x) - static_cast<float>(origin.x);
+    const float y = galaxy::input::windows_pen_axis(pointer.ptHimetricLocation.y, device.top, device.bottom, display.top,
+                                                    display.bottom, pointer.ptPixelLocation.y) - static_cast<float>(origin.y);
+    s_pen_pixel = {pointer.ptPixelLocation.x - origin.x, pointer.ptPixelLocation.y - origin.y};
+    const AcquiredHostPointerCoordinates at = publish_pointer_at(hwnd, x, y, false);
+    galaxy::input::g_pen_place.store((static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(x)) << 32u) |
+                                         std::bit_cast<std::uint32_t>(y), std::memory_order_release);
+    const bool tip = (pointer.pointerFlags & galaxy::input::kWindowsPointerInContact) != 0u;
+    const bool barrel = (info.penFlags & galaxy::input::kWindowsPenBarrel) != 0u;
+    for (const galaxy::input::PenButtonChange change : s_pen.report(tip, barrel)) pen_button(at, change);
+    maybe_hide_os_cursor();
+    return true;
+}
+static_assert(galaxy::input::kWindowsPointerInContact == POINTER_FLAG_INCONTACT && galaxy::input::kWindowsPenBarrel == PEN_FLAG_BARREL);
 
 // restart_game's request (restart_wanted): 0 none, else a Restart's value.
 std::atomic<int> restart_request{0};
@@ -594,11 +651,11 @@ bool reconcile_display_state(HWND window) {
     }
     WindowPlacement placement{};
     if (mode == kDisplayWindowed) {
-        placement.style = kWindowStyle;
+        placement.style = host_window::placed_window(false).style;
         placement.rect = windowed_rect_on_monitor(*monitor, cfg.window_width, cfg.window_height);
         placement.borderless = false;
     } else {
-        placement.style = WS_POPUP;
+        placement.style = host_window::placed_window(true).style;
         placement.rect = monitor->bounds;
         placement.borderless = true;
     }
@@ -797,46 +854,15 @@ static void raw_mouse_detach(HWND hwnd) noexcept {
 // window takes the front, which GetForegroundWindow may not show yet.
 static galaxy::input::MouseLookHold s_mouse_look;
 static ULONGLONG s_mouse_look_checked = 0;  // GetTickCount64 of the last check from WM_INPUT
-static bool s_cannon_confine = false;
-static bool s_raw_mouse_attached = false;
-static void clip_client_rect(HWND hwnd) noexcept {
-    RECT client{};
-    POINT top_left{};
-    POINT bottom_right{};
-    if (!GetClientRect(hwnd, &client)) return;
-    top_left.x = client.left;
-    top_left.y = client.top;
-    bottom_right.x = client.right;
-    bottom_right.y = client.bottom;
-    if (!ClientToScreen(hwnd, &top_left) || !ClientToScreen(hwnd, &bottom_right)) return;
-    const RECT box{top_left.x, top_left.y, bottom_right.x, bottom_right.y};
-    RECT now{};
-    if (!GetClipCursor(&now) || !EqualRect(&now, &box)) (void)ClipCursor(&box);
-}
 static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, bool was_held) noexcept {
     using Act = galaxy::input::MouseLookHold::Act;
     if (act == Act::Release) {
         (void)ClipCursor(nullptr);
-        if (s_raw_mouse_attached) {
-            raw_mouse_detach(hwnd);
-            s_raw_mouse_attached = false;
-        }
-        s_cannon_confine = false;
+        raw_mouse_detach(hwnd);
         return;
     }
     if (act != Act::Hold) return;
-    if (s_cannon_confine) {
-        if (!s_raw_mouse_attached) {
-            raw_mouse_attach(hwnd);
-            s_raw_mouse_attached = true;
-        }
-        clip_client_rect(hwnd);
-        return;
-    }
-    if (!was_held || !s_raw_mouse_attached) {
-        raw_mouse_attach(hwnd);
-        s_raw_mouse_attached = true;
-    }
+    if (!was_held) raw_mouse_attach(hwnd);
     RECT client{};
     POINT centre{};
     if (!GetClientRect(hwnd, &client)) return;
@@ -850,19 +876,31 @@ static void act_mouse_look(HWND hwnd, galaxy::input::MouseLookHold::Act act, boo
     if (!GetClipCursor(&now) || !EqualRect(&now, &box)) (void)ClipCursor(&box);
 }
 static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
-    const galaxy::orbit_camera::OrbitGameBridge bridge = galaxy::orbit_camera::orbit_game_bridge();
-    const galaxy::orbit_camera::OrbitHostFrame host = galaxy::orbit_camera::orbit_host_frame();
-    const bool settings_open = galaxy::render::native_settings_overlay_visible();
-    s_cannon_confine = galaxy::orbit_camera::cannon_cursor_confine(bridge, host) && !settings_open &&
-                       !galaxy::render::home_menu_visible();
     galaxy::input::MouseLookWindow window;
-    window.wanted = galaxy::host::native_mouse_look_wanted() || s_cannon_confine;
+    window.wanted = galaxy::host::native_mouse_look_wanted();
     window.foreground = !front_lost && GetForegroundWindow() == hwnd;
     window.minimized = IsIconic(hwnd) != FALSE;
     window.moving = host_window::move_size_active.load(std::memory_order_acquire) ||
                     s_system_menu_active.load(std::memory_order_acquire);
     const bool was_held = s_mouse_look.held();
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
+}
+
+// The window thread's: the shell was last told full screen (window_fullscreen.h).
+static bool s_shell_marked = false;
+static void tell_shell(HWND hwnd) noexcept {
+    DWORD cloaked = 0;
+    const bool unseen = SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+    const host_window::ShellMark mark = host_window::shell_mark(
+        host_window::borderless_active.load(std::memory_order_acquire), hidden_window_mode_enabled(), unseen, s_shell_marked);
+    if (mark == host_window::ShellMark::kKeep) return;
+    const bool full = mark == host_window::ShellMark::kFullscreen;
+    if (!mark_window_fullscreen(hwnd, full)) {
+        static bool said = false;
+        if (!std::exchange(said, true)) std::cerr << "[Renderer] the taskbar was not told of full screen\n";
+        return;
+    }
+    s_shell_marked = full;
 }
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -877,16 +915,33 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
         (void)RemovePropW(hwnd, kInstanceProperty);
     }
+    if (msg == galaxy::display::kDisplayMessage) {
+        galaxy::display::run_window_commands(hwnd);  // svc.display's windows live on this thread
+        return 0;
+    }
+    // The focus going to a mod's display leaves the game in front.
+    const bool to_display =
+        (msg == WM_KILLFOCUS && galaxy::display::is_display_window(reinterpret_cast<HWND>(wp))) ||
+        (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE && galaxy::display::is_display_window(reinterpret_cast<HWND>(lp)));
     if (msg == WM_SIZE || msg == WM_MOVE || msg == WM_WINDOWPOSCHANGED || msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE ||
         msg == WM_ACTIVATE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
         // LumaCore's display snapshot (services-system 4), where the window's changes arrive.
-        galaxy::luma_system::win32_window_changed(hwnd, msg == WM_ACTIVATE ? (LOWORD(wp) != WA_INACTIVE ? 1 : 0) : -1,
+        galaxy::luma_system::win32_window_changed(hwnd,
+                                                  msg == WM_ACTIVATE ? (LOWORD(wp) != WA_INACTIVE || to_display ? 1 : 0) : -1,
                                                   msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED);
         // The look's mouse hold follows the window: given back when it is minimised or loses the front, its box moved
         // with it. Nothing to do with no look.
         if (s_mouse_look.held() || galaxy::host::native_mouse_look_wanted()) {
             apply_mouse_look(hwnd, msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE));
         }
+    }
+    if (msg == WM_KILLFOCUS && to_display) {
+        // The mouse went with the focus: its buttons and the pen are let go. Keys, text entry and the menus stay.
+        release_pen();
+        invalidate_pointer_focus_once();
+        clear_pointer_window_state(hwnd);
+        s_pointer_focus_valid.store(true, std::memory_order_release);
+        return 0;
     }
     if (msg == galaxy::host::kNativeMouseLookMessage) {
         // The game's controller read changed what the look wants.
@@ -896,12 +951,19 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == kUncloakMessage) {
         const BOOL cloak = FALSE;
         (void)DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
-        if (!hidden_window_mode_enabled() && !galaxy::launch_args().no_focus && IsWindowVisible(hwnd) != FALSE &&
-            IsIconic(hwnd) == FALSE) {
-            (void)SetForegroundWindow(hwnd);
-            (void)SetActiveWindow(hwnd);
-            (void)SetFocus(hwnd);
+        // Full screen from the start: the shell looked at the window while it was cloaked (window_fullscreen.h).
+        if (host_window::borderless_active.load(std::memory_order_acquire)) {
+            const host_window::PlacedWindow placed = host_window::placed_window(true);
+            (void)SetWindowPos(hwnd, placed.insert_after, 0, 0, 0, 0, placed.flags | SWP_NOMOVE | SWP_NOSIZE);
         }
+        tell_shell(hwnd);
+        return 0;
+    }
+    if (msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) {
+        (void)PostMessageW(hwnd, kShellMarkMessage, 0u, 0);  // and on to the default handling
+    }
+    if (msg == kShellMarkMessage) {
+        tell_shell(hwnd);
         return 0;
     }
     if (msg == kShowInstanceMessage) {
@@ -957,6 +1019,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         display_changed.store(true, std::memory_order_release);
         display_mode_changed();
         monitor_changed.store(true, std::memory_order_release);
+        galaxy::display::main_screens_changed(hwnd);
     }
     if (msg == WM_WINDOWPOSCHANGED || msg == WM_DPICHANGED) {
         // The message goes on to the default handling below. A new monitor, or a new density on the same one (the user's scale
@@ -966,6 +1029,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (now != s_window_monitor || msg == WM_DPICHANGED) {
             s_window_monitor = now;
             monitor_changed.store(true, std::memory_order_release);
+            galaxy::display::main_screens_changed(hwnd);  // which screen is the game's own
         }
     }
     if (msg == kResizeClientMessage) {
@@ -986,17 +1050,18 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const LONG_PTR visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE;
             (void)SetWindowLongPtrW(
                 hwnd, GWL_STYLE, static_cast<LONG_PTR>(placement->style) | visible);
+            const host_window::PlacedWindow placed = host_window::placed_window(placement->borderless);
             (void)SetWindowPos(
-                hwnd, placement->borderless ? HWND_TOP : nullptr,
+                hwnd, placed.insert_after,
                 placement->rect.left, placement->rect.top,
                 placement->rect.right - placement->rect.left,
                 placement->rect.bottom - placement->rect.top,
-                SWP_FRAMECHANGED | SWP_NOACTIVATE |
-                    (placement->borderless ? 0u : SWP_NOZORDER));
+                placed.flags);
             // Full screen entered or left: the renderer asks again whether the display is variable (G2.3.5 point 5 (a)).
             if (host_window::borderless_active.exchange(placement->borderless, std::memory_order_acq_rel) != placement->borderless) {
                 galaxy::render::g_display_recheck.store(true, std::memory_order_release);
             }
+            tell_shell(hwnd);
         }
         return 0;
     }
@@ -1140,17 +1205,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             handled_key = galaxy::input::normalize_native_window_key(raw, shift, (static_cast<UINT>(lp) & (1u << 24u)) != 0u);
         }
         static galaxy::input::MenuTakenKeys s_menu_keys;
-        // Steam's desktop layout injects F1/Escape for the same Menu/A press that opens Settings
-        // from File Select. Those keys never go through native_settings_pad_step, so dropping
-        // them from the game sample is not enough: the window thread would close the overlay.
-        const bool drop_injected_settings =
-            galaxy::input::native_settings_drop_injected_window_key(input_message_injected(),
-                                                                    galaxy::host::pads_drop_injected_window_keys());
         const bool modified = (GetKeyState(VK_CONTROL) & 0x8000) != 0 || (GetKeyState(VK_MENU) & 0x8000) != 0 ||
                               (GetKeyState(VK_LWIN) & 0x8000) != 0 || (GetKeyState(VK_RWIN) & 0x8000) != 0;
-        const bool taken = !drop_injected_settings &&
-                           native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0,
-                                                               modified);
+        const bool taken = native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0, modified);
         const bool menus = s_menu_keys.keeps(static_cast<std::uint32_t>(wp), was_down, taken);
         if (taken) {
             return 0;
@@ -1196,6 +1253,24 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
     }
+    if ((msg == WM_POINTERUPDATE || msg == WM_POINTERDOWN || msg == WM_POINTERUP || msg == WM_POINTERENTER ||
+         msg == WM_POINTERLEAVE || msg == WM_POINTERCAPTURECHANGED) && handle_pen(hwnd, msg, wp)) {
+        return 0;
+    }
+    // Windows' own waits for a pen's press (the press-and-hold ring) and its flicks are off while the pen is near
+    // (tpcshrd.h TABLET_DISABLE_PRESSANDHOLD, PENTAPFEEDBACK, PENBARRELFEEDBACK, FLICKS).
+    if (msg == 0x02CCu /* WM_TABLET_QUERYSYSTEMGESTURESTATUS */ && s_pen.in_range()) {
+        return 0x1 | 0x8 | 0x10 | 0x10000;
+    }
+    // While the pen is near, the mouse message of the cursor it drags along is its echo, with the whole pixel only.
+    if (msg == WM_MOUSEMOVE && s_pen.in_range() && std::abs(signed_lparam_x(lp) - s_pen_pixel.x) <= 2 &&
+        std::abs(signed_lparam_y(lp) - s_pen_pixel.y) <= 2) {
+        return 0;
+    }
+    if (msg == WM_MOUSELEAVE && s_pen.in_range()) {
+        s_tracking_mouse_leave = false;
+        return 0;
+    }
     if (msg == WM_MOUSEMOVE) {
         galaxy::host::publish_native_pointer_input_origin(false, input_message_injected());
         update_pointer_absolute(hwnd, lp);
@@ -1235,6 +1310,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEWHEEL) {
         // The game's own screens scroll by it (the achievement board).
         host_window::pointer_wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(wp), std::memory_order_relaxed);
+        // A notch the settings menu did not take is a binding's too (input/impulses.h), unless orbit zoom takes
+        // pointer_wheel instead.
+        if (s_pointer_focused.load(std::memory_order_relaxed) &&
+            !galaxy::orbit_camera::orbit_reserves_mouse_wheel(galaxy::orbit_camera::orbit_game_bridge())) {
+            galaxy::input::g_binding_wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(wp), std::memory_order_relaxed);
+        }
         host_window::mod_wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(wp), std::memory_order_relaxed);
         host_window::mod_mouse_seen.store(true, std::memory_order_relaxed);
         return 0;
@@ -1358,6 +1439,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         native_settings_focus_lost();
         galaxy::host::clear_native_window_key_presses();
         s_pointer_focused.store(false, std::memory_order_relaxed);
+        release_pen();
         invalidate_pointer_focus_once();
         clear_pointer_window_state(hwnd);
         SetCursor(LoadCursorA(nullptr, IDC_ARROW));
@@ -1489,11 +1571,16 @@ HostPointerState poll_host_pointer_state() noexcept {
             kPointerMessageRecentMs, kStaleCenterRejectMs);
     const bool recent_client_move = client_message_timing.recent;
     const bool remote_session = GetSystemMetrics(SM_REMOTESESSION) != 0;
-    const galaxy::host::HostPointerCursorPollAuthorityDecision
+    galaxy::host::HostPointerCursorPollAuthorityDecision
         cursor_poll_authority =
             galaxy::host::select_host_pointer_cursor_poll_authority(
                 kCursorPollMode, remote_session,
                 recent_client_move);
+    // The pen's place is the pointer's while it is near; the system's cursor has whole pixels only.
+    if (galaxy::input::g_pen_place.load(std::memory_order_acquire) != galaxy::input::kNoPen ||
+        galaxy::display::cursor_on_display()) {  // a display's window over the game's: the mouse is the display's
+        cursor_poll_authority.poll_enabled = false;
+    }
     if (remote_session) {
         state.debug_flags |= kPointerDebugRemoteSession;
     }
@@ -1649,6 +1736,8 @@ HostPointerState poll_host_pointer_state() noexcept {
             state.client_height = final_snapshot.coordinates.client_height;
             state.client_x = final_snapshot.coordinates.client_x;
             state.client_y = final_snapshot.coordinates.client_y;
+            state.fraction_x = final_snapshot.coordinates.fraction_x;
+            state.fraction_y = final_snapshot.coordinates.fraction_y;
             state.inside_client =
                 galaxy::host::select_host_pointer_ir_availability(
                     state.window_focused,
@@ -1710,6 +1799,8 @@ HostPointerState poll_host_pointer_state() noexcept {
                     state.client_height = publication.coordinates.client_height;
                     state.client_x = publication.coordinates.client_x;
                     state.client_y = publication.coordinates.client_y;
+                    state.fraction_x = publication.coordinates.fraction_x;
+                    state.fraction_y = publication.coordinates.fraction_y;
                     state.inside_client = true;
                     state.absolute_valid = true;
                     state.absolute_sequence = publication.absolute_sequence;
@@ -1734,6 +1825,8 @@ HostPointerState poll_host_pointer_state() noexcept {
             .acquired_inside_available;
     state.client_x = final_snapshot.coordinates.client_x;
     state.client_y = final_snapshot.coordinates.client_y;
+    state.fraction_x = final_snapshot.coordinates.fraction_x;
+    state.fraction_y = final_snapshot.coordinates.fraction_y;
     state.client_width = final_snapshot.coordinates.client_width;
     state.client_height = final_snapshot.coordinates.client_height;
     state.absolute_valid = final_snapshot.coordinates.absolute_valid;
@@ -2084,38 +2177,7 @@ void quit_game() noexcept {
     }
 }
 
-void refresh_os_cursor_for_settings_overlay() noexcept {
-    const HWND hwnd = reinterpret_cast<HWND>(
-        host_window::pointer_hwnd.load(std::memory_order_relaxed));
-    if (hwnd == nullptr) {
-        return;
-    }
-    maybe_hide_os_cursor();
-    // WM_SETCURSOR is not sent when the overlay opens from the keyboard alone; force the client-area handler.
-    POINT point{};
-    if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point)) {
-        point = {0, 0};
-    }
-    RECT client{};
-    if (!GetClientRect(hwnd, &client)) {
-        return;
-    }
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    const bool inside =
-        point.x >= 0 && point.y >= 0 && point.x < width && point.y < height;
-    const LPARAM hit = MAKELPARAM(inside ? HTCLIENT : HTNOWHERE, 0);
-    (void)SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), hit);
-    if (galaxy::host::native_mouse_look_wanted()) {
-        (void)PostMessageW(hwnd, galaxy::host::kNativeMouseLookMessage, 0, 0);
-    }
-}
-
 }  // namespace host_window
-
-void refresh_native_settings_os_cursor() noexcept {
-    host_window::refresh_os_cursor_for_settings_overlay();
-}
 
 }  // namespace galaxy::render
 

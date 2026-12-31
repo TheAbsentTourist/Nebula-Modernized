@@ -60,6 +60,12 @@ inline constexpr std::string_view kEngineWriters[] = {
     "preview_recorder_run.cpp",  // preview capture harness: engine-driven settings for recording
     "preview_input_rec_run.cpp", // preview replay harness: engine-driven settings for playback
     "nebula_cutscene_upscale_settings.cpp", // cutscene upscale mode (first-boot cleanup, menu, not a settings page write)
+    "benchmark.cpp",    // its runs' own settings, put back when it ends
+    "render_core.cpp",  // the first start's measured height and even frame rate
+    "renderer_mtl.mm",  // the first start's upscaling on Apple's systems
+    "host_main.cpp",    // the start, before there is a menu
+    "mod_import.cpp",   // a mod installed, updated or removed: an action, asked for by its own page
+    "luma_mods.cpp",    // a mod's option set by the mod (mods.set_option) or committed by its button: an action
 };
 
 constexpr bool engine_writer(std::string_view path) noexcept {

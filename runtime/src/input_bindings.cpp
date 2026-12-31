@@ -4,6 +4,7 @@
 #include "galaxy/c_locale_number.h"
 
 #include "galaxy/input/key_codes.h"
+#include "galaxy/input/impulses.h"
 #include "galaxy/input/stick_shape.h"
 
 #include <algorithm>
@@ -76,7 +77,8 @@ constexpr NamedKey kNamedKeys[] = {
 };
 
 constexpr std::array<const char*, kMouseButtonCount> kMouseNames{
-    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5"};
+    "MouseLeft", "MouseRight", "MouseMiddle", "Mouse4", "Mouse5", "MouseWheelUp", "MouseWheelDown"};
+static_assert(kMouseNames.size() == kMouseButtonCount);
 
 constexpr std::array<const char*, pad::kButtonBitCount> kXboxButtonNames{
     "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "Menu", "View", "LS", "RS",
@@ -828,6 +830,11 @@ bool apply_controls_setting(ControlsConfig& config, std::string_view key_text, s
     } else if (name == "shake_sensitivity" && parse_float_c(value, number)) {
         tuning.shake_sensitivity = static_cast<std::uint8_t>(
             std::clamp(static_cast<int>(std::lround(number)), 1, int{kShakeSensitivitySteps}));
+    } else if (name == "mouse_shake") {
+        const std::string_view text = trim(value);
+        for (std::size_t i = 0; i < std::size(kMouseShakeNames); ++i) {
+            if (iequals(text, kMouseShakeNames[i])) tuning.mouse_shake = static_cast<std::uint8_t>(i);
+        }
     } else if (name == "device_pointer" && parse_bool(value, flag)) {
         tuning.stand_in_pointer = flag;
     } else if (name == "device_motion") {
@@ -877,6 +884,7 @@ ControlsConfig sanitize_controls_config(ControlsConfig config) noexcept {
         tuning.shake_sensitivity = static_cast<std::uint8_t>(
             std::clamp<int>(tuning.shake_sensitivity, 1, kShakeSensitivitySteps));
         tuning.rumble = rumble::snap_strength(static_cast<float>(tuning.rumble));
+        if (scheme_is_gamepad(static_cast<ControlScheme>(s)) || tuning.mouse_shake >= kMouseShakeSteps) tuning.mouse_shake = 0;
         if (static_cast<unsigned>(tuning.motion_shake) > 2u) tuning.motion_shake = MotionShake::Off;
         if (!scheme_has_motion(static_cast<ControlScheme>(s))) {
             tuning.motion_shake = MotionShake::Off;
@@ -918,6 +926,9 @@ std::string format_controls_settings(const ControlsConfig& config) {
         }
         text += "tune." + prefix + "pointer_speed=" + format_float_c(tuning.pointer_speed) + "\n";
         text += "tune." + prefix + "invert_pointer_y=" + (tuning.invert_pointer_y ? "1" : "0") + "\n";
+        if (!scheme_is_gamepad(scheme) && tuning.mouse_shake != 0u) {
+            text += "tune." + prefix + "mouse_shake=" + kMouseShakeNames[tuning.mouse_shake % kMouseShakeSteps] + "\n";
+        }
         // A family with no sensors of its own: these tune the device's while they stand in (input/device_motion.h), and
         // are written once changed.
         if (scheme_is_gamepad(scheme) && !scheme_has_motion(scheme)) {

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/settings_general_page.h"
 #include "galaxy/ui/first_boot_menu.h"
+#include "galaxy/ui/preview_recorder.h"
+#include "galaxy/nebula_cutscene_upscale.h"
 #include <algorithm>
 #include <cstdio>
 

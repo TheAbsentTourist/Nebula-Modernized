@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/ui/settings_transaction.h"
 
+#include "galaxy/input/impulses.h"
 #include <algorithm>
 #include <cassert>
 #include <type_traits>
@@ -13,6 +14,7 @@ namespace {
 using namespace galaxy::settings;
 
 constexpr const char* kMotionShakeNames[] = {"off", "remote", "nunchuk"};
+using galaxy::input::kMouseShakeNames;
 
 #define SETTING_OF(Owner, store_, id_, member_, key_, codec_, page_, row_, scope_, seen_, label_, offered_)                   \
     Descriptor{#id_, Store::store_, #member_, key_, Page::page_, #row_, Scope::scope_, seen_, label_, offered_,               \
