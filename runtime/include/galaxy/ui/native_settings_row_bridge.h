@@ -17,6 +17,30 @@ struct NativeSettingsViewRow;
 
 namespace galaxy::ui {
 
+constexpr std::string_view kNativeSettingsPreviewRowKeyPrefix = "preview:";
+
+// A row the in-game menu should lay out as value buttons (not a plain value line).
+inline bool native_settings_row_is_button_row(const SettingsRow& row) {
+    if (row.heading) {
+        return false;
+    }
+    if (!row.buttons.empty()) {
+        return true;
+    }
+    if (!row.press) {
+        return false;
+    }
+    return row.key.size() > kNativeSettingsPreviewRowKeyPrefix.size() &&
+           row.key.compare(0, kNativeSettingsPreviewRowKeyPrefix.size(), kNativeSettingsPreviewRowKeyPrefix) == 0;
+}
+
+inline bool native_settings_view_row_is_button_row(const render::NativeSettingsViewRow& row) {
+    if (row.heading) {
+        return false;
+    }
+    return row.buttons;
+}
+
 // Host-side NEBULA_SETTINGS_ROW_* flags for one settings model row (svc_settings_view and native_settings_view).
 inline std::uint32_t native_settings_row_host_flags(const SettingsRow& row, bool controls_binding_row = false) {
     if (row.heading) {
@@ -32,8 +56,7 @@ inline std::uint32_t native_settings_row_host_flags(const SettingsRow& row, bool
     if ((row.names & 1u) != 0u) {
         flags |= NEBULA_SETTINGS_ROW_LABEL_NAME;
     }
-    const bool button_row = !row.buttons.empty();
-    if (button_row) {
+    if (native_settings_row_is_button_row(row)) {
         flags |= NEBULA_SETTINGS_ROW_BUTTONS;
     }
     if (row.list == 1u) {
@@ -64,26 +87,29 @@ inline std::uint32_t native_settings_row_host_flags(const SettingsRow& row, bool
 
 // Pipe-separated button words for NEBULA_SETTINGS_ROW_BUTTONS (button_row keeps model value in sync; rebuild if empty).
 inline std::string native_settings_row_button_value(const SettingsRow& row) {
-    if (row.buttons.empty()) {
+    if (!native_settings_row_is_button_row(row)) {
         return row.value;
     }
     if (!row.value.empty()) {
         return row.value;
     }
-    std::string value;
-    for (const std::string& word : row.buttons) {
-        value += (value.empty() ? "" : "|") + word;
+    if (!row.buttons.empty()) {
+        std::string value;
+        for (const std::string& word : row.buttons) {
+            value += (value.empty() ? "" : "|") + word;
+        }
+        return value;
     }
-    return value;
+    return row.value;
 }
 
 // Bit i matches buttons[i] when the row is a preview recording control (key preview:<setting_key>).
 inline std::uint16_t native_settings_row_button_recorded_mask(const SettingsRow& row) {
-    constexpr std::string_view kPreviewPrefix = "preview:";
-    if (row.key.size() <= kPreviewPrefix.size() || row.key.compare(0, kPreviewPrefix.size(), kPreviewPrefix) != 0) {
+    if (row.key.size() <= kNativeSettingsPreviewRowKeyPrefix.size() ||
+        row.key.compare(0, kNativeSettingsPreviewRowKeyPrefix.size(), kNativeSettingsPreviewRowKeyPrefix) != 0) {
         return 0u;
     }
-    const std::string_view setting_key(std::string_view(row.key).substr(kPreviewPrefix.size()));
+    const std::string_view setting_key(std::string_view(row.key).substr(kNativeSettingsPreviewRowKeyPrefix.size()));
     std::uint16_t mask = 0u;
     for (std::size_t i = 0; i < row.buttons.size(); ++i) {
         const std::string& word = row.buttons[i];
@@ -120,7 +146,7 @@ inline void native_settings_view_row_from_settings_row(render::NativeSettingsVie
     shown.swatch = row.swatch;
     shown.mii = row.mii;
     shown.thumb = row.thumb;
-    shown.buttons = !row.buttons.empty();
+    shown.buttons = native_settings_row_is_button_row(row);
     shown.inputs = row.input;
     if (row.waiting) {
         shown.value = "PRESS AN INPUT";
@@ -146,7 +172,7 @@ inline std::uint32_t native_settings_view_row_host_flags(const render::NativeSet
     if (row.label_name) {
         flags |= NEBULA_SETTINGS_ROW_LABEL_NAME;
     }
-    if (row.buttons) {
+    if (native_settings_view_row_is_button_row(row)) {
         flags |= NEBULA_SETTINGS_ROW_BUTTONS;
     }
     if (row.mod_list == 1u) {
@@ -206,26 +232,5 @@ static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModResetAsk) =
               "settings status ModResetAsk");
 static_assert(static_cast<unsigned>(render::NativeSettingsStatus::ModColor) == NEBULA_SETTINGS_STATUS_MOD_COLOR,
               "settings status ModColor");
-
-static_assert(offsetof(NebulaSettingsRow, label) == 0u, "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, value) == sizeof(const char*), "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, flags) == 2u * sizeof(const char*), "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, slider_steps) == 2u * sizeof(const char*) + sizeof(std::uint32_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, slider_at) == offsetof(NebulaSettingsRow, slider_steps) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, mii) == offsetof(NebulaSettingsRow, slider_at) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb) == offsetof(NebulaSettingsRow, mii) + sizeof(const char*),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb_width) == offsetof(NebulaSettingsRow, thumb) + sizeof(const uint8_t*),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, thumb_height) == offsetof(NebulaSettingsRow, thumb_width) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(offsetof(NebulaSettingsRow, button_recorded_mask) ==
-                  offsetof(NebulaSettingsRow, thumb_height) + sizeof(std::uint16_t),
-              "NebulaSettingsRow layout");
-static_assert(sizeof(NebulaSettingsRow) == (offsetof(NebulaSettingsRow, button_recorded_mask) + sizeof(std::uint16_t) + alignof(NebulaSettingsRow) - 1u) / alignof(NebulaSettingsRow) * alignof(NebulaSettingsRow),
-              "NebulaSettingsRow size");
 
 }  // namespace galaxy::ui

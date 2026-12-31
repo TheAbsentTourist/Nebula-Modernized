@@ -95,6 +95,8 @@ unit/game	native_self_draw_inventory_self_test
 unit/game	native_sensor_hit_tests
 unit/game	native_settings_layout_tests
 unit/game	native_settings_question_text_tests
+unit/game	native_settings_row_buttons_layout_tests
+unit/game	native_settings_row_buttons_parse_tests
 unit/game	native_small_walk_tests
 unit/game	native_sort_util_tests
 unit/game	native_sound_audience_tests
@@ -135,6 +137,7 @@ unit/game	nebula_orbit_follow_tests
 unit/game	nebula_orbit_look_input_tests
 unit/game	nebula_orbit_math_tests
 unit/game	nebula_orbit_zoom_tests
+unit/game	nebula_settings_row_abi_tests
 unit/windows	dav1d_checkasm
 unit/windows	galaxy_achievement_hook_tests
 unit/windows	galaxy_achievements_tests
@@ -281,6 +284,7 @@ unit/windows	galaxy_native_input_tests
 unit/windows	galaxy_native_settings_denoiser_tests
 unit/windows	galaxy_native_settings_mods_tests
 unit/windows	galaxy_native_settings_row_bridge_tests
+unit/windows	galaxy_native_settings_row_host_abi_tests
 unit/windows	galaxy_native_settings_view_tests
 unit/windows	galaxy_nebula_cutscene_upscale_tests
 unit/windows	galaxy_nebula_first_boot_tests
@@ -321,6 +325,7 @@ unit/windows	galaxy_preview_recorder_run_deadlock_tests
 unit/windows	galaxy_preview_recorder_tests
 unit/windows	galaxy_preview_recording_first_boot_tests
 unit/windows	galaxy_preview_recording_presence_tests
+unit/windows	galaxy_preview_recording_publish_tests
 unit/windows	galaxy_progress_eta_tests
 unit/windows	galaxy_raw_mouse_tests
 unit/windows	galaxy_raw_mouse_win32_tests
@@ -415,6 +420,8 @@ unit/windows	galaxy_settings_display_page_tests
 unit/windows	galaxy_settings_general_page_tests
 unit/windows	galaxy_settings_graphics_page_tests
 unit/windows	galaxy_settings_lock_tests
+unit/windows	galaxy_settings_menu_layout_harness_tests
+unit/windows	galaxy_settings_menu_row_publish_tests
 unit/windows	galaxy_settings_model_tests
 unit/windows	galaxy_settings_popup_choice_tests
 unit/windows	galaxy_settings_refused_allowed_tests
