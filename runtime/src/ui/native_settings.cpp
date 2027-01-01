@@ -452,9 +452,8 @@ std::string s_back_from_mod;
 unsigned s_leave_page = 0u;
 
 unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
-    if (status == NativeSettingsStatus::InputRecording) {
-        return (status_number & 0xFFFF) <= 1 ? 2u : 0u;
-    }
+    (void)status;
+    (void)status_number;
     return 0u;
 }
 
@@ -2197,8 +2196,8 @@ bool input_recording_overlay_key(std::uintptr_t key, bool was_down, bool accept,
         galaxy::preview_input_rec::gameplay_input_active()) {
         return false;
     }
-    const unsigned kChoices =
-        popup_choice_count_for_view(NativeSettingsStatus::InputRecording, galaxy::preview_input_rec::overlay_status_number());
+    const int phase = galaxy::preview_input_rec::overlay_status_number();
+    const unsigned kChoices = (phase & 0xFFFF) <= 1 ? 2u : 0u;
     if (kChoices == 0u) {
         return false;
     }
@@ -10451,10 +10450,6 @@ NativeSettingsView build_native_settings_view() {
     if (view.status == NativeSettingsStatus::InputRecording) {
         view.locked = true;
         view.footer = NativeSettingsFooter::None;
-    }
-    if (const unsigned popup_choices = popup_choice_count_for_view(view.status, view.status_number); popup_choices > 0u) {
-        s_status_popup_choice.sync(static_cast<std::uint32_t>(view.status), popup_choices, galaxy::host::menu_controller_led());
-        view.selected_button = s_status_popup_choice.for_view(popup_choices);
     }
     view.scene_live = galaxy::preview_rec::running() || galaxy::preview_input_rec::running();
     return view;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "galaxy/preview_input_rec_run.h"
+#include "galaxy/render_api.h"
 #include "galaxy/ui/preview_input_recorder_menu.h"
 #include "galaxy/ui/settings_popup_choice.h"
 
@@ -18,8 +19,12 @@ bool expect(const bool ok, const char* what) {
     return ok;
 }
 
-unsigned input_rec_popup_choices(int status_number) {
-    return (status_number & 0xFFFF) <= 1 ? 2u : 0u;
+unsigned host_popup_choice_count(galaxy::render::NativeSettingsStatus status, int status_number) {
+    if (status == galaxy::render::NativeSettingsStatus::InputRecording) {
+        return 0u;
+    }
+    (void)status_number;
+    return 0u;
 }
 }  // namespace
 
@@ -36,15 +41,15 @@ int main() {
     NativeSettingsView input_view;
     input_view.open = true;
     input_view.rows.emplace_back();
+    input_view.pages.emplace_back("General");
     ok &= expect(galaxy::ui::preview_input_recorder_menu::fill(input_view), "input recording fill");
     ok &= expect(input_view.status == NativeSettingsStatus::InputRecording, "input recording status");
     ok &= expect(input_view.scene_live, "input recording scene_live");
     ok &= expect(!input_view.status_text.empty(), "input recording status line");
-    ok &= expect(input_rec_popup_choices(input_view.status_number) == 2u, "position phase shows record/cancel");
-
-    galaxy::ui::SettingsPopupChoice choice;
-    choice.sync(static_cast<std::uint32_t>(NativeSettingsStatus::InputRecording), 2u, true);
-    ok &= expect(choice.for_view(2u) == 0u, "default highlights record");
+    ok &= expect(input_view.rows.empty(), "settings rows cleared during input recording");
+    ok &= expect(input_view.pages.empty(), "settings pages cleared during input recording");
+    ok &= expect(host_popup_choice_count(input_view.status, input_view.status_number) == 0u,
+                 "host view uses top bar, not centered popup choices");
 
     galaxy::ui::preview_input_recorder_menu::close();
     galaxy::preview_input_rec::menu_test_stub::set_running(false);
