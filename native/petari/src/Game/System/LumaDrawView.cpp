@@ -1083,6 +1083,13 @@ namespace luma {
                 if (!mainHeld()) {
                     return;
                 }
+                // Native orbit holds the displayed view itself (not a mod's main_eye): restoring the game's saved
+                // view here put the interpolator's matrix and near plane into CameraContext for most of the step while
+                // NebulaOrbitCamera::afterCalcPose and draw.view later published orbit eye and arm near_z. Shadow
+                // volumes, the through-wall silhouette, and the main pass then disagreed frame to frame.
+                if (sNativeMain) {
+                    return;
+                }
                 sMainApplied = false;  // the game's camera works on its own watch point too
                 CameraContext* const pContext = cameraContext();
                 if (pContext == nullptr || pContext != sGameContext) {
@@ -1125,6 +1132,9 @@ namespace luma {
                 sNativeMain = true;
                 sMainOnRig = false;
                 sMainNear = near_z > 0.0f && finite(near_z) ? near_z : 0.0f;
+                // This tick's eye, including a manual look delta, is the scene camera from here.
+                // CameraContext still holds the vanilla view CameraDirector::backLastMtx restored.
+                mainApply();
             }
 
             void nativeClearMainEye() {

@@ -134,6 +134,7 @@ unit/game	nebula_orbit_arm_collision_tests
 unit/game	nebula_orbit_camera_near_tests
 unit/game	nebula_orbit_cameras_tests
 unit/game	nebula_orbit_follow_tests
+unit/game	nebula_orbit_look_camera_sync_tests
 unit/game	nebula_orbit_look_input_tests
 unit/game	nebula_orbit_math_tests
 unit/game	nebula_orbit_zoom_tests

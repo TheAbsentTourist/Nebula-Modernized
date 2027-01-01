@@ -13,6 +13,7 @@
 #include "Game/Util/MapUtil.hpp"
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/TriangleFilter.hpp"
+#include "Game/System/LumaDrawView.hpp"
 
 namespace {
     const f32 sCollisionBallRadius = 10000.0f;
@@ -48,8 +49,12 @@ void CameraViewInterpolator::updateCameraMtx(MtxPtr pMtx, const Vec3f& rPos, con
 
     Pos3f inv;
     inv.invert(mMtx);
-    MR::setCameraViewMtx(inv);
-    MR::setFovy(mFovy);
+    // Orbit and other native main eyes own CameraContext until draw.view applies them again; publishing the
+    // interpolator here undid that between frames and jittered stencil shadows and the through-wall silhouette.
+    if (!luma::draw::view::nativeHoldsMain()) {
+        MR::setCameraViewMtx(inv);
+        MR::setFovy(mFovy);
+    }
 
     mIsInterpolationOff = false;
     checkNearlyEnd(pMtx);
