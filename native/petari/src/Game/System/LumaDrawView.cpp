@@ -1132,6 +1132,9 @@ namespace luma {
                 sNativeMain = true;
                 sMainOnRig = false;
                 sMainNear = near_z > 0.0f && finite(near_z) ? near_z : 0.0f;
+                // This tick's eye, including a manual look delta, is the scene camera from here.
+                // CameraContext still holds the vanilla view CameraDirector::backLastMtx restored.
+                mainApply();
             }
 
             void nativeClearMainEye() {

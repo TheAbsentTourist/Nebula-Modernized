@@ -78,6 +78,8 @@ int main() {
     expect(holds(mario_shadow, "const Vec3f eye = MR::getCamPos();") &&
                holds(mario_shadow, "SilhouetteRim::bringNearer(matrix, &eye.x"),
            "silhouette view uses the scene camera eye at calc time");
+    expect(holds(draw_view, "sMainNear = near_z > 0.0f && finite(near_z) ? near_z : 0.0f;\n                // This tick's eye, including a manual look delta, is the scene camera from here.\n                // CameraContext still holds the vanilla view CameraDirector::backLastMtx restored.\n                mainApply();"),
+           "nativeSetMainEye publishes the look-updated eye into CameraContext");
 
     if (s_failures != 0) {
         std::printf("nebula_orbit_camera_near_tests: %d failure(s)\n", s_failures);

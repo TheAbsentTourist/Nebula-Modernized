@@ -429,6 +429,10 @@ native_test(nebula_orbit_zoom_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_or
     "${game_src}/Camera/NebulaOrbitMath.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
 native_test(nebula_orbit_camera_near_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_camera_near_tests.cpp")
 target_compile_definitions(nebula_orbit_camera_near_tests PRIVATE NATIVE_GAME_SRC="${game_src}")
+# Manual look delta: shadow cull Z, silhouette eye and scene view read one published camera.
+native_test(nebula_orbit_look_camera_sync_tests SOURCES "${CMAKE_CURRENT_LIST_DIR}/nebula_orbit_look_camera_sync_tests.cpp"
+    "${game_src}/Camera/NebulaOrbitMath.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/math/src/nebula_math.c")
+target_compile_definitions(nebula_orbit_look_camera_sync_tests PRIVATE NATIVE_GAME_SRC="${game_src}")
 
 # The actors that draw for themselves (P-194): each file defining draw() const classed, each class's row fixed
 # (tools/verify/self_draw_inventory.py), and the check's own planted faults refused.
