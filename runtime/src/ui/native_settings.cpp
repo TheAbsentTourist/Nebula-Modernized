@@ -24,6 +24,7 @@
 #include "galaxy/ui/setting_previews.h"
 #include "galaxy/ui/device_sign.h"
 #include "galaxy/ui/hdr_calibration.h"
+#include "galaxy/ui/settings_popup_choice.h"
 #include "galaxy/ui/log_groups.h"
 #include "galaxy/ui/rich_text.h"
 #include "galaxy/launch_args.h"
@@ -441,6 +442,7 @@ float s_pad_list_scroll_layout = 0.0f;
 std::atomic<bool> s_settings_drawn_by_game{false};
 // Leaving with changes not applied asks first: apply them, discard them, or stay. Under s_native_settings_mutex.
 bool s_settings_leave_asking = false;
+galaxy::ui::SettingsPopupChoice s_status_popup_choice;
 // The leave question's list of changes, as it was when it was asked, and the page of it shown.
 std::vector<ui::SettingChange> s_leave_changes;
 // The mod whose Settings page the leave question was asked on (empty: it asks about closing the menu), and whether that
@@ -448,6 +450,26 @@ std::vector<ui::SettingChange> s_leave_changes;
 std::string s_leave_mod;
 std::string s_back_from_mod;
 unsigned s_leave_page = 0u;
+
+unsigned popup_choice_count_for_view(NativeSettingsStatus status, int status_number) {
+    (void)status;
+    (void)status_number;
+    return 0u;
+}
+
+bool popup_choice_turn(std::uintptr_t key, bool was_down, unsigned count) {
+    if (count == 0u || was_down) {
+        return false;
+    }
+    if (key == VK_LEFT) {
+        return s_status_popup_choice.move(-1, count);
+    }
+    if (key == VK_RIGHT) {
+        return s_status_popup_choice.move(1, count);
+    }
+    return false;
+}
+
 std::vector<ui::SettingChange> settings_changes();
 // HDR was just turned on with Apply: the calibration opens by itself once the picture is HDR (the next frame, or when
 // frame generation stops holding it SDR), after any question already up; closing the menu drops it.
@@ -2166,6 +2188,47 @@ void select_settings_button(unsigned button) {
     s_native_settings_button_row.store(selected_row_key(), std::memory_order_relaxed);
 }
 
+// Input-recording HUD when the player is not in gameplay (travel/title, etc.): D-pad moves; Y, Enter, Space or A
+// confirm; B or Esc cancel. During gameplay (position/record), Mario uses A/B and the D-pad — use L3+R3, F9, Shift+R,
+// or keyboard Esc instead (see preview_input_rec_run and preview_input_recorder_menu::key).
+bool input_recording_overlay_key(std::uintptr_t key, bool was_down, bool accept, bool from_pad) {
+    if (!ui::preview_input_recorder_menu::up() || !s_native_settings_visible.load(std::memory_order_relaxed) ||
+        galaxy::preview_input_rec::gameplay_input_active()) {
+        return false;
+    }
+    const int phase = galaxy::preview_input_rec::overlay_status_number();
+    const unsigned kChoices = (phase & 0xFFFF) <= 1 ? 2u : 0u;
+    if (kChoices == 0u) {
+        return false;
+    }
+    const bool controller_led = from_pad || galaxy::host::menu_controller_led();
+    s_status_popup_choice.sync(static_cast<std::uint32_t>(NativeSettingsStatus::InputRecording), kChoices, controller_led);
+    if (popup_choice_turn(key, was_down, kChoices)) {
+        return true;
+    }
+    if (was_down) {
+        return true;
+    }
+    const unsigned highlighted = s_status_popup_choice.for_view(kChoices);
+    const bool choose_primary =
+        key == VK_RETURN || key == VK_SPACE || (accept && (!s_status_popup_choice.highlight || highlighted == 0u));
+    const bool choose_cancel =
+        key == VK_ESCAPE || key == VK_BACK || (accept && s_status_popup_choice.highlight && highlighted == 1u);
+    if (choose_primary) {
+        if (galaxy::preview_input_rec::overlay_offers_save()) {
+            galaxy::preview_input_rec::request_stop();
+        } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+            galaxy::preview_input_rec::request_begin_record();
+        }
+        return true;
+    }
+    if (choose_cancel) {
+        galaxy::preview_input_rec::abort_run();
+        return true;
+    }
+    return false;
+}
+
 // Presses the selected row's button `button`, logged with the row's label and the button's word.
 void press_settings_button(unsigned button) {
     const std::lock_guard<std::recursive_mutex> lock(s_native_settings_mutex);
@@ -2330,8 +2393,77 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
                               s_settings_drawn_by_game.load(std::memory_order_acquire);
         key = settings ? VK_F1 : VK_ESCAPE;
     }
+    const bool accept = key == galaxy::input::settings_pad::kKeyAccept;
+    if (galaxy::preview_input_rec::running()) {
+#if defined(_WIN32)
+        if (!was_down && (key == static_cast<std::uintptr_t>('R') || key == static_cast<std::uintptr_t>('r')) &&
+            (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) {
+            if (galaxy::preview_input_rec::overlay_offers_save()) {
+                galaxy::preview_input_rec::request_stop();
+            } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+                galaxy::preview_input_rec::request_begin_record();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
+        }
+#endif
+        if (input_recording_overlay_key(key, was_down, accept, from_pad)) {
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
+        }
+        if (galaxy::preview_input_rec::gameplay_input_active()) {
+#if defined(_WIN32)
+            if (!was_down && !from_pad && key == VK_F9) {
+                if (galaxy::preview_input_rec::overlay_offers_save()) {
+                    galaxy::preview_input_rec::request_stop();
+                } else if (galaxy::preview_input_rec::overlay_can_begin_record()) {
+                    galaxy::preview_input_rec::request_begin_record();
+                }
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
+#endif
+            if (!was_down && !from_pad && key == VK_ESCAPE) {
+                galaxy::preview_input_rec::abort_run();
+                galaxy::host::note_keyboard_input();
+                s_last_key_from_pad.store(false, std::memory_order_relaxed);
+                return true;
+            }
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return false;
+        }
+        if (ui::preview_input_recorder_menu::key(static_cast<unsigned>(key), was_down, accept)) {
+            if (!from_pad) {
+                galaxy::host::note_keyboard_input();
+            }
+            s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+            return true;
+        }
+        if (!from_pad) {
+            galaxy::host::note_keyboard_input();
+        }
+        s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+        return true;
+    }
     // A benchmark runs: its panel has the keys. Escape (a controller's B or Menu, Android's back) stops it; no menu
     // opens over it, and the game, which plays nothing then, gets no key.
+    if (galaxy::preview_rec::running()) {
+        if (!was_down && key == VK_ESCAPE) {
+            galaxy::preview_rec::abort_run();
+        }
+        if (!from_pad) {
+            galaxy::host::note_keyboard_input();
+        }
+        s_last_key_from_pad.store(from_pad, std::memory_order_relaxed);
+        return true;
+    }
     if (galaxy::bench::running()) {
         if (!was_down && key == VK_ESCAPE) galaxy::bench::stop();
         if (!from_pad) galaxy::host::note_keyboard_input();
@@ -2351,7 +2483,6 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
         return true;
     }
     // A controller's A changes the selected setting, as Right does, and presses the selected button.
-    const bool accept = key == galaxy::input::settings_pad::kKeyAccept;
     if (accept) {
         key = VK_RIGHT;
     }
@@ -2467,7 +2598,13 @@ bool handle_native_settings_key(std::uintptr_t key, bool was_down, bool from_pad
     // with it; the questions take it and do nothing; the calibration and the benchmark's window leave it to the lock
     // below.
     if (s_native_settings_visible.load(std::memory_order_relaxed) &&
-        ((key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
+        ((key != VK_F1 &&
+          ui::preview_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
+                                            accept)) ||
+         (key != VK_F1 &&
+          ui::preview_input_recorder_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : static_cast<unsigned>(key), was_down,
+                                                 accept)) ||
+         (key != VK_F1 && ui::hdr_calibration::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down)) ||
          retro_phone_key(key, was_down) || mod_question_key(key, was_down) || dlss_prompt_key(key, was_down) || restart_ask_key(key, was_down) ||
          (key != VK_F1 && ui::benchmark_menu::key(accept ? galaxy::input::settings_pad::kKeyAccept : key, was_down,
                                                   show_controls_message)))) {
@@ -10254,6 +10391,8 @@ NativeSettingsView build_native_settings_view() {
         // RetroAchievements' sign-in with a phone.
     } else if (tab == kModsTab && fill_mod_question_view(view)) {
         // The mod page's ABOUT or REMOVE.
+    } else if (ui::preview_input_recorder_menu::fill(view)) {
+    } else if (ui::preview_recorder_menu::fill(view)) {
     } else if (ui::hdr_calibration::fill(view)) {
         // The HDR calibration's steps.
     } else if (ui::benchmark_menu::fill(view)) {
@@ -10308,6 +10447,10 @@ NativeSettingsView build_native_settings_view() {
         view.status = NativeSettingsStatus::RendererRestart;
     }
     fill_screen_view(view);
+    if (view.status == NativeSettingsStatus::InputRecording) {
+        view.locked = true;
+        view.footer = NativeSettingsFooter::None;
+    }
     view.scene_live = galaxy::preview_rec::running() || galaxy::preview_input_rec::running();
     return view;
 }
@@ -10734,7 +10877,8 @@ NativeSettingsView native_settings_view() {
 static bool native_settings_asking() {
     return s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
            restart_asking() || vendor_prompting() || mod_question_up() || pending_settings_changes() != 0u ||
-           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up();
+           saves_import_asking() || screens_screen_up() || ui::benchmark_menu::up() || ui::preview_recorder_menu::up() ||
+           ui::preview_input_recorder_menu::up();
 }
 
 void save_mod_option_writes() {
@@ -10770,6 +10914,9 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         set_native_settings_visible(true);
         return;
     case NativeSettingsInput::Close:
+        if (ui::preview_input_recorder_menu::settings_action(NativeSettingsInput::Close)) {
+            return;
+        }
         if (visible) (void)handle_native_settings_key(VK_ESCAPE, false, true);
         return;
     case NativeSettingsInput::CloseUnseen:
@@ -10781,6 +10928,17 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         if (saves_import_holds_menu()) return;
         // The calibration's test patterns never stay over a game that shows no menu: cancelled.
         ui::hdr_calibration::close();
+        if (galaxy::preview_rec::running() || galaxy::preview_input_rec::running()) {
+            if (!native_settings_asking()) {
+                galaxy::preview_input_rec::abort_run();
+                galaxy::preview_rec::abort_run();
+                (void)handle_native_settings_key(VK_ESCAPE, false, true);
+            } else {
+                s_settings_held = true;
+                s_native_settings_visible.store(false, std::memory_order_relaxed);
+            }
+            return;
+        }
         if (!native_settings_asking()) {
             (void)handle_native_settings_key(VK_ESCAPE, false, true);
             return;
@@ -10790,6 +10948,9 @@ void native_settings_input(NativeSettingsInput input, int arg) {
         std::cerr << "[settings] overlay held: the game shows no menu here; its question waits" << std::endl;
         return;
     case NativeSettingsInput::Apply:
+        if (ui::preview_input_recorder_menu::settings_action(NativeSettingsInput::Apply)) {
+            return;
+        }
         // An import's result: the footer's Done, whichever row is selected.
         if (visible && !settings_window_up() && mods_screen() == ui::SettingsScreen::ModImportResult) {
             close_import_page(s_settings_draft);
@@ -10837,7 +10998,8 @@ void native_settings_input(NativeSettingsInput input, int arg) {
     }
     // The page and its rows wait while a question is up (keep the display? leave without applying?).
     if (!visible || s_settings_leave_asking || s_joycon_pairing || galaxy::host::touch_arranging() || settings_display_confirming() ||
-        restart_asking() || vendor_prompting() || mod_question_up() || ui::benchmark_menu::up() || ui::hdr_calibration::up()) {
+        restart_asking() || vendor_prompting() || mod_question_up() || ui::benchmark_menu::up() ||
+        ui::preview_recorder_menu::up() || ui::preview_input_recorder_menu::up() || ui::hdr_calibration::up()) {
         return;
     }
     switch (input) {

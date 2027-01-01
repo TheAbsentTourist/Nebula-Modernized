@@ -59,6 +59,11 @@ bool fill(render::NativeSettingsView& view) {
     view.status_number = galaxy::preview_input_rec::overlay_status_number();
     view.status_text = line;
     view.footer = render::NativeSettingsFooter::None;
+    view.locked = true;
+    view.pages.clear();
+    view.page = 0u;
+    view.rows.clear();
+    view.help.clear();
     return true;
 }
 

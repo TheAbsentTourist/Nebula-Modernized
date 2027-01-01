@@ -326,6 +326,7 @@ unit/windows	galaxy_preview_recorder_tests
 unit/windows	galaxy_preview_recording_first_boot_tests
 unit/windows	galaxy_preview_recording_presence_tests
 unit/windows	galaxy_preview_recording_publish_tests
+unit/windows	galaxy_preview_recording_handoff_tests
 unit/windows	galaxy_progress_eta_tests
 unit/windows	galaxy_raw_mouse_tests
 unit/windows	galaxy_raw_mouse_win32_tests

@@ -76,8 +76,8 @@ bool null_rows_accounted(const std::string& menu, const char* status_token, int&
 
 int main() {
     bool ok = true;
-    ok &= expect(nebulaSettingsQuestionBodyFromHostText(NEBULA_SETTINGS_STATUS_INPUT_RECORDING),
-                 "input recording uses host status_text");
+    ok &= expect(!nebulaSettingsQuestionBodyFromHostText(NEBULA_SETTINGS_STATUS_INPUT_RECORDING),
+                 "input recording uses fillInputRecHud");
     ok &= expect(!nebulaSettingsQuestionBodyFromHostText(NEBULA_SETTINGS_STATUS_LEAVE), "leave uses NebulaText ids");
     ok &= expect(nebulaSettingsQuestionBodyHasDedicatedFill(NEBULA_SETTINGS_STATUS_BENCHMARK_RESULTS),
                  "benchmark results dedicated fill");

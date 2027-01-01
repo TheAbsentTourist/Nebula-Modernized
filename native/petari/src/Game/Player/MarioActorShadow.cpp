@@ -405,7 +405,8 @@ void MarioActor::decideShadowMode() {
 void MarioActor::calcViewSilhouetteModel() {
     PlayerModel* pModel = getModel();
     PlayerModel* pSimple = getSimpleModel();
-    Vec3f direction(mPosition - mCamPos);
+    const Vec3f eye = MR::getCamPos();
+    Vec3f direction(mPosition - eye);
     MR::normalizeOrZero(&direction);
     MtxPtr matrix = pSimple->getBaseTRMtx();
     // His own shape first: the model laid flat below has no normal along the view, and the rim of the enhanced and traced
@@ -435,7 +436,7 @@ void MarioActor::calcViewSilhouetteModel() {
     MR::setMtxTrans(matrix, translation.x, translation.y, translation.z);
     // The floor before his soles lies nearer than that plane: the rim would show on it (SilhouetteNear.hpp).
     if (SilhouetteRim::drawsRim(NebulaHost::option(NEBULA_OPTION_LOOK))) {
-        SilhouetteRim::bringNearer(matrix, &mCamPos.x, (translation - mCamPos).dot(direction));
+        SilhouetteRim::bringNearer(matrix, &eye.x, (translation - eye).dot(direction));
     }
     NebulaMtxConcat(matrix, mModelUnbaseMtx.mMtx, matrix);
     pSimple->viewCalcRef(PlayerModel::View_Silhouette, pModel);
